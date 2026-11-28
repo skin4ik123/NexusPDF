@@ -74,6 +74,9 @@ public sealed record PrintProfile
     /// </summary>
     public bool HighQuality { get; init; }
 
+    /// <summary>Печать без полей (если принтер умеет). Профили прежних версий читаются с false.</summary>
+    public bool Borderless { get; init; }
+
     public PrinterMarks Marks { get; init; } = PrinterMarks.None;
     public double BleedPt { get; init; }
     public double UserMarginPt { get; init; }
@@ -98,6 +101,7 @@ public sealed record PrintProfile
         Forms = Forms,
         Layers = Layers,
         PrintAsImage = PrintAsImage,
+        Borderless = Borderless,
         UserMarginsPt = MarginsPt.Uniform(UserMarginPt),
         NUp = new NUpSettings
         {
@@ -138,6 +142,7 @@ public sealed record PrintProfile
         Forms = settings.Forms,
         Layers = settings.Layers,
         PrintAsImage = settings.PrintAsImage,
+        Borderless = settings.Borderless,
         Marks = settings.Marks.Marks,
         BleedPt = settings.Marks.BleedPt,
         UserMarginPt = settings.UserMarginsPt.MaxPt,

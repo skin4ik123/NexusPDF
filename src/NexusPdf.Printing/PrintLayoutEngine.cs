@@ -127,10 +127,22 @@ public sealed class PrintLayoutEngine
         return Math.Min(into.WidthPt / content.WidthPt, into.HeightPt / content.HeightPt);
     }
 
+    /// <summary>
+    /// Печать без полей: так задание и уйдёт, только если её просили и драйвер
+    /// сообщил, что умеет. Иначе принтер всё равно оставит свои поля, и честнее
+    /// раскладывать по ним.
+    /// </summary>
+    public static bool UsesBorderless(LayoutSettings settings, PrinterCapabilities caps) =>
+        settings.Borderless && caps.SupportsBorderless;
+
+    /// <summary>Непечатаемые поля листа: без полей их нет, иначе — как сообщил драйвер.</summary>
+    private static MarginsPt HardMargins(PrinterCapabilities caps, LayoutSettings settings, PaperSizeOption paper) =>
+        UsesBorderless(settings, caps) ? MarginsPt.Zero : caps.HardMarginsFor(paper);
+
     /// <summary>Область, в которую реально кладётся содержимое: печатаемая область минус пользовательские поля.</summary>
     private static RectPt ContentArea(SizePt paperPt, PrinterCapabilities caps, PaperSizeOption paper, LayoutSettings settings)
     {
-        var hard = caps.HardMarginsFor(paper);
+        var hard = HardMargins(caps, settings, paper);
         // Поля драйвера заданы для его собственной ориентации листа; при повороте
         // на 90° левое поле становится верхним. Без этого содержимое уезжало бы
         // к краю ровно на разницу полей.
@@ -220,8 +232,8 @@ public sealed class PrintLayoutEngine
             {
                 SheetIndex = sheets.Count,
                 PaperSizePt = paperPt,
-                PrintableAreaPt = RectPt.FromSize(paperPt).Deflate(caps.HardMarginsFor(effectivePaper)),
-                HardMarginsPt = caps.HardMarginsFor(effectivePaper),
+                PrintableAreaPt = RectPt.FromSize(paperPt).Deflate(HardMargins(caps, settings, effectivePaper)),
+                HardMarginsPt = HardMargins(caps, settings, effectivePaper),
                 Color = settings.Color,
                 Pages = new[] { MakePlaced(page, settings, target, area, scale) },
             });
@@ -340,8 +352,8 @@ public sealed class PrintLayoutEngine
             {
                 SheetIndex = sheets.Count,
                 PaperSizePt = paperPt,
-                PrintableAreaPt = RectPt.FromSize(paperPt).Deflate(caps.HardMarginsFor(paper)),
-                HardMarginsPt = caps.HardMarginsFor(paper),
+                PrintableAreaPt = RectPt.FromSize(paperPt).Deflate(HardMargins(caps, settings, paper)),
+                HardMarginsPt = HardMargins(caps, settings, paper),
                 Color = settings.Color,
                 Pages = placed,
             });
@@ -426,8 +438,8 @@ public sealed class PrintLayoutEngine
                     {
                         SheetIndex = sheets.Count,
                         PaperSizePt = paperPt,
-                        PrintableAreaPt = RectPt.FromSize(paperPt).Deflate(caps.HardMarginsFor(paper)),
-                        HardMarginsPt = caps.HardMarginsFor(paper),
+                        PrintableAreaPt = RectPt.FromSize(paperPt).Deflate(HardMargins(caps, settings, paper)),
+                        HardMarginsPt = HardMargins(caps, settings, paper),
                         Color = settings.Color,
                         Marks = marks,
                         Pages = new[]
@@ -536,8 +548,8 @@ public sealed class PrintLayoutEngine
                     {
                         SheetIndex = sheets.Count,
                         PaperSizePt = paperPt,
-                        PrintableAreaPt = RectPt.FromSize(paperPt).Deflate(caps.HardMarginsFor(paper)),
-                        HardMarginsPt = caps.HardMarginsFor(paper),
+                        PrintableAreaPt = RectPt.FromSize(paperPt).Deflate(HardMargins(caps, settings, paper)),
+                        HardMarginsPt = HardMargins(caps, settings, paper),
                         IsFront = isFront,
                         PairedSheetIndex = isFront ? sheets.Count + 1 : sheets.Count - 1,
                         Color = settings.Color,

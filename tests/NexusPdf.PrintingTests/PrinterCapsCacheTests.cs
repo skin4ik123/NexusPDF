@@ -38,6 +38,24 @@ public sealed class PrinterCapsCacheTests
     }
 
     [Fact]
+    public void Borderless_Answer_Survives_A_Round_Trip_And_Unknown_Stays_Unknown()
+    {
+        // Ответ драйвера о печати без полей запоминается: окно не спрашивает
+        // его при каждом открытии. Не спрашивали — значит «неизвестно», а не «нет».
+        var path = TempPath();
+        var cache = new PrinterCapsCache(path);
+        cache.Store(Sample("Epson") with { SupportsBorderless = true, BorderlessChecked = true });
+        cache.Store(Sample("HP"));
+
+        var epson = new PrinterCapsCache(path).TryGet("Epson")!;
+        Assert.True(epson.SupportsBorderless);
+        Assert.True(epson.BorderlessChecked);
+        var hp = new PrinterCapsCache(path).TryGet("HP")!;
+        Assert.False(hp.SupportsBorderless);
+        Assert.False(hp.BorderlessChecked);
+    }
+
+    [Fact]
     public void Default_Paper_Survives_A_Round_Trip()
     {
         var path = TempPath();

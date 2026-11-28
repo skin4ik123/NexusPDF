@@ -87,7 +87,14 @@ public sealed record PrinterCapabilities
     public bool SupportsStapling { get; init; }
     public bool SupportsHolePunch { get; init; }
     public bool SupportsBooklet { get; init; }
+    /// <summary>Печать без полей (Print Schema «PageBorderless»): лист до самого края.</summary>
     public bool SupportsBorderless { get; init; }
+
+    /// <summary>
+    /// Драйвер уже спрошен о печати без полей. Спрашивается лениво, отдельно от
+    /// остальных возможностей: false с этим флагом — «не умеет», без него — «неизвестно».
+    /// </summary>
+    public bool BorderlessChecked { get; init; }
 
     /// <summary>Максимум копий, который принимает драйвер; 1 — размножать придётся программе.</summary>
     public int MaxCopies { get; init; } = 1;

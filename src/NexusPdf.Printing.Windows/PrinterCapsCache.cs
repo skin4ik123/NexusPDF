@@ -50,6 +50,8 @@ public sealed class PrinterCapsCache
         public List<string> Bins { get; set; } = new();
         public List<string> Media { get; set; } = new();
         public List<int> Resolutions { get; set; } = new();
+        /// <summary>Печать без полей; null — драйвер ещё не спрашивали (и записи прежних версий).</summary>
+        public bool? Borderless { get; set; }
     }
 
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = false };
@@ -121,6 +123,8 @@ public sealed class PrinterCapsCache
             MediaTypes = dto.Media.Select(m => new MediaTypeOption(m)).ToList(),
             ResolutionsDpi = dto.Resolutions,
             HardMarginsByPaper = margins,
+            SupportsBorderless = dto.Borderless == true,
+            BorderlessChecked = dto.Borderless != null,
         };
     }
 
@@ -156,6 +160,7 @@ public sealed class PrinterCapsCache
             Bins = capabilities.PaperSources.Select(b => b.Name).ToList(),
             Media = capabilities.MediaTypes.Select(m => m.Name).ToList(),
             Resolutions = capabilities.ResolutionsDpi.ToList(),
+            Borderless = capabilities.BorderlessChecked ? capabilities.SupportsBorderless : null,
         };
 
         // Очереди, удалённые из системы, не должны жить в кэше вечно.

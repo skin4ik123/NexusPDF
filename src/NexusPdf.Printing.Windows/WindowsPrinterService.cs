@@ -1,4 +1,5 @@
-﻿using System.Runtime.InteropServices;
+﻿using System.Printing;
+using System.Runtime.InteropServices;
 using System.Text;
 using NexusPdf.Printing;
 
@@ -186,6 +187,45 @@ public sealed class WindowsPrinterService
             Serilog.Log.Warning(ex, "Принтер {Printer} недоступен", printerName);
             return null;
         }
+    }
+
+    // ----- Печать без полей: лениво, для одного принтера -----
+
+    /// <summary>
+    /// Умеет ли драйвер печатать без полей — стандартный параметр Print Schema
+    /// «PageBorderless». Спрашивается лениво и под таймаутом, как поля бумаги:
+    /// PrintTicket-провайдер драйвера может уходить по сети. null — драйвер не
+    /// ответил; тогда обещать печать без полей нельзя.
+    /// </summary>
+    public Task<bool?> ReadBorderlessAsync(string printerName, TimeSpan timeout, CancellationToken ct)
+    {
+        var answer = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                using var server = new PrintServer();
+                using var queue = new PrintQueue(server, printerName);
+                var options = queue.GetPrintCapabilities().PageBorderlessCapability;
+                answer.TrySetResult(options != null && options.Contains(PageBorderless.Borderless));
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Debug(ex, "Принтер {Printer}: не удалось узнать о печати без полей", printerName);
+                answer.TrySetResult(null);
+            }
+        })
+        { IsBackground = true, Name = "printer-borderless" };
+        // Провайдер PrintTicket — COM; из STA, как и сама отправка задания.
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return WithinAsync(answer.Task, timeout, ct);
+    }
+
+    private static async Task<T?> WithinAsync<T>(Task<T?> work, TimeSpan timeout, CancellationToken ct)
+    {
+        var finished = await Task.WhenAny(work, Task.Delay(timeout, ct)).ConfigureAwait(false);
+        return finished == work ? await work.ConfigureAwait(false) : default;
     }
 
     // ----- Непечатаемые поля: лениво, для одного формата -----
