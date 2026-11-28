@@ -200,6 +200,11 @@ public sealed class PrintJobService
 
         ticket.PageOrientation = landscape ? PageOrientation.Landscape : PageOrientation.Portrait;
 
+        // Без полей — стандартный параметр Print Schema. Драйвер вправе отказать
+        // (например, для обычной бумаги) — тогда принтер оставит свои поля.
+        if (plan.Borderless)
+            ticket.PageBorderless = PageBorderless.Borderless;
+
         var first = plan.Sheets[0];
         ticket.OutputColor = first.Color switch
         {
@@ -215,6 +220,8 @@ public sealed class PrintJobService
                                ?? BuildMediaSize(FindPaper(plan.Capabilities, physical), physical);
 
         var validated = queue.MergeAndValidatePrintTicket(queue.UserPrintTicket, ticket);
+        if (plan.Borderless && validated.ValidatedPrintTicket is { } accepted && accepted.PageBorderless != PageBorderless.Borderless)
+            Serilog.Log.Warning("Принтер {Printer} не принял печать без полей для этой бумаги — поля останутся", plan.PrinterName);
         if (validated.ValidatedPrintTicket != null)
             return validated.ValidatedPrintTicket;
         return ticket;

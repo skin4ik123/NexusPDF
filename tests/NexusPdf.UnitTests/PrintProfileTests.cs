@@ -77,6 +77,7 @@ public sealed class PrintProfileTests : IDisposable
             Orientation = OrientationMode.Landscape,
             Annotations = AnnotationPolicy.DocumentOnly,
             PrintAsImage = true,
+            Borderless = true,
         };
         var restored = PrintProfile.FromSettings("x", original).ToSettings();
 
@@ -86,6 +87,7 @@ public sealed class PrintProfileTests : IDisposable
         Assert.Equal(original.Orientation, restored.Orientation);
         Assert.Equal(original.Annotations, restored.Annotations);
         Assert.Equal(original.PrintAsImage, restored.PrintAsImage);
+        Assert.True(restored.Borderless);
     }
 
     [Fact]

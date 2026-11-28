@@ -255,6 +255,9 @@ public sealed record PrintJobPlan
     public DuplexMode Duplex { get; init; } = DuplexMode.Simplex;
     public bool ReverseOrder { get; init; }
 
+    /// <summary>Печать без полей: просили и драйвер сообщил, что умеет (PrintLayoutEngine.UsesBorderless).</summary>
+    public bool Borderless { get; init; }
+
     /// <summary>
     /// Разрешение растра листов на бумаге и в файле: 300 — обычная печать,
     /// 600 — высокое качество. Предпросмотр рисуется со своим, меньшим.

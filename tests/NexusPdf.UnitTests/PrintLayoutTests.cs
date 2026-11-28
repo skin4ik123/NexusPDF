@@ -89,6 +89,37 @@ public sealed class PrintLayoutTests
     }
 
     [Fact]
+    public void Borderless_On_A_Capable_Printer_Fits_The_Page_To_The_Whole_Sheet()
+    {
+        // Скан сертификата во весь лист: без полей принтера белой полосы по краю быть не должно.
+        var caps = Caps(MarginsPt.Uniform(10)) with { SupportsBorderless = true };
+        var settings = new LayoutSettings { Size = SizeMode.Fit, Borderless = true, Orientation = OrientationMode.Portrait };
+
+        var sheet = Assert.Single(_engine.BuildSheets(Pages(1), settings, A4Paper, caps));
+
+        Assert.Equal(MarginsPt.Zero, sheet.HardMarginsPt);
+        Assert.Equal(0, sheet.PrintableAreaPt.XPt, 3);
+        Assert.Equal(A4.WidthPt, sheet.PrintableAreaPt.WidthPt, 3);
+        var page = Assert.Single(sheet.Pages);
+        Assert.Equal(1.0, page.Scale, 6);
+        Assert.Equal(A4.HeightPt, page.TargetRectPt.HeightPt, 3);
+        Assert.True(PrintLayoutEngine.UsesBorderless(settings, caps));
+    }
+
+    [Fact]
+    public void Borderless_Is_Ignored_When_The_Printer_Cannot_Print_Without_Margins()
+    {
+        var caps = Caps(MarginsPt.Uniform(10));
+        var settings = new LayoutSettings { Size = SizeMode.Fit, Borderless = true, Orientation = OrientationMode.Portrait };
+
+        var sheet = Assert.Single(_engine.BuildSheets(Pages(1), settings, A4Paper, caps));
+
+        Assert.Equal(10, sheet.PrintableAreaPt.XPt, 3);
+        Assert.True(Assert.Single(sheet.Pages).Scale < 1.0);
+        Assert.False(PrintLayoutEngine.UsesBorderless(settings, caps));
+    }
+
+    [Fact]
     public void Fill_Sheet_Covers_The_Area_And_Clips()
     {
         var settings = new LayoutSettings { Size = SizeMode.FillSheet, Orientation = OrientationMode.Portrait };

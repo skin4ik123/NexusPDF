@@ -147,6 +147,12 @@
               BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1,0,0,0">
         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16,4,16,12">
           <StackPanel>
+            <!-- Копии — первым делом и без прокрутки: их меняют чаще всего. -->
+            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+              <TextBlock Text="{l:Loc PrintCopies}" Style="{StaticResource FieldLabel}"/>
+              <TextBox Text="{Binding Copies, Delay=400}" Width="60"
+                       Style="{StaticResource ThemedTextBox}" AutomationProperties.Name="{l:Loc PrintCopies}"/>
+            </StackPanel>
             <TextBlock Text="{l:Loc PrintGroupPages}" Style="{StaticResource GroupCaption}"/>
             <RadioButton GroupName="Scope" Content="{l:Loc PrintAll}" Foreground="{DynamicResource TextBrush}"
                          IsChecked="{Binding Scope, Converter={StaticResource EnumToBool}, ConverterParameter=All}"/>
@@ -254,6 +260,13 @@
             <TextBlock Text="{Binding PaperNote}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
                        Foreground="{DynamicResource TextSecondary}"
                        Visibility="{Binding PaperNote, Converter={StaticResource StringToVis}}"/>
+            <!-- Без полей — только если драйвер сообщил, что умеет; иначе пояснение, почему поля останутся. -->
+            <CheckBox Content="{l:Loc PrintBorderless}" IsChecked="{Binding Borderless}" Margin="0,8,0,0"
+                      Foreground="{DynamicResource TextBrush}" ToolTip="{l:Loc PrintBorderlessHint}"
+                      AutomationProperties.Name="{l:Loc PrintBorderless}"/>
+            <TextBlock Text="{Binding BorderlessNote}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
+                       Foreground="{DynamicResource TextSecondary}"
+                       Visibility="{Binding BorderlessNote, Converter={StaticResource StringToVis}}"/>
             <ComboBox Margin="0,6,0,0" SelectedIndex="{Binding Orientation, Converter={StaticResource EnumToIndex}}"
                       AutomationProperties.Name="{l:Loc PrintOrientation}">
               <ComboBoxItem Content="{l:Loc PrintOrientationAuto}"/>
@@ -276,11 +289,6 @@
               <ComboBoxItem Content="{l:Loc PrintColorMono}"/>
               <ComboBoxItem Content="{l:Loc PrintColorPrinter}"/>
             </ComboBox>
-            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-              <TextBlock Text="{l:Loc PrintCopies}" Style="{StaticResource FieldLabel}"/>
-              <TextBox Text="{Binding Copies, Delay=400}" Width="60"
-                       Style="{StaticResource ThemedTextBox}" AutomationProperties.Name="{l:Loc PrintCopies}"/>
-            </StackPanel>
 
             <TextBlock Text="{l:Loc PrintGroupContent}" Style="{StaticResource GroupCaption}"/>
             <ComboBox SelectedIndex="{Binding Annotations, Converter={StaticResource EnumToIndex}}"

@@ -177,6 +177,12 @@ public sealed record LayoutSettings
     /// <summary>Печатать всё растром — режим совместимости с проблемными драйверами.</summary>
     public bool PrintAsImage { get; init; }
 
+    /// <summary>
+    /// Без полей: лист печатается до самого края, белой полосы принтера нет.
+    /// Действует, только если драйвер умеет (PrinterCapabilities.SupportsBorderless).
+    /// </summary>
+    public bool Borderless { get; init; }
+
     /// <summary>Типографские метки и вылет.</summary>
     public MarkSettings Marks { get; init; } = new();
 

@@ -68,6 +68,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
     private readonly HashSet<string> _notResponding = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _noPaperList = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _marginsRequested = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _borderlessRequested = new(StringComparer.OrdinalIgnoreCase);
     private bool _listLoaded;
 
     public PrintCenterViewModel(
@@ -316,6 +317,8 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         if (string.Equals(_selectedPrinter?.PrinterName, name, StringComparison.OrdinalIgnoreCase) &&
             SelectedPaper != null)
             _ = EnsureMarginsAsync(SelectedPaper);
+        if (string.Equals(_selectedPrinter?.PrinterName, name, StringComparison.OrdinalIgnoreCase))
+            _ = EnsureBorderlessAsync();
     }
 
     /// <summary>
@@ -418,6 +421,8 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
             StartProbe(value.PrinterName);
             if (!switched && SelectedPaper != null)
                 _ = EnsureMarginsAsync(SelectedPaper);
+            if (!switched)
+                _ = EnsureBorderlessAsync();
         }
     }
 
@@ -561,6 +566,26 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         ReplacePrinter(enriched);
     }
 
+    /// <summary>
+    /// Умеет ли выбранный принтер печатать без полей. Спрашивается один раз на
+    /// принтер, в фоне и под таймаутом; ответ хранится в кэше возможностей.
+    /// </summary>
+    private async Task EnsureBorderlessAsync()
+    {
+        var printer = SelectedPrinter;
+        if (_disposed || printer == null || printer.BorderlessChecked || !_capsKnown.Contains(printer.PrinterName)) return;
+        if (!_borderlessRequested.Add(printer.PrinterName)) return;
+
+        var answer = await _printers.ReadBorderlessAsync(
+            printer.PrinterName, WindowsPrinterService.DefaultTimeout, _probeCts.Token);
+        if (_disposed || answer == null) return;
+        if (FindPrinter(printer.PrinterName) is not { } current) return;
+
+        var enriched = current with { SupportsBorderless = answer.Value, BorderlessChecked = true };
+        _capsCache.Store(enriched);
+        ReplacePrinter(enriched);
+    }
+
     /// <summary>Строка состояния принтера на человеческом языке.</summary>
     public string PrinterStatusText
     {
@@ -598,6 +623,8 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsProbingPrinter));
         OnPropertyChanged(nameof(HasPrinter));
         OnPropertyChanged(nameof(CanPrint));
+        OnPropertyChanged(nameof(CanBorderless));
+        OnPropertyChanged(nameof(BorderlessNote));
     }
 
     [RelayCommand]
@@ -683,6 +710,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
             Annotations = profile.Annotations;
             Forms = profile.Forms;
             HighQuality = profile.HighQuality;
+            Borderless = profile.Borderless;
             MarkPreset = profile.Marks;
             BleedMm = Units.PointsToUnit(profile.BleedPt, LengthUnit.Millimeters);
             UserMarginMm = Units.PointsToUnit(profile.UserMarginPt, LengthUnit.Millimeters);
@@ -976,6 +1004,26 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
     /// </summary>
     [ObservableProperty] private bool _highQuality;
     partial void OnHighQualityChanged(bool value) => Recalculate();
+
+    /// <summary>
+    /// Без полей: лист печатается до края, белой полосы принтера нет. Действует,
+    /// только если драйвер сообщил, что умеет; иначе остаётся выбором, который
+    /// заработает на другом принтере.
+    /// </summary>
+    [ObservableProperty] private bool _borderless;
+    partial void OnBorderlessChanged(bool value)
+    {
+        OnPropertyChanged(nameof(BorderlessNote));
+        Recalculate();
+    }
+
+    public bool CanBorderless => SelectedPrinter?.SupportsBorderless == true;
+
+    /// <summary>Почему галочка не действует: принтер не умеет или ещё не ответил.</summary>
+    public string? BorderlessNote =>
+        !Borderless || CanBorderless ? null
+        : SelectedPrinter?.BorderlessChecked == true ? Loc.Get("PrintBorderlessUnsupported")
+        : Loc.Get("PrintBorderlessUnknown");
     partial void OnCopiesChanged(int value) => Recalculate();
 
     [ObservableProperty] private ColorMode _color = ColorMode.Color;
@@ -1137,6 +1185,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
                 ? CollationExecutor.Printer
                 : CollationExecutor.Application,
             OutputDpi = HighQuality ? 600 : 300,
+            Borderless = PrintLayoutEngine.UsesBorderless(settings, caps),
         };
         // Две проверки, а не одна: план знает геометрию, но не знает документ.
         // Находки по документу идут ПОСЛЕ плановых — те могут заблокировать
@@ -1213,6 +1262,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         Color = Color,
         Annotations = Annotations,
         Forms = Forms,
+        Borderless = Borderless,
         NUp = new NUpSettings
         {
             Rows = Math.Max(1, NUpRows),
