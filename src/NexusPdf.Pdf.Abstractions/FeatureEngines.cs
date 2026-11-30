@@ -60,6 +60,15 @@ public interface IPdfRevisionWriter
     /// как обычную, без сообщения «документ изменён». true — файл исправлен.
     /// </summary>
     bool RepairFullRewrite(string originalPath, string savedPath, string? password);
+
+    /// <summary>
+    /// Значения полей (полное имя → значение) — в /V этих полей, дописыванием.
+    /// Нужно для полей со скриптом формата: PDFium рисует поле по своему
+    /// значению, поэтому в нём — отформатированное («$1,234.50»), а в файле,
+    /// как у Acrobat, должно храниться исходное («1234.5»): по нему считают
+    /// другие поля. Внешний вид поля остаётся отформатированным.
+    /// </summary>
+    void WriteFieldValues(string path, string? password, IReadOnlyDictionary<string, string> values);
 }
 
 /// <summary>

@@ -26,6 +26,8 @@ internal sealed class PdfiumFormSession
     // Поле гибридной формы, которое последним получило фокус: его значение
     // переносится на поля того же узла данных при следующем уходе из него.
     private string? _lastField;
+    private PdfiumFormScripting? _scripts;
+    private bool _scriptsTried;
 
     private PdfiumFormSession(FpdfDocumentT document, FPDF_FORMFILLINFO info, int formType)
     {
@@ -76,6 +78,50 @@ internal sealed class PdfiumFormSession
     /// <summary>Значение последнего поля — на поля того же узла данных (если они есть).</summary>
     private void SyncPeers(string? candidate) =>
         _xfa?.SyncPeers(_document, _formHandle!, TryGetActivePage, candidate);
+
+    /// <summary>
+    /// Скрипты формы в песочнице. Один раз за жизнь документа: скриптов нет,
+    /// они выключены или не прочитались — форма заполняется без них.
+    /// </summary>
+    public void EnableScripts(Func<FormScriptDocument?> read, IFormScriptRuntimeFactory factory, Action<string> notify)
+    {
+        if (_scriptsTried || _formHandle == null) return;
+        _scriptsTried = true;
+        var data = read();
+        if (data is not { HasScripts: true }) return;
+        data = PdfiumFormScripting.WithLiveValues(_document, _formHandle, TryGetActivePage, data);
+        IFormScriptRuntime? runtime;
+        try
+        {
+            runtime = factory.Create(data);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Песочница скриптов формы не создана: " + ex.Message);
+            return;
+        }
+        if (runtime == null) return;
+        _scripts = new PdfiumFormScripting(_document, _formHandle, TryGetActivePage, data, runtime, notify);
+        _scripts.Open();
+    }
+
+    private long _willSaveStamp = -1;
+
+    /// <summary>
+    /// Действие формы «перед сохранением» (/AA /WS) — только если поля
+    /// менялись и с прошлого раза были новые правки: сохранение без правок не
+    /// должно менять документ.
+    /// </summary>
+    public void RunWillSave()
+    {
+        if (_scripts == null || !IsModified || ChangeStamp == _willSaveStamp) return;
+        _scripts.WillSave();
+        _willSaveStamp = ChangeStamp;
+    }
+
+    /// <summary>Исходные значения полей, показанных скриптом формата иначе.</summary>
+    public IReadOnlyDictionary<string, string> ScriptRawValues =>
+        _scripts?.RawValues ?? new Dictionary<string, string>();
 
     /// <summary>Значение хотя бы одного поля изменилось с момента открытия документа.</summary>
     public bool IsModified { get; private set; }
@@ -242,9 +288,17 @@ internal sealed class PdfiumFormSession
         // честно попадает туда, куда указывает мышь.
         KillFocus();
         if (_xfa != null) _lastField = clicked;
+        var clickedIndex = _scripts != null ? AnnotIndexAt(page, pageX, pageY) : -1;
         fpdf_formfill.FORM_OnMouseMove(_formHandle!, page, 0, pageX, pageY);
         fpdf_formfill.FORM_OnLButtonDown(_formHandle!, page, 0, pageX, pageY);
         fpdf_formfill.FORM_OnLButtonUp(_formHandle!, page, 0, pageX, pageY);
+        if (_scripts != null)
+        {
+            _scripts.TrackFocus(page);
+            if (clickedIndex >= 0 && kind is (int)PdfFormFieldKind.CheckBox or (int)PdfFormFieldKind.RadioButton
+                    or (int)PdfFormFieldKind.PushButton)
+                _scripts.Clicked(pageIndex, clickedIndex);
+        }
         // Флажок меняется самим щелчком — его пару согласуем сразу.
         if (kind is (int)PdfFormFieldKind.CheckBox or (int)PdfFormFieldKind.RadioButton)
             SyncPeers(clicked);
@@ -314,6 +368,8 @@ internal sealed class PdfiumFormSession
     public void Char(char character)
     {
         if (!AllowsInput || _activePage == null || FocusIsLocked()) return;
+        // Скрипт нажатия (только цифры, формат даты, заглавные) решает до PDFium.
+        if (_scripts != null && _scripts.Char(_activePage, character)) return;
         fpdf_formfill.FORM_OnChar(_formHandle!, _activePage, character, 0);
     }
 
@@ -330,6 +386,8 @@ internal sealed class PdfiumFormSession
         var modifiers = shift ? EventFlagShift : 0;
         fpdf_formfill.FORM_OnKeyDown(_formHandle!, _activePage, virtualKeyCode, modifiers);
         fpdf_formfill.FORM_OnKeyUp(_formHandle!, _activePage, virtualKeyCode, modifiers);
+        // Tab и Enter фиксируют поле и переводят фокус.
+        _scripts?.TrackFocus(_activePage);
         if (_xfa != null && virtualKeyCode == VirtualKeyTab)
         {
             // Tab зафиксировал прежнее поле и перевёл фокус в следующее.
@@ -342,6 +400,7 @@ internal sealed class PdfiumFormSession
     {
         if (_formHandle == null) return;
         fpdf_formfill.FORM_ForceToKillFocus(_formHandle);
+        _scripts?.CommitFocused();
         SyncPeers(_lastField);
     }
 
@@ -424,7 +483,25 @@ internal sealed class PdfiumFormSession
         if (_activePage == null || optionIndex < 0)
             return;
         fpdf_formfill.FORM_SetIndexSelected(_formHandle!, _activePage, optionIndex, 1);
+        _scripts?.ChoiceSelected(_activePage);
         SyncPeers(_lastField);
+    }
+
+    /// <summary>Номер виджета в /Annots страницы под точкой; -1 — мимо полей.</summary>
+    private int AnnotIndexAt(FpdfPageT page, double pageX, double pageY)
+    {
+        var point = new FS_POINTF_ { X = (float)pageX, Y = (float)pageY };
+        var annot = fpdf_annot.FPDFAnnotGetFormFieldAtPoint(_formHandle!, page, point);
+        if (annot == null || annot.__Instance == IntPtr.Zero)
+            return -1;
+        try
+        {
+            return fpdf_annot.FPDFPageGetAnnotIndex(page, annot);
+        }
+        finally
+        {
+            fpdf_annot.FPDFPageCloseAnnot(annot);
+        }
     }
 
     private string? FieldNameAt(FpdfPageT page, double pageX, double pageY)
@@ -513,6 +590,8 @@ internal sealed class PdfiumFormSession
 
     public void Dispose()
     {
+        _scripts?.Dispose();
+        _scripts = null;
         DeactivatePage();
         if (_formHandle != null)
         {

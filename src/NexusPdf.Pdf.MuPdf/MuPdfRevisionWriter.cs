@@ -81,6 +81,66 @@ public sealed class MuPdfRevisionWriter : IPdfRevisionWriter
         }
     }
 
+    public void WriteFieldValues(string path, string? password, IReadOnlyDictionary<string, string> values)
+    {
+        if (values.Count == 0)
+            return;
+        using var doc = Open(path, password);
+        if (PdfObjectText.Parse(doc.XrefObject(doc.PdfCatalog, ascii: true)) is not PdfDictionary catalog)
+            return;
+        var fields = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (Value(doc, catalog["AcroForm"]) is PdfDictionary form && Value(doc, form["Fields"]) is PdfArray roots)
+        {
+            foreach (var root in roots.Items)
+                CollectFields(doc, root, "", fields, new HashSet<int>());
+        }
+
+        var written = 0;
+        foreach (var (name, value) in values)
+        {
+            if (!fields.TryGetValue(name, out var xref) ||
+                PdfObjectText.Parse(doc.XrefObject(xref, ascii: true)) is not PdfDictionary field)
+                continue;
+            field.Remove("V");
+            field.Entries.Add(new("V", PdfObjectText.Parse(PdfObjectText.EncodeTextString(value))));
+            doc.UpdateObject(xref, field.ToString());
+            written++;
+        }
+        if (written > 0)
+            doc.Save(path, incremental: 1, encryption: EncryptKeep);
+    }
+
+    /// <summary>Полное имя → объект конечного поля (того, у которого /V).</summary>
+    private static void CollectFields(Document doc, PdfValue reference, string parent,
+        Dictionary<string, int> fields, HashSet<int> visited)
+    {
+        if (Number(reference) is not { } number || !visited.Add(number) ||
+            Value(doc, reference) is not PdfDictionary dict)
+            return;
+        var part = dict["T"] is PdfScalar t && PdfObjectText.StringBytes(t) is { } bytes
+            ? PdfObjectText.DecodeTextString(bytes)
+            : null;
+        var name = part == null ? parent : parent.Length == 0 ? part : parent + "." + part;
+        var kids = Value(doc, dict["Kids"]) is PdfArray array ? array.Items : [];
+        var childFields = kids.Where(k => Value(doc, k) is PdfDictionary d && d["T"] != null).ToList();
+        if (childFields.Count == 0)
+        {
+            if (part != null)
+                fields.TryAdd(name, number);
+            return;
+        }
+        foreach (var kid in childFields)
+            CollectFields(doc, kid, name, fields, visited);
+    }
+
+    private static int? Number(PdfValue? value) =>
+        value is PdfScalar s && s.Canonical.StartsWith("R:", StringComparison.Ordinal)
+            ? ParseReference(s.Raw)
+            : null;
+
+    private static PdfValue? Value(Document doc, PdfValue? value) =>
+        Number(value) is { } number ? PdfObjectText.Parse(doc.XrefObject(number, ascii: true)) : value;
+
     private static bool Skip(string reason)
     {
         // Приведение — улучшение, а не условие сохранения: файл PDFium остаётся.

@@ -209,6 +209,13 @@ public static class AppMenuFactory
             IsCheckable = true,
             IsChecked = main.SingleInstance,
         }.WithClick(_ => main.ToggleSingleInstanceCommand.Execute(null)));
+        settings.Items.Add(new MenuItem
+        {
+            Header = Loc.Get("SettingFormScripts"),
+            ToolTip = Loc.Get("SettingFormScriptsHint"),
+            IsCheckable = true,
+            IsChecked = main.RunFormScripts,
+        }.WithClick(_ => main.ToggleFormScriptsCommand.Execute(null)));
 
         settings.Items.Add(new Separator());
         settings.Items.Add(new MenuItem { Header = Loc.Get("UxQuickPanelMenu") }

@@ -331,6 +331,13 @@ public interface IPdfDocumentHandle : IAsyncDisposable
     Task FormKillFocusAsync(CancellationToken ct);
 
     /// <summary>
+    /// Действие формы «перед сохранением» (/AA /WS): скрипт может дописать
+    /// поля (дату, отметку о программе). Вызывать до того, как сохранение
+    /// запоминает состояние полей; повторный вызов без новых правок ничего не делает.
+    /// </summary>
+    Task FormWillSaveAsync(CancellationToken ct);
+
+    /// <summary>
     /// Завершает форм-окружение: фиксирует значения, убирает подсветку полей
     /// из последующих рендеров (включая печать). Повторный InitFormsAsync
     /// создаёт окружение заново.
@@ -358,6 +365,13 @@ public interface IPdfDocumentHandle : IAsyncDisposable
 
     /// <summary>Растёт при каждом изменении значения поля формы в этом документе.</summary>
     long FormChangeStamp { get; }
+
+    /// <summary>
+    /// Сообщение скрипта формы человеку (app.alert: «значение должно быть не
+    /// больше вместимости танка»). Приходит на PDFium-потоке — показывать
+    /// через диспетчер интерфейса, не задерживая ввод.
+    /// </summary>
+    event EventHandler<string>? FormScriptMessage;
 
     /// <summary>
     /// То же прямое сохранение, но с наложением правок на страницы ЭТОГО
