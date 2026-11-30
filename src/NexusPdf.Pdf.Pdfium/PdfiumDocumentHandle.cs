@@ -572,6 +572,12 @@ internal sealed partial class PdfiumDocumentHandle : IPdfDocumentHandle
                 if (_forms == null || (_forms.IsXfaHybrid && _engine.XfaWriter == null) ||
                     !_forms.EnableInput(out _))
                     return false;
+                // Скрипты формы (формат, проверки, расчёты) — один раз на документ.
+                if (_engine.FormScriptFactory != null && _engine.FormScriptSource is { } source)
+                {
+                    _forms.EnableScripts(() => source.Read(FilePath, _password), _engine.FormScriptFactory,
+                        message => FormScriptMessage?.Invoke(this, message));
+                }
                 // Режим заполнения: поля получают подсветку. Значения рисуются
                 // всегда, подсветка — только пока режим включён.
                 _forms.SetHighlight(true);
@@ -675,6 +681,15 @@ internal sealed partial class PdfiumDocumentHandle : IPdfDocumentHandle
         }
     }
 
+    public Task FormWillSaveAsync(CancellationToken ct)
+    {
+        lock (_admissionGate)
+        {
+            ThrowIfDisposed();
+            return _thread.InvokeAsync(() => _forms?.RunWillSave(), ct);
+        }
+    }
+
     public Task FormEndAsync(CancellationToken ct)
     {
         lock (_admissionGate)
@@ -700,9 +715,11 @@ internal sealed partial class PdfiumDocumentHandle : IPdfDocumentHandle
             return _thread.InvokeAsync(() =>
             {
                 _forms?.KillFocus(); // зафиксировать значение редактируемого поля
+                _forms?.RunWillSave(); // действие формы «перед сохранением», если ещё не выполнено
                 var xfa = _forms?.BuildXfaUpdate();
                 PdfiumRenderEngine.SaveDocument(NativeDoc, targetPath, incremental ? 1 : 0);
                 WriteXfaPacket(targetPath, xfa);
+                WriteScriptValues(targetPath);
             }, ct);
         }
     }
@@ -720,6 +737,21 @@ internal sealed partial class PdfiumDocumentHandle : IPdfDocumentHandle
                      ?? throw new PdfEngineException("Нечем записать данные XFA-формы.");
         writer.Replace(targetPath, _password, update.PacketName, update.Content);
     }
+
+    /// <summary>
+    /// Поля, которые скрипт формата показывает иначе, чем хранит («$1,234.50»
+    /// при значении 1234.5): PDFium записал показанное, в /V идёт исходное.
+    /// </summary>
+    private void WriteScriptValues(string targetPath)
+    {
+        var values = _forms?.ScriptRawValues;
+        if (values is not { Count: > 0 }) return;
+        var writer = _engine.RevisionWriter
+                     ?? throw new PdfEngineException("Нечем записать значения полей формы.");
+        writer.WriteFieldValues(targetPath, _password, values);
+    }
+
+    public event EventHandler<string>? FormScriptMessage;
 
     public bool HasUnsavedFormChanges => _forms?.IsModified == true;
 
@@ -761,9 +793,11 @@ internal sealed partial class PdfiumDocumentHandle : IPdfDocumentHandle
                             fpdfview.FPDF_ClosePage(page);
                         }
                     }
+                    _forms?.RunWillSave();
                     var xfa = _forms?.BuildXfaUpdate();
                     PdfiumRenderEngine.SaveDocument(NativeDoc, targetPath);
                     WriteXfaPacket(targetPath, xfa);
+                    WriteScriptValues(targetPath);
                 }
                 finally
                 {

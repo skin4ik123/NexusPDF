@@ -48,6 +48,7 @@ public partial class DocumentView : UserControl
             _vm.PropertyChanged -= OnVmPropertyChanged;
             _vm.FormComboRequested -= OnFormComboRequested;
             _vm.ExternalLinkRequested -= OnExternalLinkRequested;
+            _vm.FormScriptMessageRequested -= OnFormScriptMessage;
             _vm.InlineEditRequested -= OnInlineEditRequested;
             _vm.TextBlockEditStarted -= OnTextBlockEditStarted;
             _vm.TextBlockEditEnded -= OnTextBlockEditEnded;
@@ -65,6 +66,7 @@ public partial class DocumentView : UserControl
             _vm.PropertyChanged += OnVmPropertyChanged;
             _vm.FormComboRequested += OnFormComboRequested;
             _vm.ExternalLinkRequested += OnExternalLinkRequested;
+            _vm.FormScriptMessageRequested += OnFormScriptMessage;
             _vm.InlineEditRequested += OnInlineEditRequested;
             _vm.TextBlockEditStarted += OnTextBlockEditStarted;
             _vm.TextBlockEditEnded += OnTextBlockEditEnded;
@@ -96,6 +98,29 @@ public partial class DocumentView : UserControl
     /// Внешний адрес из документа открывается ТОЛЬКО после подтверждения и с
     /// показом полного адреса: документ — недоверенный источник.
     /// </summary>
+    private readonly Queue<string> _formMessages = new();
+    private bool _showingFormMessage;
+
+    /// <summary>
+    /// Сообщения скрипта формы — по одному, как в Acrobat: следующее после
+    /// того, как закрыто предыдущее, а не стопкой окон друг на друге.
+    /// </summary>
+    private void OnFormScriptMessage(object? sender, string message)
+    {
+        _formMessages.Enqueue(message);
+        if (_showingFormMessage) return;
+        _showingFormMessage = true;
+        try
+        {
+            while (_formMessages.Count > 0)
+                InfoDialog.Show(Window.GetWindow(this), Loc.Get("FormScriptMessageTitle"), _formMessages.Dequeue());
+        }
+        finally
+        {
+            _showingFormMessage = false;
+        }
+    }
+
     private void OnExternalLinkRequested(object? sender, string uri)
     {
         var safe = Uri.TryCreate(uri, UriKind.Absolute, out var parsed) &&

@@ -906,6 +906,8 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     {
         if (!HasAcroForm || IsBusy) return false;
         if (IsFormMode) return true;
+        // Сообщения скриптов формы приходят уже при её открытии — подписка до него.
+        WatchFormScripts(Document.PrimaryHandle);
         if (!await Document.PrimaryHandle.InitFormsAsync(CancellationToken.None))
         {
             HasAcroForm = false;
@@ -928,6 +930,27 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         BumpFormRender();
         return true;
     }
+
+    private IPdfDocumentHandle? _scriptHandle;
+
+    /// <summary>
+    /// Сообщение скрипта формы человеку («должно быть не больше вместимости
+    /// танка»). Приходит на потоке интерфейса; показывает его представление.
+    /// </summary>
+    public event EventHandler<string>? FormScriptMessageRequested;
+
+    /// <summary>После сохранения документ переоткрывается — подписка переходит на новый дескриптор.</summary>
+    private void WatchFormScripts(IPdfDocumentHandle handle)
+    {
+        if (ReferenceEquals(_scriptHandle, handle)) return;
+        if (_scriptHandle != null)
+            _scriptHandle.FormScriptMessage -= OnFormScriptMessage;
+        _scriptHandle = handle;
+        handle.FormScriptMessage += OnFormScriptMessage;
+    }
+
+    private void OnFormScriptMessage(object? sender, string message) =>
+        _dispatcher.BeginInvoke(() => FormScriptMessageRequested?.Invoke(this, message));
 
     /// <summary>Выключить заполнение: набранное фиксируется, подсветка полей уходит из рендеров (в т.ч. из печати).</summary>
     public async Task ExitFormModeAsync()

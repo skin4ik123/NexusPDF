@@ -54,6 +54,14 @@ public sealed class PdfiumRenderEngine : IPdfRenderEngine
     /// </summary>
     public IPdfRevisionWriter? RevisionWriter { get; init; }
 
+    /// <summary>
+    /// Скрипты форм: откуда их читать и в какой песочнице выполнять. Без них
+    /// формы заполняются, но без формата, проверок и расчётов.
+    /// </summary>
+    public IFormScriptSource? FormScriptSource { get; init; }
+
+    public IFormScriptRuntimeFactory? FormScriptFactory { get; init; }
+
     /// <summary>Каталог шрифтов надписей и блоков — по первому требованию.</summary>
     internal Lazy<IFontProvider> Fonts { get; }
 

@@ -2742,6 +2742,24 @@ public sealed partial class MainViewModel : ObservableObject
                 ? "SettingSingleInstanceOn" : "SettingSingleInstanceOff");
     }
 
+    public bool RunFormScripts => _services.Settings.RunFormScripts;
+
+    /// <summary>
+    /// Скрипты форм (формат, проверки, расчёты). Песочница создаётся при
+    /// первом заполнении документа, поэтому настройка действует на формы,
+    /// которые начнут заполнять после неё.
+    /// </summary>
+    [RelayCommand]
+    private void ToggleFormScripts()
+    {
+        _services.Settings.RunFormScripts = !_services.Settings.RunFormScripts;
+        _services.SaveSettings();
+        OnPropertyChanged(nameof(RunFormScripts));
+        if (ActiveDocument is { } doc)
+            doc.StatusText = Loc.Get(_services.Settings.RunFormScripts
+                ? "SettingFormScriptsOn" : "SettingFormScriptsOff");
+    }
+
     [RelayCommand]
     private void About()
     {

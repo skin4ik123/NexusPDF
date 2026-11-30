@@ -12,6 +12,10 @@ SPDX; при сборке установщика этот файл включа�
 - **gong-wpf-dragdrop** — © Jan Karger, Steven Kirk и участники, BSD-3-Clause.
 - **Serilog**, **Serilog.Sinks.File** — © Serilog Contributors, Apache-2.0.
 - **qpdf** — © Jay Berkenbilt и участники, Apache-2.0.
+- **Jint** — интерпретатор JavaScript для .NET, © Sebastien Ros и участники, BSD-2-Clause.
+- **Acornima** (разбор JavaScript, зависимость Jint) — © Adam Simon и участники, BSD-3-Clause.
+- **pdf.js** — JavaScript-API форм Acrobat (`pdf.scripting.js` из `pdfjs-dist` 6.5.438),
+  © Mozilla Foundation, Apache-2.0; текст лицензии поставляется в `licenses/pdfjs-LICENSE.txt`.
 - **MuPDF** и **MuPDF.NET** — © Artifex Software, Inc., **AGPL-3.0**. Применяется
   при сжатии документов. AGPL требует предоставлять получателю копии программы
   и её полный исходный код на тех же условиях; альтернатива — коммерческая

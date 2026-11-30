@@ -159,7 +159,11 @@ public sealed class SaveService
         // значением) и выглядела бы правкой во время сохранения — документ
         // остался бы «несохранённым».
         foreach (var handle in document.Handles.Values)
+        {
             await handle.FormKillFocusAsync(ct);
+            // «Перед сохранением» формы тоже правит поля — до отметок, по той же причине.
+            await handle.FormWillSaveAsync(ct);
+        }
 
         var stamp = document.Session.ChangeStamp;
         var formStamps = new Dictionary<IPdfDocumentHandle, long>(ReferenceEqualityComparer.Instance);

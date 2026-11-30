@@ -31,6 +31,9 @@
 Примечание: WiX **v7** намеренно не используется — требует принятия платного
 OSMF EULA; закреплена версия 5.0.2.
 
+| Jint | 4.18.2 | скрипты форм: интерпретатор JavaScript без JIT | BSD-2-Clause | да | да | nuget.org | SHA-512 NuGet |
+| Acornima | транзитивно (Jint) | разбор JavaScript | BSD-3-Clause | да | да | nuget.org | SHA-512 NuGet |
+| pdf.js `pdf.scripting.js` | 6.5.438 | JavaScript-API форм Acrobat | Apache-2.0 | да | да | npm `pdfjs-dist` (вложен в исходники) | SHA-256 в `src/NexusPdf.FormScripts/ThirdParty/pdfjs/README.md` |
 | qpdf | 12.4.0 | структура, оптимизация, AES-шифрование | Apache-2.0 | да | да | официальные бинарники GitHub qpdf/qpdf | SHA-256 пин в `tools/qpdf.lock.json` |
 | MuPDF.NET | 3.28.1.6 | сжатие: изображения, шрифты, структура | **AGPL-3.0** (или коммерческая Artifex) | **нет** — см. предупреждение выше | да | nuget.org (Artifex) | SHA-512 NuGet |
 | MuPDF.NativeAssets.Windows.X64 | 1.28.2 | нативная библиотека MuPDF (~48 МБ) | **AGPL-3.0** (или коммерческая Artifex) | **нет** | да | nuget.org (Artifex) | SHA-512 NuGet |

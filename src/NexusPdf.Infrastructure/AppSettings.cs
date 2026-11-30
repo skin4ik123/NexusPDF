@@ -23,6 +23,12 @@ public sealed class AppSettings
     public int RenderCacheMegabytes { get; set; } = 256;
     public bool SingleInstance { get; set; } = true;
 
+    /// <summary>
+    /// Скрипты форм: формат чисел и дат, проверки и расчёты, которые бланк
+    /// делает сам. Выполняются в песочнице без доступа к файлам и сети.
+    /// </summary>
+    public bool RunFormScripts { get; set; } = true;
+
     /// <summary>Движок распознавания: paddle — точнее, tesseract — быстрее.</summary>
     public string OcrEngine { get; set; } = "paddle";
 

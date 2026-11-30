@@ -85,6 +85,9 @@ public partial class App : System.Windows.Application
             new PdfiumRenderEngine(new NexusPdf.Pdf.MuPdf.MuPdfXfaPacketWriter())
             {
                 RevisionWriter = new NexusPdf.Pdf.MuPdf.MuPdfRevisionWriter(),
+                // Скрипты форм — в песочнице; выключатель в настройках.
+                FormScriptSource = new NexusPdf.Pdf.MuPdf.MuPdfFormScriptSource(),
+                FormScriptFactory = new NexusPdf.FormScripts.JintFormScriptRuntimeFactory(() => settings.RunFormScripts),
             },
             settings, store);
         Log.Debug("Запуск: службы созданы за {Elapsed:N0} мс", Elapsed());
