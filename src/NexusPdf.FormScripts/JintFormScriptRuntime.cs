@@ -35,7 +35,17 @@ public sealed class JintFormScriptRuntime : IFormScriptRuntime
         return Engine.PrepareScript(reader.ReadToEnd());
     }, LazyThreadSafetyMode.ExecutionAndPublication);
 
+    /// <summary>Не больше стольких сообщений человеку на одно событие — защита от потока окон.</summary>
+    private const int MessagesPerEvent = 1;
+
+    /// <summary>Длиннее сообщение скрипта обрезается.</summary>
+    private const int MaxMessageLength = 2000;
+
     private readonly Engine _engine;
+    // Диспетчер событий песочницы живёт только здесь: из скриптов документа
+    // до него не дотянуться — иначе скрипт порождал бы «действия
+    // пользователя» сам и мог бы засыпать человека сообщениями.
+    private JsValue _dispatcher = JsValue.Undefined;
     private readonly List<FormScriptUpdate> _updates = new();
     private readonly List<string> _messages = new();
     private bool _disposed;
@@ -53,8 +63,11 @@ public sealed class JintFormScriptRuntime : IFormScriptRuntime
         try
         {
             _engine.Execute(Library.Value);
-            _engine.SetValue("__nexusData", new Jint.Native.Json.JsonParser(_engine).Parse(DocumentJson(document)));
-            _engine.Execute("var __nexusSandbox = pdfjsScripting.initSandbox({ data: __nexusData }); __nexusData = undefined;");
+            // Данные — аргументом, диспетчер — значением на стороне C#: глобальных
+            // имён песочницы у скриптов документа нет (initSandbox удаляет и
+            // pdfjsScripting, и callExternalFunction).
+            var init = _engine.Evaluate("(function (data) { return pdfjsScripting.initSandbox({ data: data }); })");
+            _dispatcher = _engine.Invoke(init, new Jint.Native.Json.JsonParser(_engine).Parse(DocumentJson(document)));
         }
         catch (Exception ex) when (IsScriptFailure(ex))
         {
@@ -76,8 +89,7 @@ public sealed class JintFormScriptRuntime : IFormScriptRuntime
         _messages.Clear();
         try
         {
-            _engine.SetValue("__nexusEvent", new Jint.Native.Json.JsonParser(_engine).Parse(EventJson(formEvent)));
-            _engine.Execute("__nexusSandbox('dispatchEvent', __nexusEvent); __nexusEvent = undefined;");
+            _engine.Invoke(_dispatcher, "dispatchEvent", new Jint.Native.Json.JsonParser(_engine).Parse(EventJson(formEvent)));
         }
         catch (Exception ex) when (IsScriptFailure(ex))
         {
@@ -115,7 +127,11 @@ public sealed class JintFormScriptRuntime : IFormScriptRuntime
                 Receive(first);
                 break;
             case "alert":
-                _messages.Add(first.IsString() ? first.AsString() : first.ToString());
+                if (_messages.Count < MessagesPerEvent)
+                {
+                    var text = first.IsString() ? first.AsString() : first.ToString();
+                    _messages.Add(text.Length > MaxMessageLength ? text[..MaxMessageLength] + "…" : text);
+                }
                 break;
             // Вопросы «да/нет» и ввод текста из скрипта задавать некому
             // посреди ввода: ответ — «нет» и «ничего», как при отмене.

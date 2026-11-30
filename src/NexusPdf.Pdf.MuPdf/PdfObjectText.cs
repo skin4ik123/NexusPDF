@@ -90,28 +90,33 @@ internal sealed class PdfDictionary(List<KeyValuePair<string, PdfValue>> entries
 
 internal static class PdfObjectText
 {
+    /// <summary>Глубже массивы и словари в настоящих файлах не вкладываются; дальше — отказ, а не переполнение стека.</summary>
+    private const int MaxNesting = 256;
+
     public static PdfValue Parse(string text)
     {
         var position = 0;
-        var value = ParseValue(text, ref position);
+        var value = ParseValue(text, ref position, 0);
         SkipSpace(text, ref position);
         if (position != text.Length)
             throw new FormatException("Лишний текст после объекта PDF.");
         return value;
     }
 
-    private static PdfValue ParseValue(string s, ref int i)
+    private static PdfValue ParseValue(string s, ref int i, int depth)
     {
+        if (depth > MaxNesting)
+            throw new FormatException("Слишком глубокая вложенность объекта PDF.");
         SkipSpace(s, ref i);
         if (i >= s.Length)
             throw new FormatException("Объект PDF оборван.");
         var c = s[i];
         if (c == '<' && i + 1 < s.Length && s[i + 1] == '<')
-            return ParseDictionary(s, ref i);
+            return ParseDictionary(s, ref i, depth);
         if (c == '<')
             return ParseHexString(s, ref i);
         if (c == '[')
-            return ParseArray(s, ref i);
+            return ParseArray(s, ref i, depth);
         if (c == '(')
             return ParseLiteralString(s, ref i);
         if (c == '/')
@@ -129,7 +134,7 @@ internal static class PdfObjectText
         };
     }
 
-    private static PdfDictionary ParseDictionary(string s, ref int i)
+    private static PdfDictionary ParseDictionary(string s, ref int i, int depth)
     {
         i += 2;
         var entries = new List<KeyValuePair<string, PdfValue>>();
@@ -144,12 +149,12 @@ internal static class PdfObjectText
             if (i >= s.Length || s[i] != '/')
                 throw new FormatException("Ключ словаря PDF — не имя.");
             var key = DecodeName(ReadName(s, ref i));
-            var value = ParseValue(s, ref i);
+            var value = ParseValue(s, ref i, depth + 1);
             entries.Add(new(key, value));
         }
     }
 
-    private static PdfArray ParseArray(string s, ref int i)
+    private static PdfArray ParseArray(string s, ref int i, int depth)
     {
         i++;
         var items = new List<PdfValue>();
@@ -163,7 +168,7 @@ internal static class PdfObjectText
                 i++;
                 return new PdfArray(items);
             }
-            items.Add(ParseValue(s, ref i));
+            items.Add(ParseValue(s, ref i, depth + 1));
         }
     }
 

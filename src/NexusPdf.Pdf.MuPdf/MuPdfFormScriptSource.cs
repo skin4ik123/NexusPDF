@@ -52,6 +52,9 @@ public sealed class MuPdfFormScriptSource : IFormScriptSource
         }
     }
 
+    /// <summary>Глубже вложенность полей не бывает; больше полей — не форма, а нагрузка.</summary>
+    private const int MaxDepth = 64, MaxFields = 50_000;
+
     private sealed class Reader(Document doc)
     {
         private readonly Dictionary<int, PdfValue?> _cache = new();
@@ -82,7 +85,7 @@ public sealed class MuPdfFormScriptSource : IFormScriptSource
             }
 
             foreach (var field in fields.Items)
-                Walk(field, "", Inherited.Empty);
+                Walk(field, "", Inherited.Empty, 0);
 
             var order = new List<string>();
             if (Resolve(form["CO"]) is PdfArray calculation)
@@ -108,8 +111,12 @@ public sealed class MuPdfFormScriptSource : IFormScriptSource
             public static readonly Inherited Empty = new(null, 0, null, null, 0, null);
         }
 
-        private void Walk(PdfValue reference, string parentName, Inherited inherited)
+        private void Walk(PdfValue reference, string parentName, Inherited inherited, int depth)
         {
+            // Предел глубины: переполнение стека в .NET не перехватить — файл
+            // с бесконечно вложенными полями иначе обрушил бы программу.
+            if (depth > MaxDepth || _visited.Count >= MaxFields)
+                return;
             if (ObjectNumber(reference) is not { } number || !_visited.Add(number))
                 return;
             if (Resolve(reference) is not PdfDictionary dict)
@@ -135,7 +142,7 @@ public sealed class MuPdfFormScriptSource : IFormScriptSource
             {
                 // Узел с дочерними полями: контейнер (getField("tank00") в скриптах).
                 foreach (var kid in childFields)
-                    Walk(kid, name, here);
+                    Walk(kid, name, here, depth + 1);
                 var kidIds = childFields
                     .Select(k => ObjectNumber(k) is { } n && _fieldIds.TryGetValue(n, out var id) ? id : null)
                     .OfType<string>()
