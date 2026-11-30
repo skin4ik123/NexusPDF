@@ -31,7 +31,10 @@ public static class Program
         // сбоя пакетной обработки упирался в отсутствие любых следов.
         Serilog.Log.Logger = NexusPdf.Infrastructure.LoggingSetup.Create("nexuspdfcli-");
 
-        var engine = new PdfiumRenderEngine(new NexusPdf.Pdf.MuPdf.MuPdfXfaPacketWriter());
+        var engine = new PdfiumRenderEngine(new NexusPdf.Pdf.MuPdf.MuPdfXfaPacketWriter())
+        {
+            RevisionWriter = new NexusPdf.Pdf.MuPdf.MuPdfRevisionWriter(),
+        };
         try
         {
             return await RunAsync(engine, args[0].ToLowerInvariant(), args.Skip(1).ToArray());

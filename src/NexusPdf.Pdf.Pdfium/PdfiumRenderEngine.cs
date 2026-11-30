@@ -46,6 +46,14 @@ public sealed class PdfiumRenderEngine : IPdfRenderEngine
 
     internal IXfaPacketWriter? XfaWriter { get; }
 
+    /// <summary>
+    /// Приведение сохранённого файла: дописывание — одной минимальной
+    /// ревизией к исходным байтам (как у Acrobat), полная перезапись — без
+    /// заведомо нарушенной подписи прав Reader. Без него файл остаётся таким,
+    /// каким его записал PDFium.
+    /// </summary>
+    public IPdfRevisionWriter? RevisionWriter { get; init; }
+
     /// <summary>Каталог шрифтов надписей и блоков — по первому требованию.</summary>
     internal Lazy<IFontProvider> Fonts { get; }
 
@@ -674,6 +682,26 @@ public sealed class PdfiumRenderEngine : IPdfRenderEngine
         // пересборке, и запись.
         var flags = options.RemoveSecurity ? SaveRemoveSecurity : options.Incremental ? SaveIncremental : 0;
         SaveWithPageEdits(doc, pages, targetPath, flags);
+        FinishRevision(baseSource, targetPath, flags);
+    }
+
+    /// <summary>
+    /// Дописанное PDFium — сотни переписанных заново неизменённых объектов;
+    /// подпись прав Reader Acrobat после такого считает нарушенной. Здесь
+    /// остаётся одна ревизия с тем, что изменилось на самом деле. Полная
+    /// перезапись делает эту подпись недействительной в любом случае — тогда
+    /// она убирается, и Reader открывает форму без сообщения об изменении;
+    /// заодно возвращаются метаданные XMP, которые PDFium в зашифрованном
+    /// файле записывает незашифрованными.
+    /// </summary>
+    private void FinishRevision(PdfiumDocumentHandle baseSource, string targetPath, int flags)
+    {
+        if (RevisionWriter == null)
+            return;
+        if (flags == SaveIncremental)
+            RevisionWriter.CompactIncrement(baseSource.FilePath, targetPath, baseSource.Password);
+        else if (flags == 0)
+            RevisionWriter.RepairFullRewrite(baseSource.FilePath, targetPath, baseSource.Password);
     }
 
     public Task CreateImageDocumentAsync(IReadOnlyList<ImagePageSpec> pages, string targetPath, CancellationToken ct) =>
@@ -749,6 +777,15 @@ public sealed class PdfiumRenderEngine : IPdfRenderEngine
     }
 
     internal static void SaveDocument(FpdfDocumentT doc, string targetPath, int flags = 0)
+    {
+        WriteDocument(doc, targetPath, flags);
+        // Дописанная PDFium таблица ссылок в файлах с потоком ссылок неполна:
+        // без исправления Acrobat перестраивает файл и считает подписи нарушенными.
+        if (flags == SaveIncremental)
+            PdfiumXrefStreamRepair.Repair(targetPath);
+    }
+
+    private static void WriteDocument(FpdfDocumentT doc, string targetPath, int flags)
     {
         using var output = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None);
         Exception? writeError = null;

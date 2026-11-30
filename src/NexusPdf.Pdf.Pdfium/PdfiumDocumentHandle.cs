@@ -57,6 +57,10 @@ internal sealed partial class PdfiumDocumentHandle : IPdfDocumentHandle
     }
 
     public string FilePath { get; }
+
+    /// <summary>Пароль, которым открыт файл: им же читает сохранённое движок записи ревизий.</summary>
+    internal string? Password => _password;
+
     public PdfDocumentInfo Info { get; }
     internal FpdfDocumentT NativeDoc { get; }
 
