@@ -746,9 +746,8 @@ internal sealed partial class PdfiumDocumentHandle : IPdfDocumentHandle
     {
         var values = _forms?.ScriptRawValues;
         if (values is not { Count: > 0 }) return;
-        var writer = _engine.RevisionWriter
-                     ?? throw new PdfEngineException("Нечем записать значения полей формы.");
-        writer.WriteFieldValues(targetPath, _password, values);
+        // Без движка записи остаются показанные значения — сохранение не срывается.
+        _engine.RevisionWriter?.WriteFieldValues(targetPath, _password, values);
     }
 
     public event EventHandler<string>? FormScriptMessage;

@@ -107,6 +107,8 @@ public partial class DocumentView : UserControl
     /// </summary>
     private void OnFormScriptMessage(object? sender, string message)
     {
+        // Очередь короткая: форма, которая сыплет сообщениями, не держит человека в окнах.
+        if (_formMessages.Count >= 3) return;
         _formMessages.Enqueue(message);
         if (_showingFormMessage) return;
         _showingFormMessage = true;

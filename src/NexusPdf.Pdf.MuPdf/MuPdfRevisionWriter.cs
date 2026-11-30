@@ -91,8 +91,9 @@ public sealed class MuPdfRevisionWriter : IPdfRevisionWriter
         var fields = new Dictionary<string, int>(StringComparer.Ordinal);
         if (Value(doc, catalog["AcroForm"]) is PdfDictionary form && Value(doc, form["Fields"]) is PdfArray roots)
         {
+            var visited = new HashSet<int>();
             foreach (var root in roots.Items)
-                CollectFields(doc, root, "", fields, new HashSet<int>());
+                CollectFields(doc, root, "", fields, visited, 0);
         }
 
         var written = 0;
@@ -112,8 +113,11 @@ public sealed class MuPdfRevisionWriter : IPdfRevisionWriter
 
     /// <summary>Полное имя → объект конечного поля (того, у которого /V).</summary>
     private static void CollectFields(Document doc, PdfValue reference, string parent,
-        Dictionary<string, int> fields, HashSet<int> visited)
+        Dictionary<string, int> fields, HashSet<int> visited, int depth)
     {
+        // Предел глубины и числа полей: переполнение стека не перехватить.
+        if (depth > 64 || visited.Count >= 50_000)
+            return;
         if (Number(reference) is not { } number || !visited.Add(number) ||
             Value(doc, reference) is not PdfDictionary dict)
             return;
@@ -130,7 +134,7 @@ public sealed class MuPdfRevisionWriter : IPdfRevisionWriter
             return;
         }
         foreach (var kid in childFields)
-            CollectFields(doc, kid, name, fields, visited);
+            CollectFields(doc, kid, name, fields, visited, depth + 1);
     }
 
     private static int? Number(PdfValue? value) =>

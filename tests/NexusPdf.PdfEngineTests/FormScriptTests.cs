@@ -236,13 +236,56 @@ public sealed class FormScriptTests : IAsyncLifetime
     public async Task Script_Has_No_Way_Out_Of_The_Sandbox()
     {
         // Ни .NET, ни файлов, ни сети: попытки дают ошибку внутри песочницы.
-        var probe = "var r = [typeof System, typeof importNamespace, typeof require, typeof XMLHttpRequest, typeof fetch].join\\(','\\); " +
+        // И ни одного служебного имени самой песочницы: иначе скрипт сам
+        // порождал бы события и сообщения.
+        var probe = "var r = [typeof System, typeof importNamespace, typeof require, typeof XMLHttpRequest, typeof fetch, " +
+                    "typeof __nexusSandbox, typeof pdfjsScripting, typeof callExternalFunction].join\\(','\\); " +
                     "this.getField\\(\"stamp\"\\).value = r;";
         var path = BuildForm(capacityValidate: probe);
         await using var doc = await Open(path);
         await Type(doc, Capacity, "1");
         await Commit(doc);
-        Assert.Equal("undefined,undefined,undefined,undefined,undefined", (await Values(doc))["stamp"]);
+        Assert.Equal(string.Join(",", Enumerable.Repeat("undefined", 8)), (await Values(doc))["stamp"]);
+    }
+
+    [Fact]
+    public void Absurdly_Deep_Form_Is_Read_Without_Crashing()
+    {
+        // 5000 вложенных полей и значение из 1000 вложенных массивов: переполнение
+        // стека в .NET не перехватить, поэтому у чтения есть пределы.
+        const int depth = 5000;
+        var objects = new List<string>
+        {
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [{4 + depth} 0 R] >>",
+        };
+        for (var i = 0; i < depth; i++)
+            objects.Add($"<< /T (n{i}) /Kids [{5 + i} 0 R] /AA << /K << /S /JavaScript /JS (1;) >> >> >>");
+        objects.Add("<< /Type /Annot /Subtype /Widget /FT /Tx /T (leaf) /Rect [0 0 10 10] /V " +
+                    new string('[', 1000) + new string(']', 1000) + " >>");
+        var buffer = new MemoryStream();
+        void WriteRaw(string s) => buffer.Write(Encoding.Latin1.GetBytes(s));
+        WriteRaw("%PDF-1.7\n");
+        var offsets = new long[objects.Count + 1];
+        for (var i = 0; i < objects.Count; i++)
+        {
+            offsets[i + 1] = buffer.Position;
+            WriteRaw($"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
+        }
+        var xref = buffer.Position;
+        WriteRaw($"xref\n0 {objects.Count + 1}\n0000000000 65535 f \n");
+        for (var i = 1; i <= objects.Count; i++)
+            WriteRaw($"{offsets[i]:0000000000} 00000 n \n");
+        WriteRaw($"trailer\n<< /Size {objects.Count + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+        var dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "deep.pdf");
+        File.WriteAllBytes(path, buffer.ToArray());
+
+        var read = new MuPdfFormScriptSource().Read(path, null);
+        Assert.NotNull(read);
+        new MuPdfRevisionWriter().WriteFieldValues(path, null, new Dictionary<string, string> { ["n0.n1"] = "x" });
     }
 
     // ----- Вспомогательное -----
