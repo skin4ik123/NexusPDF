@@ -79,9 +79,14 @@ public partial class App : System.Windows.Application
         var crashed = CrashSentinel.PreviousSessionCrashed();
         CrashSentinel.MarkSessionStarted();
 
-        // MuPDF дописывает данные XFA гибридных форм — их показывает Adobe Reader.
+        // MuPDF дописывает данные XFA гибридных форм — их показывает Adobe Reader,
+        // и сводит дописанное PDFium к одной минимальной ревизии, как у Acrobat.
         _services = new AppServices(
-            new PdfiumRenderEngine(new NexusPdf.Pdf.MuPdf.MuPdfXfaPacketWriter()), settings, store);
+            new PdfiumRenderEngine(new NexusPdf.Pdf.MuPdf.MuPdfXfaPacketWriter())
+            {
+                RevisionWriter = new NexusPdf.Pdf.MuPdf.MuPdfRevisionWriter(),
+            },
+            settings, store);
         Log.Debug("Запуск: службы созданы за {Elapsed:N0} мс", Elapsed());
 
         DispatcherUnhandledException += (_, args) =>

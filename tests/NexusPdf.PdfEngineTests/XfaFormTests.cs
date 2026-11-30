@@ -34,7 +34,8 @@ public sealed class XfaFormTests : IAsyncLifetime
     public Task InitializeAsync()
     {
         // Так же, как в программе: данные XFA гибридных форм пишет MuPDF.
-        _engine = new PdfiumRenderEngine(new MuPdfXfaPacketWriter());
+        // Как в приложении: MuPDF пишет данные XFA и сводит дописанное к одной ревизии.
+        _engine = new PdfiumRenderEngine(new MuPdfXfaPacketWriter()) { RevisionWriter = new MuPdfRevisionWriter() };
         return Task.CompletedTask;
     }
 

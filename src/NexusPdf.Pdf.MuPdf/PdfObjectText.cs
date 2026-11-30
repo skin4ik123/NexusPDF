@@ -1,0 +1,338 @@
+using System.Globalization;
+using System.Text;
+
+namespace NexusPdf.Pdf.MuPdf;
+
+/// <summary>
+/// Разбор текста PDF-объекта (так его печатает MuPDF: <c>XrefObject</c>) —
+/// чтобы сравнивать объекты ПО СМЫСЛУ и править словари, не теряя ни байта
+/// значений.
+///
+/// По смыслу — значит: порядок ключей словаря не важен; ключ со значением
+/// null равен отсутствующему; вещественные числа сравниваются с точностью
+/// float, как их хранят PDFium, MuPDF и Acrobat (PDFium, переписывая
+/// объект, печатает 0.279999 как 0.27999899 — это не изменение); строки —
+/// по байтам, а не по записи (литералом или hex).
+/// </summary>
+internal abstract class PdfValue
+{
+    /// <summary>Каноническая запись для сравнения по смыслу.</summary>
+    public abstract string Canonical { get; }
+
+    /// <summary>Запись для обратного разбора: значения — ровно как были в исходном тексте.</summary>
+    public abstract void WriteTo(StringBuilder text);
+
+    public override string ToString()
+    {
+        var text = new StringBuilder();
+        WriteTo(text);
+        return text.ToString();
+    }
+}
+
+internal sealed class PdfScalar(string raw, string canonical) : PdfValue
+{
+    public string Raw { get; } = raw;
+    public override string Canonical { get; } = canonical;
+    public bool IsNull => Canonical == "null";
+    public override void WriteTo(StringBuilder text) => text.Append(Raw);
+}
+
+internal sealed class PdfArray(List<PdfValue> items) : PdfValue
+{
+    public List<PdfValue> Items { get; } = items;
+
+    public override string Canonical => "[" + string.Join(" ", Items.Select(i => i.Canonical)) + "]";
+
+    public override void WriteTo(StringBuilder text)
+    {
+        text.Append('[');
+        for (var i = 0; i < Items.Count; i++)
+        {
+            if (i > 0) text.Append(' ');
+            Items[i].WriteTo(text);
+        }
+        text.Append(']');
+    }
+}
+
+internal sealed class PdfDictionary(List<KeyValuePair<string, PdfValue>> entries) : PdfValue
+{
+    /// <summary>Ключи — имена в каноническом виде (без «/», #xx раскрыты), в порядке файла.</summary>
+    public List<KeyValuePair<string, PdfValue>> Entries { get; } = entries;
+
+    public PdfValue? this[string key] =>
+        Entries.FirstOrDefault(e => e.Key == key).Value is { } v && !(v is PdfScalar { IsNull: true }) ? v : null;
+
+    public bool Remove(string key) => Entries.RemoveAll(e => e.Key == key) > 0;
+
+    /// <summary>Канон без перечисленных ключей (для потоков — без /Length, /Filter…).</summary>
+    public string CanonicalWithout(IReadOnlySet<string> ignored) =>
+        "<<" + string.Join(" ", Entries
+            .Where(e => !ignored.Contains(e.Key) && !(e.Value is PdfScalar { IsNull: true }))
+            .OrderBy(e => e.Key, StringComparer.Ordinal)
+            .Select(e => "/" + e.Key + " " + e.Value.Canonical)) + ">>";
+
+    public override string Canonical => CanonicalWithout(new HashSet<string>());
+
+    public override void WriteTo(StringBuilder text)
+    {
+        text.Append("<<");
+        foreach (var (key, value) in Entries)
+        {
+            text.Append('/').Append(PdfObjectText.EncodeName(key)).Append(' ');
+            value.WriteTo(text);
+            text.Append(' ');
+        }
+        text.Append(">>");
+    }
+}
+
+internal static class PdfObjectText
+{
+    public static PdfValue Parse(string text)
+    {
+        var position = 0;
+        var value = ParseValue(text, ref position);
+        SkipSpace(text, ref position);
+        if (position != text.Length)
+            throw new FormatException("Лишний текст после объекта PDF.");
+        return value;
+    }
+
+    private static PdfValue ParseValue(string s, ref int i)
+    {
+        SkipSpace(s, ref i);
+        if (i >= s.Length)
+            throw new FormatException("Объект PDF оборван.");
+        var c = s[i];
+        if (c == '<' && i + 1 < s.Length && s[i + 1] == '<')
+            return ParseDictionary(s, ref i);
+        if (c == '<')
+            return ParseHexString(s, ref i);
+        if (c == '[')
+            return ParseArray(s, ref i);
+        if (c == '(')
+            return ParseLiteralString(s, ref i);
+        if (c == '/')
+        {
+            var raw = ReadName(s, ref i);
+            return new PdfScalar("/" + raw, "/" + DecodeName(raw));
+        }
+        if (c is '+' or '-' or '.' || char.IsAsciiDigit(c))
+            return ParseNumberOrReference(s, ref i);
+        var word = ReadRegular(s, ref i);
+        return word switch
+        {
+            "true" or "false" or "null" => new PdfScalar(word, word),
+            _ => throw new FormatException("Неизвестное слово в объекте PDF: " + word),
+        };
+    }
+
+    private static PdfDictionary ParseDictionary(string s, ref int i)
+    {
+        i += 2;
+        var entries = new List<KeyValuePair<string, PdfValue>>();
+        while (true)
+        {
+            SkipSpace(s, ref i);
+            if (i + 1 < s.Length && s[i] == '>' && s[i + 1] == '>')
+            {
+                i += 2;
+                return new PdfDictionary(entries);
+            }
+            if (i >= s.Length || s[i] != '/')
+                throw new FormatException("Ключ словаря PDF — не имя.");
+            var key = DecodeName(ReadName(s, ref i));
+            var value = ParseValue(s, ref i);
+            entries.Add(new(key, value));
+        }
+    }
+
+    private static PdfArray ParseArray(string s, ref int i)
+    {
+        i++;
+        var items = new List<PdfValue>();
+        while (true)
+        {
+            SkipSpace(s, ref i);
+            if (i >= s.Length)
+                throw new FormatException("Массив PDF не закрыт.");
+            if (s[i] == ']')
+            {
+                i++;
+                return new PdfArray(items);
+            }
+            items.Add(ParseValue(s, ref i));
+        }
+    }
+
+    private static PdfScalar ParseNumberOrReference(string s, ref int i)
+    {
+        var start = i;
+        var first = ReadRegular(s, ref i);
+        // «n g R» — ссылка.
+        if (IsInteger(first))
+        {
+            var save = i;
+            SkipSpace(s, ref save);
+            var second = ReadRegular(s, ref save);
+            if (IsInteger(second))
+            {
+                var after = save;
+                SkipSpace(s, ref after);
+                if (after < s.Length && s[after] == 'R' && (after + 1 == s.Length || IsDelimiterOrSpace(s[after + 1])))
+                {
+                    i = after + 1;
+                    return new PdfScalar(s[start..i], "R:" + long.Parse(first, CultureInfo.InvariantCulture)
+                        + " " + long.Parse(second, CultureInfo.InvariantCulture));
+                }
+            }
+            return new PdfScalar(first, long.TryParse(first, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n)
+                ? n.ToString(CultureInfo.InvariantCulture)
+                : first);
+        }
+        if (!double.TryParse(first, NumberStyles.Float, CultureInfo.InvariantCulture, out var real))
+            throw new FormatException("Не число: " + first);
+        // Точность float — как хранят числа PDFium, MuPDF и Acrobat.
+        var single = (float)real;
+        var canonical = single == MathF.Round(single) && Math.Abs(single) < 1e9
+            ? ((long)single).ToString(CultureInfo.InvariantCulture)
+            : single.ToString("R", CultureInfo.InvariantCulture);
+        return new PdfScalar(first, canonical);
+    }
+
+    private static PdfScalar ParseLiteralString(string s, ref int i)
+    {
+        var start = i;
+        i++;
+        var depth = 1;
+        var bytes = new List<byte>();
+        while (i < s.Length)
+        {
+            var c = s[i++];
+            if (c == '\\')
+            {
+                if (i >= s.Length) break;
+                var e = s[i++];
+                switch (e)
+                {
+                    case 'n': bytes.Add((byte)'\n'); break;
+                    case 'r': bytes.Add((byte)'\r'); break;
+                    case 't': bytes.Add((byte)'\t'); break;
+                    case 'b': bytes.Add(8); break;
+                    case 'f': bytes.Add(12); break;
+                    case '\r':
+                        if (i < s.Length && s[i] == '\n') i++;
+                        break;
+                    case '\n':
+                        break;
+                    default:
+                        if (e is >= '0' and <= '7')
+                        {
+                            var value = e - '0';
+                            for (var k = 0; k < 2 && i < s.Length && s[i] is >= '0' and <= '7'; k++)
+                                value = value * 8 + (s[i++] - '0');
+                            bytes.Add((byte)value);
+                        }
+                        else
+                        {
+                            bytes.Add((byte)e);
+                        }
+                        break;
+                }
+                continue;
+            }
+            if (c == '(') depth++;
+            if (c == ')' && --depth == 0)
+                return new PdfScalar(s[start..i], "S:" + Convert.ToHexString(bytes.ToArray()));
+            bytes.Add((byte)c);
+        }
+        throw new FormatException("Строка PDF не закрыта.");
+    }
+
+    private static PdfScalar ParseHexString(string s, ref int i)
+    {
+        var start = i;
+        var end = s.IndexOf('>', i + 1);
+        if (end < 0)
+            throw new FormatException("Hex-строка PDF не закрыта.");
+        var hex = new string(s[(i + 1)..end].Where(char.IsAsciiHexDigit).ToArray()).ToUpperInvariant();
+        if (hex.Length % 2 != 0) hex += "0";
+        i = end + 1;
+        return new PdfScalar(s[start..i], "S:" + hex);
+    }
+
+    private static string ReadName(string s, ref int i)
+    {
+        i++; // «/»
+        var start = i;
+        while (i < s.Length && !IsDelimiterOrSpace(s[i])) i++;
+        return s[start..i];
+    }
+
+    private static string ReadRegular(string s, ref int i)
+    {
+        var start = i;
+        while (i < s.Length && !IsDelimiterOrSpace(s[i])) i++;
+        return s[start..i];
+    }
+
+    private static string DecodeName(string raw)
+    {
+        if (!raw.Contains('#')) return raw;
+        var bytes = new List<byte>();
+        for (var i = 0; i < raw.Length; i++)
+        {
+            if (raw[i] == '#' && i + 2 < raw.Length &&
+                byte.TryParse(raw.AsSpan(i + 1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var b))
+            {
+                bytes.Add(b);
+                i += 2;
+            }
+            else
+            {
+                bytes.Add((byte)raw[i]);
+            }
+        }
+        return Encoding.Latin1.GetString(bytes.ToArray());
+    }
+
+    internal static string EncodeName(string name)
+    {
+        var text = new StringBuilder();
+        foreach (var b in Encoding.Latin1.GetBytes(name))
+        {
+            if (b is > 0x20 and < 0x7F && !IsDelimiterOrSpace((char)b) && b != '#')
+                text.Append((char)b);
+            else
+                text.Append('#').Append(b.ToString("X2", CultureInfo.InvariantCulture));
+        }
+        return text.ToString();
+    }
+
+    private static bool IsInteger(string token) =>
+        token.Length > 0 && token.All(char.IsAsciiDigit);
+
+    private static bool IsDelimiterOrSpace(char c) =>
+        c is ' ' or '\t' or '\r' or '\n' or '\f' or '\0' or '(' or ')' or '<' or '>' or '[' or ']' or '{' or '}' or '/' or '%';
+
+    private static void SkipSpace(string s, ref int i)
+    {
+        while (i < s.Length)
+        {
+            if (s[i] is ' ' or '\t' or '\r' or '\n' or '\f' or '\0')
+            {
+                i++;
+            }
+            else if (s[i] == '%')
+            {
+                while (i < s.Length && s[i] is not ('\r' or '\n')) i++;
+            }
+            else
+            {
+                break;
+            }
+        }
+    }
+}

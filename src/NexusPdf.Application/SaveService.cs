@@ -221,8 +221,11 @@ public sealed class SaveService
     }
 
     /// <summary>
-    /// Есть ли в файле цифровые подписи. Ошибка чтения — «нет»: она не должна
-    /// мешать сохранению, а полная перезапись — прежнее поведение.
+    /// Есть ли в файле цифровые подписи — в том числе подпись прав Reader
+    /// (/Perms /UR3) у форм, которые строят свои поля скриптами: её /ByteRange
+    /// находится тем же поиском, и такая форма тоже сохраняется дописыванием.
+    /// Ошибка чтения — «нет»: она не должна мешать сохранению, а полная
+    /// перезапись — прежнее поведение.
     /// </summary>
     private static async Task<bool> IsSignedAsync(IPdfDocumentHandle handle, CancellationToken ct)
     {
@@ -270,9 +273,14 @@ public sealed class SaveService
 
         var baseHandle = ChooseBase(document, composition);
         var password = ReferenceEquals(baseHandle, document.PrimaryHandle) ? document.Password : null;
+        // Копия подписанного документа или формы с правами Reader — тоже
+        // дописыванием: иначе в копии подписи и права были бы нарушены.
+        var incremental = KeepsStructureOf(composition, baseHandle) &&
+                          await IsSignedAsync(baseHandle, ct).ConfigureAwait(false);
         await SafeFileReplace.WriteAndReplaceAsync(
             targetPath,
-            tempPath => WriteCurrentStateAsync(document, composition, tempPath, default, ct),
+            tempPath => WriteCurrentStateAsync(document, composition, tempPath,
+                new InPlaceSaveOptions(Incremental: incremental), ct),
             tempPath => ValidateAsync(tempPath, composition.Count, password, ct),
             keepBackup: false,
             ct).ConfigureAwait(false);

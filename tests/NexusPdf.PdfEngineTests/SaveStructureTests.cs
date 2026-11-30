@@ -19,7 +19,8 @@ public sealed class SaveStructureTests : IAsyncLifetime
 
     public Task InitializeAsync()
     {
-        _engine = new PdfiumRenderEngine();
+        // Как в приложении: сохранённое приводится к виду, который примет Acrobat.
+        _engine = new PdfiumRenderEngine(new NexusPdf.Pdf.MuPdf.MuPdfXfaPacketWriter()) { RevisionWriter = new NexusPdf.Pdf.MuPdf.MuPdfRevisionWriter() };
         return Task.CompletedTask;
     }
 
