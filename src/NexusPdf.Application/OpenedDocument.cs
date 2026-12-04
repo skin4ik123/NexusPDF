@@ -316,12 +316,24 @@ public sealed class OpenedDocument : IAsyncDisposable
     }
 
     /// <summary>Растр страницы для печати с заданным составом содержимого.</summary>
+    /// <param name="extraQuarterTurns">Поворот раскладки поверх поворота страницы, четвертями по часовой.</param>
     public Task<RenderedPageImage> RenderLogicalPageForPrintAsync(
-        int logicalIndex, int pixelWidth, int pixelHeight, PrintContentOptions options, CancellationToken ct)
+        int logicalIndex, int pixelWidth, int pixelHeight, int extraQuarterTurns,
+        PrintContentOptions options, CancellationToken ct)
     {
         var page = Session.Model.Pages[logicalIndex];
         return Handles[page.SourceId].RenderPageForPrintAsync(
-            page.SourcePageIndex, pixelWidth, pixelHeight, page.RotationOffset, options, ct);
+            page.SourcePageIndex, pixelWidth, pixelHeight, page.RotationOffset + extraQuarterTurns, options, ct);
+    }
+
+    /// <summary>Страница для векторной печати (см. <see cref="IPdfDocumentHandle.RecordPageForPrintAsync"/>).</summary>
+    public Task<VectorDrawing> RecordLogicalPageForPrintAsync(
+        int logicalIndex, int extraQuarterTurns, PrintContentOptions options,
+        VectorMatrix toSheet, double dpi, CancellationToken ct)
+    {
+        var page = Session.Model.Pages[logicalIndex];
+        return Handles[page.SourceId].RecordPageForPrintAsync(
+            page.SourcePageIndex, page.RotationOffset + extraQuarterTurns, options, toSheet, dpi, ct);
     }
 
     /// <summary>

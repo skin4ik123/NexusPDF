@@ -310,6 +310,12 @@
                       Foreground="{DynamicResource TextBrush}"/>
             <TextBlock Text="{l:Loc PrintHighQualityHint}" FontSize="11" TextWrapping="Wrap" Margin="26,2,0,0"
                        Foreground="{DynamicResource TextSecondary}"/>
+            <CheckBox Content="{l:Loc PrintAsImage}" IsChecked="{Binding PrintAsImage}" Margin="0,8,0,0"
+                      ToolTip="{l:Loc PrintAsImageHint}"
+                      AutomationProperties.Name="{l:Loc PrintAsImage}"
+                      Foreground="{DynamicResource TextBrush}"/>
+            <TextBlock Text="{l:Loc PrintAsImageHint}" FontSize="11" TextWrapping="Wrap" Margin="26,2,0,0"
+                       Foreground="{DynamicResource TextSecondary}"/>
             <Button Content="{l:Loc PrintCommentSummary}" Style="{StaticResource LinkButton}"
                     HorizontalAlignment="Left" Margin="0,8,0,0" Click="OnCommentSummary"/>
 
