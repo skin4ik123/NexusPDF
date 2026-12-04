@@ -382,7 +382,7 @@ public sealed class FormLookTests : IAsyncLifetime
         await using var again = await _engine.OpenAsync(saved, null, None);
         // В поле помещается восемь строк: выбранная шестнадцатая — последняя из них.
         Assert.True(IsMarked(await PaperAsync(again, 300, LineY(7))), "выбранная строка должна быть видна и отмечена");
-        Assert.Equal([8], FieldNumbers(saved, "TI"));
+        Assert.Equal([8], FieldNumbers(saved, "TI") ?? []);
     }
 
     [Fact]
@@ -400,7 +400,7 @@ public sealed class FormLookTests : IAsyncLifetime
             await doc.SaveCurrentAsync(saved, None);
         }
 
-        Assert.Equal([2], FieldNumbers(saved, "I"));
+        Assert.Equal([2], FieldNumbers(saved, "I") ?? []);
     }
 
     // ----- Пароль -----
@@ -498,6 +498,69 @@ public sealed class FormLookTests : IAsyncLifetime
 
         Assert.Null(FieldText(assembled, "V"));
         Assert.DoesNotContain(Secret, Everything(assembled));
+    }
+
+    // ----- Поле для подписи -----
+
+    // Пустое поле для подписи [50 40 350 160]. Движок рисует в его левом
+    // верхнем углу оранжевый флажок со стрелкой — подсказку, где подписывать;
+    // точка (133, 50) лежит в стрелке. Вид, заданный автором бланка, — синяя
+    // рамка в 4 пункта по краю поля; точка (52, 100) лежит на её левой стороне.
+    private const double FlagX = 133, FlagY = 50, FrameX = 52, FrameY = 100;
+    private const string OwnFrame = "0 0 1 RG 4 w 2 2 296 116 re S";
+
+    private static bool IsFlag((int R, int G, int B) colour) => colour.R > 200 && colour.G < 140 && colour.B < 110;
+
+    private static bool IsFrame((int R, int G, int B) colour) => colour.B > 200 && colour.R < 80;
+
+    /// <summary>Цвет точки страницы на экране.</summary>
+    private static async Task<(int R, int G, int B)> ScreenAsync(IPdfDocumentHandle doc, double xPt, double yPt)
+    {
+        var image = await doc.RenderPageAsync(0, 800, 400, 0, None);
+        var i = (int)(yPt * 2) * image.Stride + (int)(xPt * 2) * 4;
+        return (image.Bgra[i + 2], image.Bgra[i + 1], image.Bgra[i]);
+    }
+
+    [Fact]
+    public async Task The_Sign_Here_Flag_Of_An_Empty_Signature_Field_Stays_Off_Paper()
+    {
+        var path = WriteTallField("/FT /Sig /T (sign)");
+        await using var doc = await _engine.OpenAsync(path, null, None);
+
+        // На экране флажок подсказывает, где подписывать; на бумаге поле пусто.
+        Assert.True(IsFlag(await ScreenAsync(doc, FlagX, FlagY)));
+        Assert.Equal((255, 255, 255), await PaperAsync(doc, FlagX, FlagY));
+    }
+
+    [Fact]
+    public async Task An_Empty_Signature_Field_Keeps_The_Look_Its_Author_Drew()
+    {
+        var path = WriteForm(
+            ["/Rect [50 40 350 160] /F 4 /FT /Sig /T (sign) /AP << /N 6 0 R >>"],
+            extra: RawPdf.Form(OwnFrame, "[0 0 300 120]"));
+        await using var doc = await _engine.OpenAsync(path, null, None);
+
+        // Рамка — и на экране, и на бумаге; флажок — только на экране.
+        Assert.True(IsFrame(await ScreenAsync(doc, FrameX, FrameY)));
+        Assert.True(IsFlag(await ScreenAsync(doc, FlagX, FlagY)));
+        Assert.True(IsFrame(await PaperAsync(doc, FrameX, FrameY)));
+        Assert.Equal((255, 255, 255), await PaperAsync(doc, FlagX, FlagY));
+    }
+
+    [Fact]
+    public async Task An_Empty_Signature_Field_Without_A_Look_Gets_The_Frame_It_Describes()
+    {
+        // Вида в файле нет, но рамка и фон описаны (/MK): синяя рамка в 4 пункта
+        // на жёлтом фоне. Без них на бумаге не видно, где расписаться.
+        var path = WriteTallField("/FT /Sig /T (sign) /MK << /BC [0 0 1] /BG [1 1 0] >> /BS << /W 4 >>");
+        await using var doc = await _engine.OpenAsync(path, null, None);
+
+        Assert.True(IsFrame(await PaperAsync(doc, FrameX, FrameY)));
+        Assert.Equal((255, 255, 0), await PaperAsync(doc, 200, 100));
+        Assert.Equal((255, 255, 0), await PaperAsync(doc, FlagX, FlagY));
+        // На экране — то же, и флажок поверх.
+        Assert.True(IsFrame(await ScreenAsync(doc, FrameX, FrameY)));
+        Assert.True(IsFlag(await ScreenAsync(doc, FlagX, FlagY)));
     }
 
     // ----- Пароль в гибридной форме (AcroForm + XFA) -----

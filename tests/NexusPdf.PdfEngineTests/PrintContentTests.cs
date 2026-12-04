@@ -105,6 +105,35 @@ public sealed class PrintContentTests : IAsyncLifetime
             "Аннотация без флага Print попала на бумагу — так спецификация запрещает.");
     }
 
+    /// <summary>
+    /// «Только для печати» (/F 36: на экране не показывать, печатать) — так
+    /// ставят пометку «Копия», штрихкод или служебную строку, нужные лишь на
+    /// бумаге. На экране их нет, на листе они есть — в любом режиме печати.
+    /// </summary>
+    [Theory]
+    [InlineData("/Subtype /Square", true)]
+    [InlineData("/Subtype /Square", false)]
+    [InlineData("/Subtype /Widget /FT /Tx /T (field)", true)]
+    [InlineData("/Subtype /Widget /FT /Tx /T (field)", false)]
+    public async Task What_Is_Meant_For_Paper_Only_Is_Printed_And_Not_Shown(string kind, bool onlyPrintable)
+    {
+        var path = RawPdf.Write(
+            $"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [{(kind.Contains("Widget") ? "4 0 R" : "")}] >> >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 300 300] >>",
+            "<< /Type /Page /Parent 2 0 R /Resources << >> /Annots [4 0 R] >>",
+            $"<< /Type /Annot {kind} /Rect [20 220 80 280] /F 36 /AP << /N 5 0 R >> >>",
+            RawPdf.Form("0 0 0 rg 0 0 60 60 re f", "[0 0 60 60]"));
+        await using var handle = await _engine.OpenAsync(path, null, CancellationToken.None);
+
+        var paper = await handle.RenderPageForPrintAsync(0, 300, 300, 0,
+            new PrintContentOptions(IncludeAnnotations: true, OnlyPrintableAnnotations: onlyPrintable, IncludeFormFields: true),
+            CancellationToken.None);
+        var screen = await handle.RenderPageAsync(0, 300, 300, 0, CancellationToken.None);
+
+        Assert.True(IsInk(paper, PrintableX, RowY), "Пометка «только для печати» не попала на бумагу.");
+        Assert.False(IsInk(screen, PrintableX, RowY), "Пометка «только для печати» видна на экране.");
+    }
+
     [Fact]
     public async Task All_Visible_Annotations_Is_A_Deliberate_Choice_And_Prints_Them()
     {
