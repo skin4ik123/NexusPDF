@@ -41,14 +41,32 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
     /// <summary>Пароль, которым открыт файл: им же открываются сохранённые копии.</summary>
     internal string? Password { get; }
 
+    /// <summary>
+    /// Размеры страниц — из их объектов (MediaBox, CropBox, Rotate, UserUnit),
+    /// тем же расчётом, что у MuPDF при загрузке страницы, но без самой
+    /// загрузки: она читает все аннотации и поля страницы, и анкета на сотню
+    /// страниц с тысячами полей открывалась на полсекунды дольше. Страница с
+    /// испорченным объектом загружается обычным путём.
+    /// </summary>
     private static PdfDocumentInfo ReadInfo(MuPdfSource source)
     {
         var count = mupdf.mupdf.fz_count_pages(source.Document);
         var pages = new List<PdfPageDescriptor>(count);
         for (var i = 0; i < count; i++)
         {
-            using var page = mupdf.mupdf.fz_load_page(source.Document, i);
-            var bounds = mupdf.mupdf.fz_bound_page(page);
+            FzRect bounds;
+            try
+            {
+                var box = new FzRect();
+                var ctm = new FzMatrix();
+                mupdf.mupdf.pdf_page_obj_transform(mupdf.mupdf.pdf_lookup_page_obj(source.Pdf, i), box, ctm);
+                bounds = mupdf.mupdf.fz_transform_rect(box, ctm);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                using var page = mupdf.mupdf.fz_load_page(source.Document, i);
+                bounds = mupdf.mupdf.fz_bound_page(page);
+            }
             pages.Add(new PdfPageDescriptor(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0));
         }
         return new PdfDocumentInfo(count, pages);
@@ -422,24 +440,47 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
 
     // ----- активное содержимое -----
 
-    public Task<PdfActiveContent> GetActiveContentAsync(CancellationToken ct) =>
-        Run(() =>
+    /// <summary>
+    /// Проверка идёт по своей копии файла на фоновом потоке: она обходит все
+    /// объекты документа, и в большом файле первая страница ждала бы её на
+    /// потоке движка. Копия не открылась (файл удалён или заменён) — проверка
+    /// идёт по документу движка, как раньше.
+    /// </summary>
+    public async Task<PdfActiveContent> GetActiveContentAsync(CancellationToken ct)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var (path, password, length) = (FilePath, Password, Source.Length);
+        try
         {
-            var scripts = new List<string>();
-            var scriptCount = 0;
-            foreach (var (name, _) in NameTree("JavaScript"))
+            return await Background.Run(() =>
             {
-                // В журнал и интерфейс попадает только ИМЯ скрипта:
-                // тело — содержимое документа, его не показываем.
-                if (scripts.Count < 50)
-                    scripts.Add(name.Length > 0 ? name : $"#{scriptCount + 1}");
-                scriptCount++;
-            }
+                using var copy = MuPdfSource.Open(path, password);
+                return copy.Length == length ? ActiveContent(copy.Pdf) : null;
+            }, ct).ConfigureAwait(false) ?? await Run(() => ActiveContent(Pdf), ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+        {
+            return await Run(() => ActiveContent(Pdf), ct).ConfigureAwait(false);
+        }
+    }
 
-            var attachments = ReadAttachments();
-            var attachmentNames = attachments.Take(50).Select(a => a.Name).ToList();
-            return new PdfActiveContent(scriptCount, scripts, attachments.Count, attachmentNames, CountLaunchActions());
-        }, ct);
+    private static PdfActiveContent ActiveContent(PdfDocument pdf)
+    {
+        var scripts = new List<string>();
+        var scriptCount = 0;
+        foreach (var (name, _) in NameTree(pdf, "JavaScript"))
+        {
+            // В журнал и интерфейс попадает только ИМЯ скрипта:
+            // тело — содержимое документа, его не показываем.
+            if (scripts.Count < 50)
+                scripts.Add(name.Length > 0 ? name : $"#{scriptCount + 1}");
+            scriptCount++;
+        }
+
+        var attachments = ReadAttachments(pdf);
+        var attachmentNames = attachments.Take(50).Select(a => a.Name).ToList();
+        return new PdfActiveContent(scriptCount, scripts, attachments.Count, attachmentNames, CountLaunchActions(pdf));
+    }
 
     /// <summary>
     /// Launch-действия (запуск внешней программы по клику) — настоящим обходом
@@ -447,16 +488,16 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
     /// объектов больше не прячут их, а слово в тексте не даёт ложной тревоги.
     /// Программа их всё равно никогда не выполняет; это предупреждение.
     /// </summary>
-    private int CountLaunchActions()
+    private static int CountLaunchActions(PdfDocument pdf)
     {
         var count = 0;
-        var length = mupdf.mupdf.pdf_xref_len(Pdf);
+        var length = mupdf.mupdf.pdf_xref_len(pdf);
         for (var number = 1; number < length; number++)
         {
             PdfObj obj;
             try
             {
-                obj = mupdf.mupdf.pdf_load_object(Pdf, number);
+                obj = mupdf.mupdf.pdf_load_object(pdf, number);
             }
             catch
             {
@@ -469,10 +510,10 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
     }
 
     /// <summary>Пары (имя, значение) дерева имён каталога /Names /<paramref name="tree"/>.</summary>
-    private List<(string Name, PdfObj Value)> NameTree(string tree)
+    private static List<(string Name, PdfObj Value)> NameTree(PdfDocument pdf, string tree)
     {
         var result = new List<(string, PdfObj)>();
-        var root = MuPdfInterop.Get(mupdf.mupdf.pdf_trailer(Pdf), "Root");
+        var root = MuPdfInterop.Get(mupdf.mupdf.pdf_trailer(pdf), "Root");
         var names = MuPdfInterop.Get(MuPdfInterop.Get(root, "Names"), tree);
         if (mupdf.mupdf.pdf_is_dict(names) == 0)
             return result;
@@ -511,17 +552,17 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
     // ----- вложения -----
 
     public Task<IReadOnlyList<PdfAttachment>> GetAttachmentsAsync(CancellationToken ct) =>
-        Run<IReadOnlyList<PdfAttachment>>(ReadAttachments, ct);
+        Run<IReadOnlyList<PdfAttachment>>(() => ReadAttachments(Pdf), ct);
 
-    private List<PdfAttachment> ReadAttachments()
+    private static List<PdfAttachment> ReadAttachments(PdfDocument pdf)
     {
         var result = new List<PdfAttachment>();
         var index = 0;
-        foreach (var (name, spec) in NameTree("EmbeddedFiles"))
+        foreach (var (name, spec) in NameTree(pdf, "EmbeddedFiles"))
         {
             var fileName = FileSpecName(spec);
             result.Add(new PdfAttachment(index, fileName.Length > 0 ? fileName : name.Length > 0 ? name : $"#{index + 1}",
-                EmbeddedSize(spec)));
+                EmbeddedSize(spec), FileSpecDescription(spec)));
             index++;
         }
         return result;
@@ -534,6 +575,18 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
             return "";
         var name = MuPdfInterop.TextOf(spec, "UF");
         return name.Length > 0 ? name : MuPdfInterop.TextOf(spec, "F");
+    }
+
+    /// <summary>
+    /// Описание вложения (/Desc) одной строкой: переводы строк и повторные
+    /// пробелы схлопываются, чтобы длинное описание не раздувало список.
+    /// </summary>
+    private static string FileSpecDescription(PdfObj spec)
+    {
+        if (mupdf.mupdf.pdf_is_dict(spec) == 0)
+            return "";
+        var text = MuPdfInterop.TextOf(spec, "Desc");
+        return string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
 
     private static PdfObj EmbeddedStream(PdfObj spec)
@@ -564,7 +617,7 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
     public Task<byte[]> ReadAttachmentAsync(int index, CancellationToken ct) =>
         Run(() =>
         {
-            var tree = NameTree("EmbeddedFiles");
+            var tree = NameTree(Pdf, "EmbeddedFiles");
             if (index < 0 || index >= tree.Count)
                 throw new PdfEngineException("Вложение с таким номером в документе отсутствует.");
             var stream = EmbeddedStream(tree[index].Value);

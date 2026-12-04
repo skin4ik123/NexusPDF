@@ -69,6 +69,19 @@ public sealed class FormScriptTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Scripts_Also_Work_When_Filling_Starts_Without_Detecting_The_Form()
+    {
+        var path = BuildForm();
+        await using var doc = await Open(path, detectFirst: false);
+        await Type(doc, Qty, "4");
+        await Commit(doc);
+
+        var values = await Values(doc);
+        Assert.Equal("$10.00", values["total"]);
+        Assert.Equal("8", values["twice"]);
+    }
+
+    [Fact]
     public async Task Letters_In_A_Number_Field_Are_Not_Accepted()
     {
         await using var doc = await Open(BuildForm());
@@ -283,9 +296,13 @@ public sealed class FormScriptTests : IAsyncLifetime
 
     // ----- Вспомогательное -----
 
-    private async Task<IPdfDocumentHandle> Open(string path)
+    private async Task<IPdfDocumentHandle> Open(string path, bool detectFirst = true)
     {
         var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
+        // Как в программе: тип формы узнаётся при открытии, и с этого момента
+        // скрипты готовятся в фоне. Без этого шага они читаются при входе.
+        if (detectFirst)
+            Assert.Equal(1, await doc.GetFormTypeAsync(CancellationToken.None));
         Assert.True(await doc.InitFormsAsync(CancellationToken.None));
         return doc;
     }

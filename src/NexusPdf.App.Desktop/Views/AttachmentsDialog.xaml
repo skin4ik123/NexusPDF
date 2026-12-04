@@ -7,6 +7,9 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Title="{l:Loc AttachmentsTitle}"
         Background="{DynamicResource PanelBg}">
+  <Window.Resources>
+    <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+  </Window.Resources>
   <Grid Margin="20">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
@@ -18,8 +21,8 @@
     <TextBlock Text="{l:Loc AttachmentsTitle}" FontSize="16" FontWeight="SemiBold"
                Foreground="{DynamicResource TextBrush}"/>
 
-    <Border Grid.Row="1" Margin="0,10,0,0" Background="#22D97706"
-            BorderBrush="#D97706" BorderThickness="1" CornerRadius="4" Padding="10,8">
+    <Border Grid.Row="1" Margin="0,10,0,0" Background="{DynamicResource WarningBg}"
+            BorderBrush="{DynamicResource WarningBorder}" BorderThickness="1" CornerRadius="6" Padding="10,8">
       <StackPanel Orientation="Horizontal">
         <TextBlock Text="{x:Static ux:Icons.Warning}" FontFamily="{StaticResource IconFont}" FontSize="16"
                    Foreground="#D97706" VerticalAlignment="Top"
@@ -39,6 +42,10 @@
           <StackPanel Margin="4,3">
             <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
                        Foreground="{DynamicResource TextBrush}"/>
+            <!-- Описание, которое автор документа дал файлу (/Desc). -->
+            <TextBlock Text="{Binding Description}" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextBrush}" Margin="0,1,0,0"
+                       Visibility="{Binding HasDescription, Converter={StaticResource BoolToVis}}"/>
             <TextBlock Text="{Binding SizeText}" FontSize="11"
                        Foreground="{DynamicResource TextSecondary}"/>
           </StackPanel>

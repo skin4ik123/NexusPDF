@@ -1,6 +1,8 @@
 using System.Globalization;
-using MuPDF.NET;
+using System.Text;
+using mupdf;
 using NexusPdf.Pdf.Abstractions;
+using NexusPdf.Pdf.MuPdf.Engine;
 
 namespace NexusPdf.Pdf.MuPdf;
 
@@ -9,6 +11,11 @@ namespace NexusPdf.Pdf.MuPdf;
 /// действия (формат, проверка, расчёт, щелчки), порядок расчёта (/CO) и
 /// скрипты документа: структура читается прямо из объектов файла, а
 /// текущие значения полей берёт сессия документа.
+///
+/// Объекты берутся из документа, который уже открыт движком: файл заново не
+/// открывается. Каждый объект печатается MuPDF в текст одним вызовом и
+/// разбирается здесь — это быстрее, чем обходить его по частям через
+/// обёртку MuPDF.NET (там на каждое значение свой вызов).
 /// </summary>
 public sealed class MuPdfFormScriptSource : IFormScriptSource
 {
@@ -39,9 +46,21 @@ public sealed class MuPdfFormScriptSource : IFormScriptSource
     {
         try
         {
-            using var doc = new Document(path);
-            if (doc.NeedsPass && doc.Authenticate(password ?? "") == 0)
-                return null;
+            using var source = MuPdfSource.Open(path, password);
+            return new Reader(source.Pdf).Read();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Скрипты формы не прочитаны: " + ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Скрипты формы из документа, открытого движком (на его потоке).</summary>
+    internal static FormScriptDocument? Read(PdfDocument doc)
+    {
+        try
+        {
             return new Reader(doc).Read();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -54,7 +73,7 @@ public sealed class MuPdfFormScriptSource : IFormScriptSource
     /// <summary>Глубже вложенность полей не бывает; больше полей — не форма, а нагрузка.</summary>
     private const int MaxDepth = 64, MaxFields = 50_000;
 
-    private sealed class Reader(Document doc)
+    private sealed class Reader(PdfDocument doc)
     {
         private readonly Dictionary<int, PdfValue?> _cache = new();
         private readonly Dictionary<int, (int Page, int Index)> _widgetPlaces = new();
@@ -65,14 +84,15 @@ public sealed class MuPdfFormScriptSource : IFormScriptSource
 
         public FormScriptDocument? Read()
         {
-            if (Resolve(Reference(doc.PdfCatalog)) is not PdfDictionary catalog)
+            if (Resolve(Reference(mupdf.mupdf.pdf_to_num(mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_trailer(doc), "Root")))) is not PdfDictionary catalog)
                 return null;
             if (Resolve(catalog["AcroForm"]) is not PdfDictionary form || Resolve(form["Fields"]) is not PdfArray fields)
                 return null;
 
-            for (var page = 0; page < doc.PageCount; page++)
+            var pageCount = mupdf.mupdf.pdf_count_pages(doc);
+            for (var page = 0; page < pageCount; page++)
             {
-                if (Resolve(Reference(doc.PageXref(page))) is PdfDictionary pageDict &&
+                if (Resolve(Reference(mupdf.mupdf.pdf_to_num(mupdf.mupdf.pdf_lookup_page_obj(doc, page)))) is PdfDictionary pageDict &&
                     Resolve(pageDict["Annots"]) is PdfArray annots)
                 {
                     for (var i = 0; i < annots.Items.Count; i++)
@@ -100,7 +120,7 @@ public sealed class MuPdfFormScriptSource : IFormScriptSource
                         Resolve(trailer["Info"]) is PdfDictionary info
                 ? Text(info["Title"])
                 : null;
-            return new FormScriptDocument(_objects, order, DocumentActions(catalog), doc.PageCount, title);
+            return new FormScriptDocument(_objects, order, DocumentActions(catalog), pageCount, title);
         }
 
         /// <summary>Наследуемые свойства поля (FT, Ff, V, DV, MaxLen, Opt) и его действия.</summary>
@@ -313,8 +333,8 @@ public sealed class MuPdfFormScriptSource : IFormScriptSource
         {
             if (js is PdfScalar s && PdfObjectText.StringBytes(s) is { } bytes)
                 return PdfObjectText.DecodeTextString(bytes);
-            if (ObjectNumber(js) is { } number && doc.XrefIsStream(number))
-                return PdfObjectText.DecodeTextString(doc.XrefStream(number) ?? []);
+            if (ObjectNumber(js) is { } number && mupdf.mupdf.pdf_obj_num_is_stream(doc, number) != 0)
+                return PdfObjectText.DecodeTextString(MuPdfInterop.Bytes(mupdf.mupdf.pdf_load_stream_number(doc, number)));
             return null;
         }
 
@@ -370,6 +390,18 @@ public sealed class MuPdfFormScriptSource : IFormScriptSource
             new(number.ToString(CultureInfo.InvariantCulture) + " 0 R",
                 "R:" + number.ToString(CultureInfo.InvariantCulture) + " 0");
 
+        /// <summary>Текст объекта, как его печатает MuPDF (строки — только ASCII-записью).</summary>
+        private static string Print(PdfObj obj)
+        {
+            var buffer = mupdf.mupdf.fz_new_buffer(256);
+            using (var output = new FzOutput(buffer))
+            {
+                mupdf.mupdf.pdf_print_obj(output, obj, 0, 1);
+                output.fz_close_output();
+            }
+            return Encoding.Latin1.GetString(MuPdfInterop.Bytes(buffer));
+        }
+
         /// <summary>Значение по ссылке (с кэшем); прямое значение — как есть. -1 — трейлер.</summary>
         private PdfValue? Resolve(PdfValue? value)
         {
@@ -380,7 +412,7 @@ public sealed class MuPdfFormScriptSource : IFormScriptSource
             PdfValue? parsed;
             try
             {
-                parsed = PdfObjectText.Parse(doc.XrefObject(number, ascii: true));
+                parsed = PdfObjectText.Parse(Print(number < 0 ? mupdf.mupdf.pdf_trailer(doc) : mupdf.mupdf.pdf_load_object(doc, number)));
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {

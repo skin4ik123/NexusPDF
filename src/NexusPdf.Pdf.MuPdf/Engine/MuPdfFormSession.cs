@@ -72,26 +72,50 @@ internal sealed class MuPdfFormSession : IDisposable
     /// <summary>Растёт при каждом изменении значения поля.</summary>
     public long ChangeStamp { get; private set; }
 
-    public bool EnableInput(out string? failure)
+    /// <param name="xfa">XFA-часть, разобранная заранее; null — разобрать сейчас.</param>
+    public bool EnableInput(MuPdfXfaHybrid.Parsed? xfa, out string? failure)
     {
         failure = null;
         if (AllowsInput) return true;
         if (_formType != 3) return false;
-        _xfa = MuPdfXfaHybrid.TryCreate(this, out failure);
+        _xfa = MuPdfXfaHybrid.TryCreate(this, xfa, out failure);
         return _xfa != null;
     }
 
     /// <summary>
     /// Скрипты формы в песочнице — один раз за жизнь документа. Скриптов нет,
     /// они выключены или не прочитались — форма заполняется без них.
+    /// <paramref name="prepared"/> — скрипты, заранее подготовленные из файла:
+    /// годятся, если значения полей в документе всё ещё те же, что в файле.
     /// </summary>
-    public void EnableScripts(Func<FormScriptDocument?> read, IFormScriptRuntimeFactory factory, Action<string> notify)
+    public void EnableScripts(PreparedFormScripts? prepared, Func<FormScriptDocument?> read,
+        IFormScriptRuntimeFactory factory, Action<string> notify)
     {
-        if (_scriptsTried) return;
+        if (_scriptsTried)
+        {
+            prepared?.Runtime?.Dispose();
+            return;
+        }
         _scriptsTried = true;
-        var data = read();
-        if (data is not { HasScripts: true }) return;
-        data = MuPdfFormScripting.WithLiveValues(this, data);
+        FormScriptDocument data;
+        if (prepared != null)
+        {
+            if (prepared.Data == null || prepared.Runtime == null)
+                return;
+            data = MuPdfFormScripting.WithLiveValues(this, prepared.Data);
+            if (SameValues(prepared.Data, data))
+            {
+                Attach(data, prepared.Runtime, notify);
+                return;
+            }
+            // Значения в документе уже не те, что в файле: песочница заново.
+            prepared.Runtime.Dispose();
+        }
+        else
+        {
+            if (read() is not { HasScripts: true } read1) return;
+            data = MuPdfFormScripting.WithLiveValues(this, read1);
+        }
         IFormScriptRuntime? runtime;
         try
         {
@@ -103,8 +127,23 @@ internal sealed class MuPdfFormSession : IDisposable
             return;
         }
         if (runtime == null) return;
+        Attach(data, runtime, notify);
+    }
+
+    private void Attach(FormScriptDocument data, IFormScriptRuntime runtime, Action<string> notify)
+    {
         _scripts = new MuPdfFormScripting(this, data, runtime, notify);
         _scripts.Open();
+    }
+
+    private static bool SameValues(FormScriptDocument file, FormScriptDocument live)
+    {
+        for (var i = 0; i < file.Objects.Count; i++)
+        {
+            if (!string.Equals(file.Objects[i].Value, live.Objects[i].Value, StringComparison.Ordinal))
+                return false;
+        }
+        return true;
     }
 
     public void SetHighlight(bool on) => IsHighlightOn = on;

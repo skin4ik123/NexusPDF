@@ -136,4 +136,71 @@ public sealed class LayerServiceTests : IAsyncLifetime
         Assert.False(layers[0].IsVisible);
         Assert.True(layers[1].IsVisible);
     }
+
+    private static (double One, double Two) Ink(RenderedPageImage image) =>
+        (DarkFraction(image, 66, 94), DarkFraction(image, 166, 194));
+
+    [Fact]
+    public async Task Layers_Switch_In_The_Open_Document_Without_Touching_The_File()
+    {
+        var path = PdfFixture.WriteLayersToTemp("layers.pdf");
+        var bytes = File.ReadAllBytes(path);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
+        var layers = await doc.GetLayersAsync(CancellationToken.None);
+
+        await doc.SetLayerVisibilityAsync(
+            new Dictionary<string, bool> { [layers[1].Reference] = false }, CancellationToken.None);
+        var hidden = Ink(await doc.RenderPageAsync(0, 612, 792, 0, CancellationToken.None));
+        Assert.True(hidden.One > 0.005, "первый слой остаётся");
+        Assert.True(hidden.Two < 0.0005, $"второй слой скрыт сразу, а тёмных {hidden.Two:P2}");
+        var listed = await doc.GetLayersAsync(CancellationToken.None);
+        Assert.True(listed[0].IsVisible);
+        Assert.False(listed[1].IsVisible);
+
+        await doc.SetLayerVisibilityAsync(
+            new Dictionary<string, bool> { [layers[1].Reference] = true }, CancellationToken.None);
+        Assert.True(Ink(await doc.RenderPageAsync(0, 612, 792, 0, CancellationToken.None)).Two > 0.005,
+            "слой возвращается");
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public async Task A_Page_With_Unsaved_Edits_Is_Drawn_With_The_Same_Layers()
+    {
+        // Слой выключен в файле; страница с правками рисуется из временной
+        // копии — и в ней слой тоже выключен, как и переключённый на лету.
+        var path = PdfFixture.WriteLayersToTemp("layers.pdf", offLayer: 2);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
+        var baked = Ink(await _engine.RenderPageWithOverlaysAsync(
+            doc, 0, 0, Array.Empty<PageOverlay>(), 612, 792, CancellationToken.None));
+        Assert.True(baked.One > 0.005, "включённый слой виден");
+        Assert.True(baked.Two < 0.0005, $"выключенный в файле слой не проступает, а тёмных {baked.Two:P2}");
+
+        var layers = await doc.GetLayersAsync(CancellationToken.None);
+        await doc.SetLayerVisibilityAsync(new Dictionary<string, bool>
+        {
+            [layers[0].Reference] = false,
+            [layers[1].Reference] = true,
+        }, CancellationToken.None);
+        var switched = Ink(await _engine.RenderPageWithOverlaysAsync(
+            doc, 0, 0, Array.Empty<PageOverlay>(), 612, 792, CancellationToken.None));
+        Assert.True(switched.One < 0.0005, $"выключенный на лету слой скрыт, а тёмных {switched.One:P2}");
+        Assert.True(switched.Two > 0.005, "включённый на лету слой виден");
+    }
+
+    [Fact]
+    public async Task A_New_File_From_Pages_Keeps_The_Layers_And_Their_Default_Visibility()
+    {
+        var path = PdfFixture.WriteLayersToTemp("layers.pdf", offLayer: 2);
+        var target = Path.Combine(Path.GetDirectoryName(path)!, "extracted.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, CancellationToken.None))
+            await _engine.ComposeAsync(new[] { new ComposedPage(doc, 0, 0) }, target, CancellationToken.None);
+
+        var layers = await LayersAsync(target);
+        Assert.Equal(new[] { "Layer one", "Layer two" }, layers.Select(l => l.Name));
+        Assert.True(layers[0].IsVisible);
+        Assert.False(layers[1].IsVisible);
+        var ink = await InkAsync(target);
+        Assert.True(ink.One > 0.005 && ink.Two < 0.0005, $"в новом файле слой выключен, тёмных {ink.Two:P2}");
+    }
 }

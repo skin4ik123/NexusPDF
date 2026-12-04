@@ -27,6 +27,7 @@ public sealed class AttachmentTests : IAsyncLifetime
         var one = Assert.Single(attachments);
         Assert.Equal("notes.txt", one.Name);
         Assert.Equal(content.Length, one.SizeBytes);
+        Assert.Equal("Test attachment", one.Description);
 
         var bytes = await doc.ReadAttachmentAsync(one.Index, CancellationToken.None);
         Assert.Equal(content, System.Text.Encoding.ASCII.GetString(bytes));

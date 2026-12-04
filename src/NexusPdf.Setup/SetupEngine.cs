@@ -135,13 +135,21 @@ public static class SetupEngine
         }
     }
 
+    /// <summary>
+    /// Текст соглашения абзацами: в файле строки перенесены по 80 знаков, а в
+    /// окне текст переносится по ширине сам — иначе посреди фразы оставались
+    /// обрывки строк.
+    /// </summary>
     public static string LoadLicenseText()
     {
         using var stream = Assembly.GetExecutingAssembly()
             .GetManifestResourceStream("NexusPdf.Setup.Payload.license.txt");
         if (stream == null) return "";
         using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
+        var paragraphs = reader.ReadToEnd().Replace("\r\n", "\n")
+            .Split("\n\n", StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => string.Join(' ', p.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)));
+        return string.Join(Environment.NewLine + Environment.NewLine, paragraphs);
     }
 
     public static bool IsElevated =>

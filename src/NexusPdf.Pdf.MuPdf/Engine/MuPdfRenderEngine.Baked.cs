@@ -116,7 +116,12 @@ public sealed partial class MuPdfRenderEngine
         if (blank)
             AddBlankLike(doc, source.Pdf, sourcePageIndex);
         else
-            new MuPdfPageImporter(doc).ImportPage(source.Pdf, sourcePageIndex);
+        {
+            var importer = new MuPdfPageImporter(doc);
+            importer.ImportPage(source.Pdf, sourcePageIndex);
+            // Слои — с той видимостью, с какой документ сейчас на экране.
+            source.CopyLayersTo(doc, group => importer.Graft(source.Pdf, group), live: true);
+        }
         if (overlays.Count > 0)
             ApplyInDisplayedFrame(doc, 0, overlays, extraQuarterTurns);
         return MuPdfSource.FromBytes(ToBytes(doc), null);

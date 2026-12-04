@@ -1,0 +1,21 @@
+<!-- Тёмная палитра установщика — те же цвета, что у тёмной темы программы. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <SolidColorBrush x:Key="CardBg" Color="#26272B"/>
+  <SolidColorBrush x:Key="CardBorder" Color="#3A3C41"/>
+  <SolidColorBrush x:Key="Ink" Color="#ECEDEF"/>
+  <SolidColorBrush x:Key="InkSoft" Color="#A3A7AF"/>
+  <SolidColorBrush x:Key="Accent" Color="#7AA7FF"/>
+  <SolidColorBrush x:Key="AccentText" Color="#0B1733"/>
+  <SolidColorBrush x:Key="HoverBg" Color="#14FFFFFF"/>
+  <SolidColorBrush x:Key="PressedBg" Color="#21FFFFFF"/>
+  <SolidColorBrush x:Key="InputBg" Color="#2A2B2F"/>
+  <SolidColorBrush x:Key="InputBorder" Color="#44464C"/>
+  <SolidColorBrush x:Key="TrackBg" Color="#3A3C41"/>
+  <SolidColorBrush x:Key="NoteBg" Color="#26395C"/>
+  <SolidColorBrush x:Key="SuccessBg" Color="#1E3A2A"/>
+  <SolidColorBrush x:Key="SuccessFg" Color="#6FD49A"/>
+  <SolidColorBrush x:Key="DangerBg" Color="#45231F"/>
+  <SolidColorBrush x:Key="DangerFg" Color="#FF8A80"/>
+  <Color x:Key="ShadowColor">#AA000000</Color>
+</ResourceDictionary>

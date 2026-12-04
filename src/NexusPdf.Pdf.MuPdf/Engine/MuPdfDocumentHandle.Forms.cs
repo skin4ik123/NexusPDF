@@ -29,19 +29,64 @@ internal sealed partial class MuPdfDocumentHandle
 
     public long FormChangeStamp => _forms?.ChangeStamp ?? 0;
 
-    public Task<int> GetFormTypeAsync(CancellationToken ct) => Run(() => MuPdfFormFields.FormType(Pdf), ct);
+    // Большая анкета (SF-86) переходила в режим заполнения секунды. Как только
+    // документ оказался формой, она готовится в фоне (MuPdfFormPreparation),
+    // и к первому щелчку по полю всё обычно уже готово.
+    private Task<PreparedForm?>? _formPrep;
+    private bool _formPrepStarted;
+
+    public Task<int> GetFormTypeAsync(CancellationToken ct) =>
+        Run(() =>
+        {
+            var type = MuPdfFormFields.FormType(Pdf);
+            if (type is 1 or 3)
+                PrepareForm(xfa: type == 3);
+            return type;
+        }, ct);
+
+    private void PrepareForm(bool xfa)
+    {
+        var scripts = _engine.FormScriptFactory;
+        // Один раз за жизнь документа и только до первого обращения к форме.
+        if (_formPrepStarted || _formsProbed || (!xfa && scripts == null))
+            return;
+        _formPrepStarted = true;
+        var (path, password) = (FilePath, Password);
+        var (objects, pages) = (mupdf.mupdf.pdf_xref_len(Pdf), mupdf.mupdf.pdf_count_pages(Pdf));
+        _formPrep = Background.Run(() => MuPdfFormPreparation.Run(path, password, objects, pages, xfa, scripts));
+    }
+
+    /// <summary>Подготовленная заранее форма (дождаться, если ещё готовится); забирается один раз.</summary>
+    private PreparedForm? TakePreparedForm()
+    {
+        if (_formPrep is not { } prep) return null;
+        _formPrep = null;
+        try
+        {
+            return prep.GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Форма не подготовлена заранее: " + ex.Message);
+            return null;
+        }
+    }
 
     public Task<bool> InitFormsAsync(CancellationToken ct) =>
         Run(() =>
         {
+            var prepared = TakePreparedForm();
             // Гибридная форма заполняется, только если её XFA-часть разобралась:
             // иначе изменения не дошли бы до Adobe Reader.
-            if (Forms is not { } forms || !forms.EnableInput(out _))
+            if (Forms is not { } forms || !forms.EnableInput(prepared?.Xfa, out _))
+            {
+                prepared?.DisposeUnused();
                 return false;
+            }
             // Скрипты формы (формат, проверки, расчёты) — один раз на документ.
             if (_engine.FormScriptFactory is { } factory)
             {
-                forms.EnableScripts(() => new MuPdfFormScriptSource().Read(FilePath, Password), factory,
+                forms.EnableScripts(prepared?.Scripts, () => MuPdfFormScriptSource.Read(Pdf), factory,
                     message => FormScriptMessage?.Invoke(this, message));
             }
             // Режим заполнения: поля получают подсветку. Значения рисуются
@@ -122,5 +167,9 @@ internal sealed partial class MuPdfDocumentHandle
     {
         _forms?.Dispose();
         _forms = null;
+        // Форма, подготовленная, но так и не понадобившаяся.
+        _formPrep?.ContinueWith(t => t.Result?.DisposeUnused(), CancellationToken.None,
+            TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+        _formPrep = null;
     }
 }
