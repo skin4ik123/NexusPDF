@@ -60,7 +60,7 @@ public sealed class AllLanguagePacksTests
             return;
         }
 
-        await using var pdfium = new PdfiumRenderEngine();
+        await using var pdfium = TestEngine.Create();
         await using var doc = await pdfium.OpenAsync(ScanPath, null, CancellationToken.None);
         var size = doc.Info.Pages[0];
         // Половинный масштаб: цель — проверить работоспособность всех пакетов,

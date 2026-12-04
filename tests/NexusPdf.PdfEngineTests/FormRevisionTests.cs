@@ -34,11 +34,11 @@ public sealed class FormRevisionTests : IAsyncLifetime
         "<rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:format>application/pdf</dc:format>" +
         "</rdf:Description></rdf:RDF></x:xmpmeta>\n<?xpacket end=\"w\"?>";
 
-    private PdfiumRenderEngine _engine = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _engine = new PdfiumRenderEngine(new MuPdfXfaPacketWriter()) { RevisionWriter = new MuPdfRevisionWriter() };
+        _engine = TestEngine.CreateFull();
         return Task.CompletedTask;
     }
 
@@ -48,7 +48,7 @@ public sealed class FormRevisionTests : IAsyncLifetime
     public async Task Incremental_Save_Of_An_Xref_Stream_File_Writes_A_Complete_Table()
     {
         // Без движка ревизий — ровно то, что пишет PDFium.
-        await using var bare = new PdfiumRenderEngine();
+        await using var bare = TestEngine.Create();
         var path = BuildAgencyForm(usageRights: false);
         var target = Path.Combine(Path.GetDirectoryName(path)!, "appended.pdf");
         await using (var doc = await bare.OpenAsync(path, null, CancellationToken.None))

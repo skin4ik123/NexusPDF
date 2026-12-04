@@ -12,12 +12,12 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class OcrTests : IAsyncLifetime
 {
-    private PdfiumRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _pdfium = null!;
     private TesseractOcrEngine _ocr = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = new PdfiumRenderEngine();
+        _pdfium = TestEngine.Create();
         _ocr = new TesseractOcrEngine();
         return Task.CompletedTask;
     }

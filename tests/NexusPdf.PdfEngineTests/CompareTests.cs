@@ -6,11 +6,11 @@ namespace NexusPdf.PdfEngineTests;
 /// <summary>Визуальное сравнение документов, метаданные и детект заявленного PDF/A.</summary>
 public sealed class CompareTests : IAsyncLifetime
 {
-    private PdfiumRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _pdfium = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = new PdfiumRenderEngine();
+        _pdfium = TestEngine.Create();
         return Task.CompletedTask;
     }
 

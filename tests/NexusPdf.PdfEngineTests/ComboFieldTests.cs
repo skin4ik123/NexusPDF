@@ -5,11 +5,11 @@ namespace NexusPdf.PdfEngineTests;
 /// <summary>Выпадающие списки форм: обнаружение в точке, опции, выбор и прямое сохранение значения.</summary>
 public sealed class ComboFieldTests : IAsyncLifetime
 {
-    private PdfiumRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _pdfium = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = new PdfiumRenderEngine();
+        _pdfium = TestEngine.Create();
         return Task.CompletedTask;
     }
 

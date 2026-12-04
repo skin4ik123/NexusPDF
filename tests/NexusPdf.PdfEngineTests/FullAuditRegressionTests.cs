@@ -10,7 +10,7 @@ namespace NexusPdf.PdfEngineTests;
 
 public sealed class FullAuditRegressionTests : IAsyncLifetime
 {
-    private readonly PdfiumRenderEngine _engine = new();
+    private readonly IPdfRenderEngine _engine = TestEngine.Create();
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "NexusPdfAudit", Guid.NewGuid().ToString("N"));
     public Task InitializeAsync() { Directory.CreateDirectory(_dir); return Task.CompletedTask; }
     public async Task DisposeAsync()

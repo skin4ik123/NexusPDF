@@ -12,13 +12,13 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class PageTextLayoutTests : IAsyncLifetime
 {
-    private PdfiumRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _pdfium = null!;
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", "layout-" + Guid.NewGuid().ToString("N"));
 
     public Task InitializeAsync()
     {
         Directory.CreateDirectory(_dir);
-        _pdfium = new PdfiumRenderEngine();
+        _pdfium = TestEngine.Create();
         return Task.CompletedTask;
     }
 

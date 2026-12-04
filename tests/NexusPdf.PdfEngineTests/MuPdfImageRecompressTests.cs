@@ -14,7 +14,7 @@ namespace NexusPdf.PdfEngineTests;
 public sealed class MuPdfImageRecompressTests : IAsyncLifetime
 {
     private readonly MuPdfCompressionEngine _mupdf = new();
-    private readonly PdfiumRenderEngine _pdfium = new();
+    private readonly IPdfRenderEngine _pdfium = TestEngine.Create();
 
     public Task InitializeAsync() => Task.CompletedTask;
     public async Task DisposeAsync() => await _pdfium.DisposeAsync();

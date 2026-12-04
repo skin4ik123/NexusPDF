@@ -71,7 +71,7 @@ public sealed class PaddleDiagnosticTests
             foreach (var f in Directory.EnumerateFiles(bundled, "*", SearchOption.AllDirectories))
                 _output.WriteLine("  " + f.Substring(bundled.Length + 1));
 
-        await using var pdfium = new PdfiumRenderEngine();
+        await using var pdfium = TestEngine.Create();
         await using var doc = await pdfium.OpenAsync(ScanPath, null, CancellationToken.None);
         var size = doc.Info.Pages[0];
         var image = await doc.RenderPageContentOnlyAsync(0,

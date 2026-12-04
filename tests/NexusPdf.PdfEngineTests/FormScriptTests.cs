@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using NexusPdf.Application;
 using NexusPdf.FormScripts;
 using NexusPdf.Pdf.Abstractions;
@@ -17,7 +17,7 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class FormScriptTests : IAsyncLifetime
 {
-    private PdfiumRenderEngine _engine = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
@@ -27,13 +27,8 @@ public sealed class FormScriptTests : IAsyncLifetime
 
     public async Task DisposeAsync() => await _engine.DisposeAsync();
 
-    private static PdfiumRenderEngine Engine(bool enabled) =>
-        new(new MuPdfXfaPacketWriter())
-        {
-            RevisionWriter = new MuPdfRevisionWriter(),
-            FormScriptSource = new MuPdfFormScriptSource(),
-            FormScriptFactory = new JintFormScriptRuntimeFactory(() => enabled),
-        };
+    private static IPdfRenderEngine Engine(bool enabled) =>
+        TestEngine.CreateFull(new JintFormScriptRuntimeFactory(() => enabled));
 
     // Поля: имя, рамка (PDF-координаты), действия. Точка щелчка — центр рамки.
     private static readonly Field Qty = new("qty", 300, "/K (AFNumber_Keystroke\\(0, 1, 0, 0, \"\", true\\);) /F (AFNumber_Format\\(0, 1, 0, 0, \"\", true\\);)", "1");

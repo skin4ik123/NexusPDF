@@ -14,7 +14,7 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class PrintContentTests : IAsyncLifetime
 {
-    private readonly PdfiumRenderEngine _pdfium = new();
+    private readonly IPdfRenderEngine _pdfium = TestEngine.Create();
 
     public Task InitializeAsync() => Task.CompletedTask;
     public async Task DisposeAsync() => await _pdfium.DisposeAsync();

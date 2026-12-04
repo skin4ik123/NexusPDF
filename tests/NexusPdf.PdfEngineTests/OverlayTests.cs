@@ -8,11 +8,11 @@ namespace NexusPdf.PdfEngineTests;
 /// <summary>Запекание наложенного контента: текст (кириллица), изображения, повороты.</summary>
 public sealed class OverlayTests : IAsyncLifetime
 {
-    private PdfiumRenderEngine _engine = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _engine = new PdfiumRenderEngine();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 

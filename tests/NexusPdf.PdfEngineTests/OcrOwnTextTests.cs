@@ -19,7 +19,7 @@ public sealed class OcrOwnTextTests : IAsyncLifetime
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", "ocr-own-" + Guid.NewGuid().ToString("N"));
     private FontCatalog _fonts = null!;
-    private PdfiumRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _pdfium = null!;
 
     /// <summary>«Скан»: штрихи вместо букв, настоящего текста нет.</summary>
     private const string Scan = "0.3 g 72 690 150 12 re f 72 660 120 12 re f";
@@ -45,7 +45,7 @@ public sealed class OcrOwnTextTests : IAsyncLifetime
     {
         Directory.CreateDirectory(_dir);
         _fonts = FontCatalog.Scan([TestFontPaths.Directory]);
-        _pdfium = new PdfiumRenderEngine(null, _fonts);
+        _pdfium = TestEngine.Create(_fonts);
         return Task.CompletedTask;
     }
 

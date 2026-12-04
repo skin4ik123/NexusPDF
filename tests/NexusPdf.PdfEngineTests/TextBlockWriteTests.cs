@@ -21,7 +21,7 @@ public sealed class TextBlockWriteTests : IAsyncLifetime
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", "tb-write-" + Guid.NewGuid().ToString("N"));
     private FontCatalog _fonts = null!;
-    private PdfiumRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _pdfium = null!;
 
     public Task InitializeAsync()
     {
@@ -32,7 +32,7 @@ public sealed class TextBlockWriteTests : IAsyncLifetime
         File.WriteAllBytes(Path.Combine(fontDir, "pair.ttc"), TinyFontBuilder.BuildCollection(
             TinyFontBuilder.Build(new TinyFontSpec("Pair One")), TinyFontBuilder.Build(new TinyFontSpec("Pair Two"))));
         _fonts = FontCatalog.Scan([TestFontPaths.Directory, fontDir]);
-        _pdfium = new PdfiumRenderEngine(null, _fonts);
+        _pdfium = TestEngine.Create(_fonts);
         return Task.CompletedTask;
     }
 
@@ -273,7 +273,7 @@ public sealed class TextBlockWriteTests : IAsyncLifetime
         // Каталог шрифтов — это чтение всех файлов шрифтов системы. Сохранение
         // и показ правок без текста не должны за него платить.
         var calls = 0;
-        await using var engine = new PdfiumRenderEngine(null, () => { calls++; return _fonts; });
+        await using var engine = TestEngine.Create(() => { calls++; return _fonts; });
         var target = Path.Combine(_dir, "no-text.pdf");
         await using (var doc = await engine.OpenAsync(Source(), null, CancellationToken.None))
         {

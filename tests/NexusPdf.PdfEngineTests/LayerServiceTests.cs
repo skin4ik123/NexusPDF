@@ -11,13 +11,13 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class LayerServiceTests : IAsyncLifetime
 {
-    private PdfiumRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _pdfium = null!;
     private LayerService _layers = null!;
     private QpdfEngine _qpdf = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = new PdfiumRenderEngine();
+        _pdfium = TestEngine.Create();
         _qpdf = new QpdfEngine();
         _layers = new LayerService(_qpdf);
         return Task.CompletedTask;
