@@ -783,12 +783,21 @@ internal static class Program
         var cut = new List<string>();
         var labelled = false;
         _main.WindowState = WindowState.Normal;
+        // Рамка окна в Windows (8 точек с каждой стороны) шире, чем в Wine:
+        // при той же ширине окна там меньше места внутри. Перебор начинается
+        // с ширины, на которой место внутри то же, что у самого узкого окна
+        // Windows, — иначе под Wine не видно нехватки в пару точек.
+        await _main.Dispatcher.InvokeAsync(() => _main.UpdateLayout(), DispatcherPriority.Background);
+        var frame = _main.ActualWidth - ((FrameworkElement)_main.Content).ActualWidth;
+        var minWidth = _main.MinWidth;
+        var narrowest = minWidth - Math.Max(0, 16 - frame);
+        _main.MinWidth = narrowest;
         try
         {
             for (var keep = original.Count; keep >= 3; keep--)
             {
                 while (items.Count > keep) items.RemoveAt(items.Count - 1);
-                for (var w = _main.MinWidth; w <= widest; w += 6)
+                for (var w = narrowest; w <= widest; w += 6)
                 {
                     _main.Width = w;
                     for (var pass = 0; pass < 3; pass++)
@@ -803,6 +812,7 @@ internal static class Program
         {
             items.Clear();
             foreach (var item in original) items.Add(item);
+            _main.MinWidth = minWidth;
             _main.Width = width;
             _main.Height = height;
             _main.WindowState = state;

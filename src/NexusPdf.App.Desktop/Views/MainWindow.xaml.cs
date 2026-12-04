@@ -104,7 +104,7 @@ public partial class MainWindow : Window
     /// Поле поиска стоит посередине и занимает четверть окна (от 220 до 340),
     /// но быстрая панель важнее: поле берёт только то, что остаётся после
     /// значков панели слева и служебных кнопок справа (боковые колонки равны).
-    /// Где не остаётся и 200, от поля остаётся значок.
+    /// Где не остаётся и 200, от поля остаётся значок — у служебных кнопок справа.
     /// </summary>
     private void UpdateCommandSearchWidth()
     {
@@ -115,6 +115,13 @@ public partial class MainWindow : Window
         var compact = width < 200;
         CommandSearch.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         CommandSearchCompact.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        // Значку центр не нужен: он встаёт к служебным кнопкам справа, а вся
+        // остальная ширина достаётся быстрой панели. При равных боковых
+        // колонках на самом узком окне Windows панели не хватало пары точек —
+        // правая колонка держала пустое место (рамка окна там шире, чем в Wine).
+        var end = TopBar.ColumnDefinitions[2];
+        if (compact != end.Width.IsAuto)
+            end.Width = compact ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
         if (!compact)
             CommandSearch.Width = Math.Floor(width);
     }
