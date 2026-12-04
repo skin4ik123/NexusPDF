@@ -95,6 +95,34 @@ public sealed class MuPdfCompressionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Compression_Leaves_No_Open_Handle_On_Its_Files()
+    {
+        // На Windows забытый дескриптор не даёт поставить готовый файл на место
+        // результата («файл занят другим процессом»), а на Linux такая утечка
+        // молчит — здесь она видна по открытым файлам процесса.
+        if (!Directory.Exists("/proc/self/fd"))
+            return;
+        var dir = NewDir();
+        var source = WritePhotoPdf(dir, "photo.pdf");
+        var target = Path.Combine(dir, "photo-out.pdf");
+
+        var result = await _mupdf.CompressAsync(source, target,
+            new PdfCompressionRequest(150, 75, StructureOnly: false, SubsetFonts: true),
+            CancellationToken.None);
+
+        Assert.False(result.KeptOriginal);
+        var held = Directory.EnumerateFiles("/proc/self/fd")
+            .Select(fd =>
+            {
+                try { return new FileInfo(fd).LinkTarget; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+            })
+            .Where(path => path != null && path.StartsWith(dir, StringComparison.Ordinal))
+            .ToList();
+        Assert.Empty(held);
+    }
+
+    [Fact]
     public async Task Structure_Only_Leaves_The_Image_Alone()
     {
         var dir = NewDir();

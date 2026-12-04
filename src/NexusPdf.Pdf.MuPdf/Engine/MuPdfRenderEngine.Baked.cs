@@ -161,7 +161,9 @@ public sealed partial class MuPdfRenderEngine
             mupdf.mupdf.pdf_dict_puts(page, "Rotate", mupdf.mupdf.pdf_new_int((own + extra) % 4 * 90));
         try
         {
-            MuPdfOverlayWriter.Apply(doc, pageIndex, overlays, extra, new MuPdfOverlayFonts(doc, Fonts));
+            var fonts = new MuPdfOverlayFonts(doc, Fonts);
+            MuPdfOverlayWriter.Apply(doc, pageIndex, overlays, extra, fonts);
+            fonts.Finish();
         }
         finally
         {

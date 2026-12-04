@@ -162,6 +162,7 @@ public sealed partial class MuPdfRenderEngine
             if (pages[k].Overlays is { Count: > 0 } overlays)
                 changed |= MuPdfOverlayWriter.Apply(doc, k, overlays, pages[k].ExtraQuarterTurns, fonts);
         }
+        fonts.Finish();
         return changed;
     }
 
