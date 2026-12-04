@@ -1,5 +1,6 @@
 using System.IO.MemoryMappedFiles;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using mupdf;
 using NexusPdf.Pdf.Abstractions;
@@ -83,6 +84,26 @@ internal static class MuPdfInterop
     /// <summary>Нативный указатель на байты (для данных, которые MuPDF читает, но не владеет).</summary>
     public static SWIGTYPE_p_unsigned_char Pointer(IntPtr address) =>
         (SWIGTYPE_p_unsigned_char)BytePointer.Invoke([address, false]);
+
+    private static readonly ConstructorInfo VoidPointerCtor =
+        typeof(SWIGTYPE_p_void).GetConstructor(
+            BindingFlags.NonPublic | BindingFlags.Instance, null, [typeof(IntPtr), typeof(bool)], null)
+        ?? throw new PdfEngineException("Биндинг MuPDF изменился: нет конструктора нетипизированного указателя.");
+
+    private static readonly FieldInfo PathWalkerPointer =
+        typeof(fz_path_walker).GetField("swigCPtr", BindingFlags.NonPublic | BindingFlags.Instance)
+        ?? throw new PdfEngineException("Биндинг MuPDF изменился: нет указателя структуры обхода пути.");
+
+    /// <summary>
+    /// Аргумент для fz_walk_path с обходчиком-наследником FzPathWalker2: его
+    /// нативные переходники находят объект по адресу самой структуры обхода
+    /// (указатель на объект лежит сразу за таблицей функций). С null процесс падает.
+    /// </summary>
+    public static SWIGTYPE_p_void WalkerArgument(FzPathWalker2 walker)
+    {
+        var handle = (HandleRef)PathWalkerPointer.GetValue(walker.m_internal)!;
+        return (SWIGTYPE_p_void)VoidPointerCtor.Invoke([handle.Handle, false]);
+    }
 
     public static byte[] Bytes(FzBuffer buffer) => MuPDF.NET.Utils.BinFromBuffer(buffer) ?? [];
 
