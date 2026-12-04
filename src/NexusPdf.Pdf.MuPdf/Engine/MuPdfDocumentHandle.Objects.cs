@@ -403,8 +403,12 @@ internal sealed partial class MuPdfDocumentHandle
             foreach (var widget in MuPdfFormFields.PageWidgets(Pdf, pageIndex))
             {
                 ct.ThrowIfCancellationRequested();
+                var kind = widget.Kind;
+                // Пароль на странице виден звёздочками — и в выгрузку не идёт.
+                if (kind == PdfFormFieldKind.Text && (widget.FieldFlags & MuPdfFormFields.FieldPassword) != 0)
+                    continue;
                 // У флажков и переключателей значение — состояние этого виджета.
-                var value = widget.Kind is PdfFormFieldKind.CheckBox or PdfFormFieldKind.RadioButton
+                var value = kind is PdfFormFieldKind.CheckBox or PdfFormFieldKind.RadioButton
                     ? MuPdfInterop.NameOf(widget.Obj, "AS")
                     : MuPdfFormFields.Value(widget.Obj);
                 if (value.Length == 0 || value == "Off")

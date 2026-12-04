@@ -46,7 +46,8 @@ internal sealed class MuPdfPageImporter
     /// Копия страницы <paramref name="sourceIndex"/> вставляется в конец
     /// документа-приёмника; возвращается её номер там.
     /// </summary>
-    public int ImportPage(PdfDocument source, int sourceIndex)
+    /// <param name="withheld">Поля-пароли, набранное в которых со страницей не уходит.</param>
+    public int ImportPage(PdfDocument source, int sourceIndex, IReadOnlySet<string>? withheld = null)
     {
         var sourcePage = mupdf.mupdf.pdf_lookup_page_obj(source, sourceIndex);
         var pageDict = mupdf.mupdf.pdf_new_dict(_target, 16);
@@ -79,7 +80,7 @@ internal sealed class MuPdfPageImporter
         if (MuPdfInterop.IsNull(mupdf.mupdf.pdf_dict_gets(pageDict, "MediaBox")))
             mupdf.mupdf.pdf_dict_puts(pageDict, "MediaBox", mupdf.mupdf.pdf_new_rect(_target, new FzRect(0, 0, 612, 792)));
 
-        CopyAnnotations(source, sourcePage, pageDict, pageRef, local);
+        CopyAnnotations(source, sourcePage, pageDict, pageRef, local, withheld);
 
         var at = mupdf.mupdf.pdf_count_pages(_target);
         mupdf.mupdf.pdf_insert_page(_target, at, pageRef);
@@ -92,7 +93,7 @@ internal sealed class MuPdfPageImporter
     /// окно, ответ → исходный комментарий) указывают на копии этой же страницы.
     /// </summary>
     private void CopyAnnotations(PdfDocument source, PdfObj sourcePage, PdfObj pageDict, PdfObj pageRef,
-        Dictionary<int, PdfObj> local)
+        Dictionary<int, PdfObj> local, IReadOnlySet<string>? withheld)
     {
         var annots = mupdf.mupdf.pdf_dict_gets(sourcePage, "Annots");
         if (mupdf.mupdf.pdf_is_array(annots) == 0)
@@ -116,6 +117,11 @@ internal sealed class MuPdfPageImporter
         foreach (var (annot, dict, reference) in pending)
         {
             var isWidget = MuPdfInterop.NameOf(annot, "Subtype") == "Widget";
+            // Пароль, набранный в открытом документе, в файл не идёт: поле
+            // переносится пустым — без значения и без вида, нарисованного по
+            // нему (звёздочки по числу знаков); вид пустого поля программа
+            // просмотра рисует сама.
+            var isSecret = isWidget && withheld is { Count: > 0 } && withheld.Contains(MuPdfFormFields.FullName(annot));
             var count = mupdf.mupdf.pdf_dict_len(annot);
             for (var i = 0; i < count; i++)
             {
@@ -128,11 +134,13 @@ internal sealed class MuPdfPageImporter
                 }
                 if (isWidget && name == "Parent")
                     continue; // поле станет самостоятельным (см. ниже)
+                if (isSecret && name is "V" or "AP")
+                    continue;
                 var value = mupdf.mupdf.pdf_dict_get_val(annot, i);
                 mupdf.mupdf.pdf_dict_put(dict, key, Copy(source, value, local, 0));
             }
             if (isWidget)
-                FlattenFieldInheritance(source, annot, dict, local);
+                FlattenFieldInheritance(source, annot, dict, local, isSecret);
             if (IsDeadLink(dict))
                 continue;
             mupdf.mupdf.pdf_array_push(array, reference);
@@ -146,9 +154,12 @@ internal sealed class MuPdfPageImporter
     /// виджет остался собой — тип, значение, оформление, полное имя, — нужные
     /// наследуемые ключи переписываются в него самого.
     /// </summary>
-    private void FlattenFieldInheritance(PdfDocument source, PdfObj annot, PdfObj dict, Dictionary<int, PdfObj> local)
+    private void FlattenFieldInheritance(PdfDocument source, PdfObj annot, PdfObj dict, Dictionary<int, PdfObj> local,
+        bool withoutValue)
     {
-        string[] inheritable = ["FT", "Ff", "V", "DV", "DA", "Q", "Opt", "MaxLen", "TU"];
+        string[] inheritable = withoutValue
+            ? ["FT", "Ff", "DV", "DA", "Q", "Opt", "MaxLen", "TU"]
+            : ["FT", "Ff", "V", "DV", "DA", "Q", "Opt", "MaxLen", "TU"];
         var names = new List<string>();
         var node = annot;
         var depth = 0;

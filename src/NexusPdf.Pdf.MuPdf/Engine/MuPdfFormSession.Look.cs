@@ -5,22 +5,25 @@ using NexusPdf.Pdf.Abstractions;
 namespace NexusPdf.Pdf.MuPdf.Engine;
 
 /// <summary>
-/// Внешний вид списков, выбор в которых менялся в этой сессии. Рисует его
-/// MuPDF — по значению поля, каким оно хранится, и не всё: в выпадающем
-/// списке пишет код пункта, который уходит в данные, вместо его названия, а
-/// в обычном списке не отмечает выбранную строку. Здесь это доделывается:
-/// выпадающий список MuPDF рисует по названию, подставленному на время
-/// рисования (значение поля остаётся прежним), а в списке под выбранной
-/// строкой появляется отметка.
+/// Внешний вид списков и полей-паролей, значение которых менялось в этой
+/// сессии. Рисует его MuPDF — по значению поля, каким оно хранится, и не
+/// всё: в выпадающем списке пишет код пункта, который уходит в данные,
+/// вместо его названия, пароль пишет как он набран, а в обычном списке не
+/// отмечает выбранную строку. Здесь это доделывается: такое поле MuPDF
+/// рисует по тексту, подставленному на время рисования (значение поля
+/// остаётся прежним), а в списке под выбранной строкой появляется отметка.
 ///
 /// Вид доводится в самом документе, поэтому экран, файл и бумага показывают
-/// одно и то же. Поля, выбор в которых не меняли, остаются с видом из
+/// одно и то же. Поля, значение которых не меняли, остаются с видом из
 /// файла: просмотр документа его не трогает.
 /// </summary>
 internal sealed partial class MuPdfFormSession
 {
-    // Списки, выбор в которых менялся: их вид отныне рисует MuPDF, а не автор файла.
+    // Списки и пароли, значение которых менялось: их вид отныне рисует MuPDF, а не автор файла.
     private readonly HashSet<string> _touched = new(StringComparer.Ordinal);
+
+    // Из них пароли: набранное в них в файл не записывается.
+    private readonly HashSet<string> _typedPasswords = new(StringComparer.Ordinal);
 
     // Вид, доведённый здесь: что показано и каким потоком. Поток другой —
     // значит, MuPDF с тех пор перерисовал поле по-своему.
@@ -56,12 +59,13 @@ internal sealed partial class MuPdfFormSession
             {
                 var obj = mupdf.mupdf.pdf_annot_obj(annot);
                 var kind = MuPdfFormFields.Kind(obj);
-                if (kind is not (PdfFormFieldKind.ComboBox or PdfFormFieldKind.ListBox) ||
+                var isSecret = IsPassword(obj);
+                if ((kind is not (PdfFormFieldKind.ComboBox or PdfFormFieldKind.ListBox) && !isSecret) ||
                     !_touched.Contains(MuPdfFormFields.FullName(obj)))
                     continue;
 
                 var isList = kind == PdfFormFieldKind.ListBox;
-                var wanted = isList ? ChosenLines(obj) : ShownText(obj);
+                var wanted = isList ? ChosenLines(obj) : isSecret ? Masked(obj) : ShownText(obj);
                 var id = Identity(obj);
                 var mine = _looks.TryGetValue(id, out var look) && IsStillDrawn(annot, obj, look.Stream);
                 if (wanted == null ? !mine : mine && look.Shown == wanted)
@@ -131,6 +135,16 @@ internal sealed partial class MuPdfFormSession
         var current = mupdf.mupdf.pdf_dict_gets(redraw.Obj, key);
         redraw.Lent.Add((key, MuPdfInterop.IsNull(current) ? null : current));
         mupdf.mupdf.pdf_dict_puts(redraw.Obj, key, value);
+    }
+
+    private static bool IsPassword(PdfObj obj) =>
+        MuPdfFormFields.Kind(obj) == PdfFormFieldKind.Text && (mupdf.mupdf.pdf_field_flags(obj) & MuPdfFormFields.FieldPassword) != 0;
+
+    /// <summary>Пароль звёздочками, по одной на знак; null — поле пусто.</summary>
+    private static string? Masked(PdfObj obj)
+    {
+        var length = MuPdfFormFields.Value(obj).Length;
+        return length == 0 ? null : new string('*', length);
     }
 
     /// <summary>
