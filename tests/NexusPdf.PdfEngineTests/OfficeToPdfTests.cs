@@ -15,7 +15,7 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class OfficeToPdfTests : IAsyncLifetime
 {
-    private readonly PdfiumRenderEngine _pdfium = new();
+    private readonly IPdfRenderEngine _pdfium = TestEngine.Create();
     private readonly OfficeToPdfConverter _converter = new();
 
     public Task InitializeAsync() => Task.CompletedTask;

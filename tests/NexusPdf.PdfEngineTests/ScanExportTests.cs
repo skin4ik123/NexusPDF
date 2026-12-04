@@ -18,7 +18,7 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class ScanExportTests : IAsyncLifetime
 {
-    private readonly PdfiumRenderEngine _pdfium = new();
+    private readonly IPdfRenderEngine _pdfium = TestEngine.Create();
     private ITextRecognizer? _recognizer;
 
     public Task InitializeAsync() => Task.CompletedTask;

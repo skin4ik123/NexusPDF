@@ -10,11 +10,11 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class FormVisibilityTests : IAsyncLifetime
 {
-    private PdfiumRenderEngine _engine = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _engine = new PdfiumRenderEngine();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 

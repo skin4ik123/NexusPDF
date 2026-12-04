@@ -15,12 +15,12 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class SaveStructureTests : IAsyncLifetime
 {
-    private PdfiumRenderEngine _engine = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
         // Как в приложении: сохранённое приводится к виду, который примет Acrobat.
-        _engine = new PdfiumRenderEngine(new NexusPdf.Pdf.MuPdf.MuPdfXfaPacketWriter()) { RevisionWriter = new NexusPdf.Pdf.MuPdf.MuPdfRevisionWriter() };
+        _engine = TestEngine.CreateFull();
         return Task.CompletedTask;
     }
 

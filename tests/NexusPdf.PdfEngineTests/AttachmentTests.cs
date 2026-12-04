@@ -6,11 +6,11 @@ namespace NexusPdf.PdfEngineTests;
 /// <summary>Вложенные файлы: список и извлечение содержимого.</summary>
 public sealed class AttachmentTests : IAsyncLifetime
 {
-    private PdfiumRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _pdfium = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = new PdfiumRenderEngine();
+        _pdfium = TestEngine.Create();
         return Task.CompletedTask;
     }
 

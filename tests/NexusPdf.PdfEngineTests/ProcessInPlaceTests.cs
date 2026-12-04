@@ -18,7 +18,7 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class ProcessInPlaceTests : IAsyncLifetime
 {
-    private readonly PdfiumRenderEngine _pdfium = new();
+    private readonly IPdfRenderEngine _pdfium = TestEngine.Create();
     private readonly QpdfEngine _qpdf = new();
     private readonly MuPdfCompressionEngine _mupdf = new();
 

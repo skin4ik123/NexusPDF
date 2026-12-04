@@ -22,7 +22,7 @@ public sealed class TextBlockReadTests : IAsyncLifetime
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", "tb-read-" + Guid.NewGuid().ToString("N"));
     private string _goneDir = null!;
     private FontCatalog _fonts = null!;
-    private PdfiumRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _pdfium = null!;
 
     public Task InitializeAsync()
     {
@@ -31,7 +31,7 @@ public sealed class TextBlockReadTests : IAsyncLifetime
         Directory.CreateDirectory(_goneDir);
         File.WriteAllBytes(Path.Combine(_goneDir, "gone.ttf"), TinyFontBuilder.Build(new TinyFontSpec("Gone")));
         _fonts = FontCatalog.Scan([TestFontPaths.Directory, _goneDir]);
-        _pdfium = new PdfiumRenderEngine(null, _fonts);
+        _pdfium = TestEngine.Create(_fonts);
         return Task.CompletedTask;
     }
 
@@ -63,7 +63,7 @@ public sealed class TextBlockReadTests : IAsyncLifetime
         return target;
     }
 
-    private async Task<IReadOnlyList<StoredTextBlock>> BlocksAsync(string path, PdfiumRenderEngine? engine = null)
+    private async Task<IReadOnlyList<StoredTextBlock>> BlocksAsync(string path, IPdfRenderEngine? engine = null)
     {
         await using var doc = await (engine ?? _pdfium).OpenAsync(path, null, CancellationToken.None);
         return await doc.GetTextBlocksAsync(0, 0, CancellationToken.None);
@@ -309,7 +309,7 @@ public sealed class TextBlockReadTests : IAsyncLifetime
         var saved = await ComposeAsync(Source(), block);
 
         var withoutGone = FontCatalog.Scan([TestFontPaths.Directory]);
-        await using var engine = new PdfiumRenderEngine(null, withoutGone);
+        await using var engine = TestEngine.Create(withoutGone);
         var stored = Assert.Single(await BlocksAsync(saved, engine));
 
         Assert.True(stored.Intact);

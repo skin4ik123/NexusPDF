@@ -20,7 +20,7 @@ public sealed class ParagraphReplacementTests : IAsyncLifetime
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", "paragraph-" + Guid.NewGuid().ToString("N"));
     private FontCatalog _fonts = null!;
-    private PdfiumRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _pdfium = null!;
 
     private const string ThreeParagraphs =
         "BT /F1 12 Tf 72 700 Td (First paragraph line one) Tj ET " +
@@ -34,7 +34,7 @@ public sealed class ParagraphReplacementTests : IAsyncLifetime
     {
         Directory.CreateDirectory(_dir);
         _fonts = FontCatalog.Scan([TestFontPaths.Directory]);
-        _pdfium = new PdfiumRenderEngine(null, _fonts);
+        _pdfium = TestEngine.Create(_fonts);
         return Task.CompletedTask;
     }
 

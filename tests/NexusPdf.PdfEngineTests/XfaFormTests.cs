@@ -29,13 +29,13 @@ public sealed class XfaFormTests : IAsyncLifetime
     private static readonly (double X, double Y) Name = (250, 77), Vessel = (250, 127), Agree = (115, 177),
         ChoiceB = (215, 227), Note = (250, 277), Row1 = (250, 377), Code = (250, 477);
 
-    private PdfiumRenderEngine _engine = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
         // Так же, как в программе: данные XFA гибридных форм пишет MuPDF.
         // Как в приложении: MuPDF пишет данные XFA и сводит дописанное к одной ревизии.
-        _engine = new PdfiumRenderEngine(new MuPdfXfaPacketWriter()) { RevisionWriter = new MuPdfRevisionWriter() };
+        _engine = TestEngine.CreateFull();
         return Task.CompletedTask;
     }
 
@@ -200,7 +200,7 @@ public sealed class XfaFormTests : IAsyncLifetime
     {
         // Движок без записи XFA-данных не даёт заполнять гибрид: изменения
         // не дошли бы до Adobe Reader. Обычный AcroForm заполняется как раньше.
-        await using var bare = new PdfiumRenderEngine();
+        await using var bare = TestEngine.Create();
         var hybrid = PdfFixture.WriteRichHybridToTemp("bare.pdf");
         await using (var doc = await bare.OpenAsync(hybrid, null, CancellationToken.None))
         {

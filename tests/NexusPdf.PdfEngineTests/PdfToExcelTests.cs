@@ -13,7 +13,7 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class PdfToExcelTests : IAsyncLifetime
 {
-    private readonly PdfiumRenderEngine _engine = new();
+    private readonly IPdfRenderEngine _engine = TestEngine.Create();
 
     public Task InitializeAsync() => Task.CompletedTask;
     public async Task DisposeAsync() => await _engine.DisposeAsync();

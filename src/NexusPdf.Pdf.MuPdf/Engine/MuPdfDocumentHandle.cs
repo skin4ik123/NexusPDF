@@ -1,0 +1,617 @@
+using System.Runtime.InteropServices;
+using mupdf;
+using NexusPdf.Pdf.Abstractions;
+
+namespace NexusPdf.Pdf.MuPdf.Engine;
+
+/// <summary>
+/// Открытый документ движка MuPDF.
+///
+/// Все обращения к MuPDF идут через очередь <see cref="MuPdfThread"/>; сам
+/// дескриптор потокобезопасен для вызывающего. Координаты интерфейса двух
+/// видов: «отображаемые пункты» (от левого верхнего угла страницы, с
+/// добавочным поворотом) и «координаты страницы PDF» (пространство
+/// пользователя без поворота, начало в левом нижнем углу).
+/// </summary>
+internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
+{
+    private readonly MuPdfRenderEngine _engine;
+    private readonly MuPdfThread _thread;
+    private readonly object _admissionGate = new();
+    private bool _disposed;
+
+    internal MuPdfDocumentHandle(MuPdfRenderEngine engine, MuPdfThread thread, string filePath,
+        MuPdfSource source, string? password)
+    {
+        _engine = engine;
+        _thread = thread;
+        FilePath = filePath;
+        Source = source;
+        Password = password;
+        Info = ReadInfo(source);
+    }
+
+    public string FilePath { get; }
+    public PdfDocumentInfo Info { get; }
+
+    internal MuPdfSource Source { get; }
+    internal PdfDocument Pdf => Source.Pdf;
+    internal FzDocument Document => Source.Document;
+
+    /// <summary>Пароль, которым открыт файл: им же открываются сохранённые копии.</summary>
+    internal string? Password { get; }
+
+    private static PdfDocumentInfo ReadInfo(MuPdfSource source)
+    {
+        var count = mupdf.mupdf.fz_count_pages(source.Document);
+        var pages = new List<PdfPageDescriptor>(count);
+        for (var i = 0; i < count; i++)
+        {
+            using var page = mupdf.mupdf.fz_load_page(source.Document, i);
+            var bounds = mupdf.mupdf.fz_bound_page(page);
+            pages.Add(new PdfPageDescriptor(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0));
+        }
+        return new PdfDocumentInfo(count, pages);
+    }
+
+    // ----- общий доступ -----
+
+    /// <summary>Постановка работы в очередь движка с проверкой, что документ ещё открыт.</summary>
+    private Task<T> Run<T>(Func<T> work, CancellationToken ct)
+    {
+        lock (_admissionGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _thread.InvokeAsync(work, ct);
+        }
+    }
+
+    private Task Run(Action work, CancellationToken ct)
+    {
+        lock (_admissionGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _thread.InvokeAsync(work, ct);
+        }
+    }
+
+    /// <summary>Страница документа с её геометрией. Только на потоке движка.</summary>
+    internal MuPdfPage LoadPage(int pageIndex)
+    {
+        if (pageIndex < 0 || pageIndex >= Info.PageCount)
+            throw new PdfEngineException($"Страницы {pageIndex + 1} в документе нет.");
+        return MuPdfPage.Load(Document, pageIndex);
+    }
+
+    // ----- рендер -----
+
+    public Task<RenderedPageImage> RenderPageAsync(int pageIndex, int pixelWidth, int pixelHeight, int extraQuarterTurns, CancellationToken ct) =>
+        Run(() => Render(pageIndex, pixelWidth, pixelHeight, extraQuarterTurns, RenderContent.Screen), ct);
+
+    public Task<RenderedPageImage> RenderPageContentOnlyAsync(int pageIndex, int pixelWidth, int pixelHeight, int extraQuarterTurns, CancellationToken ct) =>
+        Run(() => Render(pageIndex, pixelWidth, pixelHeight, extraQuarterTurns, RenderContent.ContentOnly), ct);
+
+    public Task<RenderedPageImage> RenderPageForRecognitionAsync(int pageIndex, int pixelWidth, int pixelHeight, int extraQuarterTurns, CancellationToken ct) =>
+        Run(() => Render(pageIndex, pixelWidth, pixelHeight, extraQuarterTurns, RenderContent.Recognition), ct);
+
+    public Task<RenderedPageImage> RenderPageForPrintAsync(
+        int pageIndex, int pixelWidth, int pixelHeight, int extraQuarterTurns,
+        PrintContentOptions options, CancellationToken ct) =>
+        Run(() => Render(pageIndex, pixelWidth, pixelHeight, extraQuarterTurns,
+            new RenderContent(
+                Annotations: options.IncludeAnnotations,
+                FormFields: options.IncludeAnnotations && options.IncludeFormFields,
+                OnlyPrintable: options.OnlyPrintableAnnotations,
+                ForOutput: true,
+                HideTextBlocks: false)), ct);
+
+    /// <summary>Что рисовать на растре.</summary>
+    internal readonly record struct RenderContent(
+        bool Annotations, bool FormFields, bool OnlyPrintable, bool ForOutput, bool HideTextBlocks)
+    {
+        public static RenderContent Screen { get; } = new(true, true, false, false, false);
+        public static RenderContent ContentOnly { get; } = new(false, false, false, false, false);
+        public static RenderContent Recognition { get; } = new(false, false, false, false, true);
+    }
+
+    // Флаги аннотации PDF (таблица 8.16 спецификации).
+    private const int AnnotFlagHidden = 1 << 1;
+    private const int AnnotFlagPrint = 1 << 2;
+    private const int AnnotFlagNoView = 1 << 5;
+
+    private RenderedPageImage Render(int pageIndex, int width, int height, int extraQuarterTurns, RenderContent content)
+    {
+        if (width < 1 || height < 1)
+            throw new ArgumentOutOfRangeException(nameof(width), "Размер растра должен быть положительным.");
+        using var page = LoadPage(pageIndex);
+        if (content.FormFields)
+            PrepareFormsForRender(page);
+        return RenderPage(page, width, height, extraQuarterTurns, content,
+            hiddenAnnotations: content.HideTextBlocks ? null : null);
+    }
+
+    /// <summary>
+    /// Отрисовка уже открытой страницы в BGRA точно заданного размера: белый
+    /// фон, содержимое, затем аннотации и поля — каждая аннотация решается
+    /// отдельно по своим флагам, документ ради картинки не меняется.
+    /// </summary>
+    internal RenderedPageImage RenderPage(MuPdfPage page, int width, int height, int extraQuarterTurns,
+        RenderContent content, ISet<int>? hiddenAnnotations)
+    {
+        var quarters = ((extraQuarterTurns % 4) + 4) % 4;
+        var (displayedW, displayedH) = quarters % 2 == 0 ? (page.Width, page.Height) : (page.Height, page.Width);
+        var ctm = Affine.PageToDisplayed(quarters, page.Width, page.Height)
+            .Then(Affine.Scale(width / displayedW, height / displayedH));
+        var usage = content.ForOutput ? "Print" : "View";
+
+        using var pixmap = new FzPixmap(mupdf.mupdf.fz_device_bgr(), width, height, new FzSeparations(), 1);
+        pixmap.fz_clear_pixmap_with_value(255);
+        using (var device = mupdf.mupdf.fz_new_draw_device(Affine.Identity.ToFz(), pixmap))
+        {
+            var matrix = ctm.ToFz();
+            try
+            {
+                if (content.HideTextBlocks)
+                    RunContentsWithoutTextBlocks(page, device, matrix, usage);
+                else
+                    mupdf.mupdf.pdf_run_page_contents_with_usage(page.Pdf, device, matrix, usage, new FzCookie());
+
+                if (content.Annotations || content.FormFields)
+                    RunAnnotations(page, device, matrix, content, hiddenAnnotations);
+            }
+            finally
+            {
+                mupdf.mupdf.fz_close_device(device);
+            }
+        }
+        DrawFormDecorations(page, pixmap, ctm, content);
+        return ToImage(pixmap, width, height);
+    }
+
+    /// <summary>
+    /// Аннотации и поля по одной. Правила те же, что у Acrobat: скрытые не
+    /// рисуются никогда; на экране — всё, кроме «не показывать»; на печати —
+    /// помеченные к печати, а «все видимые» добавляют то, что видно на экране.
+    /// Кнопки бланка («Печать», «Очистить»), не помеченные к печати, на
+    /// бумагу так не попадают.
+    /// </summary>
+    private void RunAnnotations(MuPdfPage page, FzDevice device, FzMatrix ctm, RenderContent content,
+        ISet<int>? hiddenAnnotations)
+    {
+        var annots = MuPdfPage.AnnotsArray(page.Pdf);
+        for (var annot = mupdf.mupdf.pdf_first_annot(page.Pdf); annot.m_internal != null; annot = mupdf.mupdf.pdf_next_annot(annot))
+            RunAnnotation(annot, isWidget: false);
+        if (content.FormFields)
+        {
+            for (var widget = mupdf.mupdf.pdf_first_widget(page.Pdf); widget.m_internal != null; widget = mupdf.mupdf.pdf_next_widget(widget))
+                RunAnnotation(widget, isWidget: true);
+        }
+
+        void RunAnnotation(PdfAnnot annot, bool isWidget)
+        {
+            if (!isWidget && !content.Annotations)
+                return;
+            var flags = mupdf.mupdf.pdf_annot_flags(annot);
+            if ((flags & AnnotFlagHidden) != 0)
+                return;
+            var printable = (flags & AnnotFlagPrint) != 0;
+            if (content.ForOutput)
+            {
+                if (content.OnlyPrintable && !printable)
+                    return;
+                if (!content.OnlyPrintable && !printable && (flags & AnnotFlagNoView) != 0)
+                    return;
+            }
+            else if ((flags & AnnotFlagNoView) != 0)
+            {
+                return;
+            }
+            if (hiddenAnnotations != null && hiddenAnnotations.Count > 0)
+            {
+                var index = MuPdfPage.IndexInArray(annots, mupdf.mupdf.pdf_annot_obj(annot));
+                if (index >= 0 && hiddenAnnotations.Contains(index))
+                    return;
+            }
+            if (isWidget && !content.ForOutput && IsFocusedWidget(annot))
+            {
+                RunFocusedWidget(annot, device, ctm);
+                return;
+            }
+            mupdf.mupdf.pdf_run_annot(annot, device, ctm, new FzCookie());
+        }
+    }
+
+    private static RenderedPageImage ToImage(FzPixmap pixmap, int width, int height)
+    {
+        var stride = width * 4;
+        var pixels = new byte[stride * height];
+        var source = (IntPtr)pixmap.fz_pixmap_samples_int();
+        var sourceStride = pixmap.fz_pixmap_stride();
+        if (sourceStride == stride)
+        {
+            Marshal.Copy(source, pixels, 0, pixels.Length);
+        }
+        else
+        {
+            for (var y = 0; y < height; y++)
+                Marshal.Copy(source + y * sourceStride, pixels, y * stride, stride);
+        }
+        return new RenderedPageImage(width, height, stride, pixels);
+    }
+
+    // ----- сведения о документе -----
+
+    public Task<PdfDocumentMetadata> GetMetadataAsync(CancellationToken ct) =>
+        Run(() =>
+        {
+            var version = mupdf.mupdf.pdf_version(Pdf);
+            var versionText = version > 0 ? $"{version / 10}.{version % 10}" : "";
+            var encryption = mupdf.mupdf.fz_lookup_metadata2(Document, "encryption") ?? "";
+            var encrypted = encryption.Length > 0 && !encryption.Equals("None", StringComparison.OrdinalIgnoreCase);
+            return new PdfDocumentMetadata(
+                versionText, encrypted,
+                Meta("Title"), Meta("Author"), Meta("Subject"),
+                Meta("Creator"), Meta("Producer"),
+                Meta("CreationDate"), Meta("ModDate"));
+        }, ct);
+
+    /// <summary>Строка словаря /Info как есть (даты — в записи PDF «D:...»).</summary>
+    private string Meta(string key)
+    {
+        var info = MuPdfInterop.Get(mupdf.mupdf.pdf_trailer(Pdf), "Info");
+        return mupdf.mupdf.pdf_is_dict(info) != 0 ? MuPdfInterop.TextOf(info, key) : "";
+    }
+
+    public Task<uint> GetPermissionsAsync(CancellationToken ct) =>
+        Run(() =>
+        {
+            // Без шифрования ограничений нет; открытый паролем владельца
+            // документ тоже ничем не ограничен — как у Acrobat и PDFium.
+            if (!IsEncrypted() || Source.Authentication >= 4)
+                return uint.MaxValue;
+            return unchecked((uint)mupdf.mupdf.pdf_document_permissions(Pdf));
+        }, ct);
+
+    private bool IsEncrypted() =>
+        !MuPdfInterop.IsNull(MuPdfInterop.Get(mupdf.mupdf.pdf_trailer(Pdf), "Encrypt"));
+
+    public Task<int> GetPageRotationAsync(int pageIndex, CancellationToken ct) =>
+        Run(() =>
+        {
+            using var page = LoadPage(pageIndex);
+            return page.RotationQuarters;
+        }, ct);
+
+    // ----- активное содержимое -----
+
+    public Task<PdfActiveContent> GetActiveContentAsync(CancellationToken ct) =>
+        Run(() =>
+        {
+            var scripts = new List<string>();
+            var scriptCount = 0;
+            foreach (var (name, _) in NameTree("JavaScript"))
+            {
+                // В журнал и интерфейс попадает только ИМЯ скрипта:
+                // тело — содержимое документа, его не показываем.
+                if (scripts.Count < 50)
+                    scripts.Add(name.Length > 0 ? name : $"#{scriptCount + 1}");
+                scriptCount++;
+            }
+
+            var attachments = ReadAttachments();
+            var attachmentNames = attachments.Take(50).Select(a => a.Name).ToList();
+            return new PdfActiveContent(scriptCount, scripts, attachments.Count, attachmentNames, CountLaunchActions());
+        }, ct);
+
+    /// <summary>
+    /// Launch-действия (запуск внешней программы по клику) — настоящим обходом
+    /// объектов документа, а не поиском строки в байтах файла: сжатые потоки
+    /// объектов больше не прячут их, а слово в тексте не даёт ложной тревоги.
+    /// Программа их всё равно никогда не выполняет; это предупреждение.
+    /// </summary>
+    private int CountLaunchActions()
+    {
+        var count = 0;
+        var length = mupdf.mupdf.pdf_xref_len(Pdf);
+        for (var number = 1; number < length; number++)
+        {
+            PdfObj obj;
+            try
+            {
+                obj = mupdf.mupdf.pdf_load_object(Pdf, number);
+            }
+            catch
+            {
+                continue; // битый объект не повод молчать об остальных
+            }
+            if (mupdf.mupdf.pdf_is_dict(obj) != 0 && MuPdfInterop.NameOf(obj, "S") == "Launch")
+                count++;
+        }
+        return count;
+    }
+
+    /// <summary>Пары (имя, значение) дерева имён каталога /Names /<paramref name="tree"/>.</summary>
+    private List<(string Name, PdfObj Value)> NameTree(string tree)
+    {
+        var result = new List<(string, PdfObj)>();
+        var root = MuPdfInterop.Get(mupdf.mupdf.pdf_trailer(Pdf), "Root");
+        var names = MuPdfInterop.Get(MuPdfInterop.Get(root, "Names"), tree);
+        if (mupdf.mupdf.pdf_is_dict(names) == 0)
+            return result;
+        var seen = new HashSet<int>();
+        Walk(names, 0);
+        return result;
+
+        void Walk(PdfObj node, int depth)
+        {
+            if (depth > 32 || result.Count > 10000)
+                return;
+            var number = mupdf.mupdf.pdf_to_num(node);
+            if (number > 0 && !seen.Add(number))
+                return;
+            var pairs = MuPdfInterop.Get(node, "Names");
+            if (mupdf.mupdf.pdf_is_array(pairs) != 0)
+            {
+                var n = mupdf.mupdf.pdf_array_len(pairs);
+                for (var i = 0; i + 1 < n; i += 2)
+                {
+                    var key = mupdf.mupdf.pdf_array_get(pairs, i);
+                    var name = mupdf.mupdf.pdf_is_string(key) != 0 ? mupdf.mupdf.pdf_to_text_string(key) ?? "" : "";
+                    result.Add((name, mupdf.mupdf.pdf_array_get(pairs, i + 1)));
+                }
+            }
+            var kids = MuPdfInterop.Get(node, "Kids");
+            if (mupdf.mupdf.pdf_is_array(kids) != 0)
+            {
+                var n = mupdf.mupdf.pdf_array_len(kids);
+                for (var i = 0; i < n; i++)
+                    Walk(mupdf.mupdf.pdf_array_get(kids, i), depth + 1);
+            }
+        }
+    }
+
+    // ----- вложения -----
+
+    public Task<IReadOnlyList<PdfAttachment>> GetAttachmentsAsync(CancellationToken ct) =>
+        Run<IReadOnlyList<PdfAttachment>>(ReadAttachments, ct);
+
+    private List<PdfAttachment> ReadAttachments()
+    {
+        var result = new List<PdfAttachment>();
+        var index = 0;
+        foreach (var (name, spec) in NameTree("EmbeddedFiles"))
+        {
+            var fileName = FileSpecName(spec);
+            result.Add(new PdfAttachment(index, fileName.Length > 0 ? fileName : name.Length > 0 ? name : $"#{index + 1}",
+                EmbeddedSize(spec)));
+            index++;
+        }
+        return result;
+    }
+
+    /// <summary>Имя файла вложения: /UF (юникод), затем /F, как показывают его читалки.</summary>
+    private static string FileSpecName(PdfObj spec)
+    {
+        if (mupdf.mupdf.pdf_is_dict(spec) == 0)
+            return "";
+        var name = MuPdfInterop.TextOf(spec, "UF");
+        return name.Length > 0 ? name : MuPdfInterop.TextOf(spec, "F");
+    }
+
+    private static PdfObj EmbeddedStream(PdfObj spec)
+    {
+        var ef = MuPdfInterop.Get(spec, "EF");
+        var stream = MuPdfInterop.Get(ef, "UF");
+        return mupdf.mupdf.pdf_is_stream(stream) != 0 ? stream : MuPdfInterop.Get(ef, "F");
+    }
+
+    private static long EmbeddedSize(PdfObj spec)
+    {
+        var stream = EmbeddedStream(spec);
+        if (mupdf.mupdf.pdf_is_stream(stream) == 0)
+            return 0;
+        var declared = MuPdfInterop.Get(MuPdfInterop.Get(stream, "Params"), "Size");
+        if (mupdf.mupdf.pdf_is_int(declared) != 0 && mupdf.mupdf.pdf_to_int64(declared) >= 0)
+            return mupdf.mupdf.pdf_to_int64(declared);
+        try
+        {
+            return MuPdfInterop.Bytes(mupdf.mupdf.pdf_load_stream(stream)).LongLength;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    public Task<byte[]> ReadAttachmentAsync(int index, CancellationToken ct) =>
+        Run(() =>
+        {
+            var tree = NameTree("EmbeddedFiles");
+            if (index < 0 || index >= tree.Count)
+                throw new PdfEngineException("Вложение с таким номером в документе отсутствует.");
+            var stream = EmbeddedStream(tree[index].Value);
+            if (mupdf.mupdf.pdf_is_stream(stream) == 0)
+                throw new PdfEngineException("Не удалось прочитать вложение.");
+            try
+            {
+                return MuPdfInterop.Bytes(mupdf.mupdf.pdf_load_stream(stream));
+            }
+            catch (Exception ex)
+            {
+                throw new PdfEngineException($"Вложение прочитано не полностью ({ex.Message}).");
+            }
+        }, ct);
+
+    // ----- оглавление и ссылки -----
+
+    private const int BookmarkMaxDepth = 32;      // защита от циклов в /Outlines
+    private const int BookmarkMaxPerLevel = 5000; // и от бесконечных цепочек Next
+
+    public Task<IReadOnlyList<PdfBookmark>> GetBookmarksAsync(CancellationToken ct) =>
+        Run<IReadOnlyList<PdfBookmark>>(() =>
+        {
+            FzOutline root;
+            try
+            {
+                root = mupdf.mupdf.fz_load_outline(Document);
+            }
+            catch
+            {
+                return Array.Empty<PdfBookmark>();
+            }
+            return root.m_internal == null ? Array.Empty<PdfBookmark>() : ReadOutlineLevel(root.m_internal, 0);
+        }, ct);
+
+    private List<PdfBookmark> ReadOutlineLevel(fz_outline? node, int depth)
+    {
+        var result = new List<PdfBookmark>();
+        if (depth >= BookmarkMaxDepth)
+            return result;
+        while (node != null && result.Count < BookmarkMaxPerLevel)
+        {
+            var title = node.title ?? "";
+            result.Add(new PdfBookmark(
+                title.Length > 0 ? title : "(без названия)",
+                OutlinePage(node),
+                ReadOutlineLevel(node.down, depth + 1)));
+            node = node.next;
+        }
+        return result;
+    }
+
+    /// <summary>Страница закладки: только переход внутри документа. Launch/URI из оглавления не выполняем.</summary>
+    private int OutlinePage(fz_outline node)
+    {
+        var uri = node.uri;
+        if (string.IsNullOrEmpty(uri) || mupdf.mupdf.fz_is_external_link(uri) != 0)
+            return -1;
+        var page = node.page?.page ?? -1;
+        return page >= 0 && page < Info.PageCount ? page : -1;
+    }
+
+    public Task<IReadOnlyList<PdfPageLink>> GetPageLinksAsync(int pageIndex, CancellationToken ct) =>
+        Run<IReadOnlyList<PdfPageLink>>(() =>
+        {
+            using var page = LoadPage(pageIndex);
+            var links = new List<PdfPageLink>();
+            foreach (var (x0, y0, x1, y1, info) in ReadLinks(page))
+            {
+                // Рамка — в координатах страницы PDF: Top — большая ордината.
+                var (l, b, r, t) = page.PageToUser.ApplyRect(x0, y0, x1, y1);
+                links.Add(new PdfPageLink(new PdfTextRect(l, t, r, b), info.Uri, info.TargetPageIndex));
+            }
+            return links;
+        }, ct);
+
+    public Task<PdfLinkInfo?> GetLinkAtAsync(int pageIndex, int extraQuarterTurns, double xPt, double yPt, CancellationToken ct) =>
+        Run<PdfLinkInfo?>(() =>
+        {
+            using var page = LoadPage(pageIndex);
+            var (px, py) = page.DisplayedToPage(extraQuarterTurns).Apply(xPt, yPt);
+            PdfLinkInfo? hit = null;
+            foreach (var (x0, y0, x1, y1, info) in ReadLinks(page))
+            {
+                // Верхняя по порядку ссылка перекрывает нижние — как у Acrobat.
+                if (px >= x0 && px <= x1 && py >= y0 && py <= y1)
+                    hit = info;
+            }
+            return hit;
+        }, ct);
+
+    /// <summary>Ссылки страницы в пространстве страницы MuPDF; неподдерживаемые назначения отброшены.</summary>
+    private List<(double X0, double Y0, double X1, double Y1, PdfLinkInfo Info)> ReadLinks(MuPdfPage page)
+    {
+        var result = new List<(double, double, double, double, PdfLinkInfo)>();
+        FzLink first;
+        try
+        {
+            first = mupdf.mupdf.fz_load_links(page.Fz);
+        }
+        catch
+        {
+            return result;
+        }
+        for (var link = first.m_internal; link != null; link = link.next)
+        {
+            var info = DescribeLink(link.uri);
+            if (info == null)
+                continue;
+            var r = link.rect;
+            result.Add((Math.Min(r.x0, r.x1), Math.Min(r.y0, r.y1), Math.Max(r.x0, r.x1), Math.Max(r.y0, r.y1), info));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Назначение ссылки: страница документа или внешний адрес. Запуск файлов
+    /// (Launch) и переходы в другие файлы (GoToR) намеренно не поддерживаются:
+    /// открывать что-то с диска по клику в документе небезопасно.
+    /// </summary>
+    private PdfLinkInfo? DescribeLink(string? uri)
+    {
+        if (string.IsNullOrEmpty(uri))
+            return null;
+        if (mupdf.mupdf.fz_is_external_link(uri) != 0)
+        {
+            return uri.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : new PdfLinkInfo(uri, -1);
+        }
+        try
+        {
+            var location = mupdf.mupdf.fz_resolve_link(Document, uri, null, null);
+            var page = location.page;
+            return page >= 0 && page < Info.PageCount ? new PdfLinkInfo(null, page) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    // ----- аннотации -----
+
+    public Task<IReadOnlyList<PdfAnnotationInfo>> GetAnnotationsAsync(int pageIndex, CancellationToken ct) =>
+        Run<IReadOnlyList<PdfAnnotationInfo>>(() =>
+        {
+            using var page = LoadPage(pageIndex);
+            var result = new List<PdfAnnotationInfo>();
+            foreach (var (index, dict) in MuPdfPage.Annotations(page.Pdf))
+            {
+                var subtype = MuPdfPage.SubtypeCode(MuPdfInterop.NameOf(dict, "Subtype"));
+                if (subtype is MuPdfPage.SubtypeLink or MuPdfPage.SubtypePopup)
+                    continue;
+                // Рамка нужна экспорту, чтобы привязать примечание к месту
+                // текста. Её отсутствие не повод терять саму аннотацию.
+                PdfTextRect? rect = MuPdfInterop.RectOf(dict, "Rect") is { } r
+                    ? new PdfTextRect(r.X0, r.Y1, r.X1, r.Y0)
+                    : null;
+                result.Add(new PdfAnnotationInfo(index, subtype,
+                    MuPdfInterop.TextOf(dict, "Contents"),
+                    MuPdfInterop.TextOf(dict, "T"),
+                    MuPdfInterop.TextOf(dict, "V"),
+                    rect,
+                    MuPdfInterop.TextOf(dict, "Subj")));
+            }
+            return result;
+        }, ct);
+
+    // ----- закрытие -----
+
+    public async ValueTask DisposeAsync()
+    {
+        Task close;
+        lock (_admissionGate)
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            close = _thread.InvokeAsync(() =>
+            {
+                DisposeForms();
+                Source.Dispose();
+            }, CancellationToken.None);
+        }
+        await close.ConfigureAwait(false);
+    }
+}

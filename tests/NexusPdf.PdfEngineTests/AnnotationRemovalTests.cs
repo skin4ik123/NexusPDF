@@ -8,11 +8,11 @@ namespace NexusPdf.PdfEngineTests;
 /// <summary>Удаление существующих аннотаций файла: пометка в сессии → компоновка без них.</summary>
 public sealed class AnnotationRemovalTests : IAsyncLifetime
 {
-    private PdfiumRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _pdfium = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = new PdfiumRenderEngine();
+        _pdfium = TestEngine.Create();
         return Task.CompletedTask;
     }
 

@@ -15,11 +15,11 @@ namespace NexusPdf.PdfEngineTests;
 public sealed class SigningTests : IAsyncLifetime
 {
     private readonly QpdfEngine _qpdf = new();
-    private PdfiumRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _pdfium = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = new PdfiumRenderEngine();
+        _pdfium = TestEngine.Create();
         return Task.CompletedTask;
     }
 

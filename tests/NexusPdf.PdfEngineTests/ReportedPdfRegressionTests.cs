@@ -11,7 +11,7 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
 {
     private readonly Xunit.Abstractions.ITestOutputHelper _output;
     public ReportedPdfRegressionTests(Xunit.Abstractions.ITestOutputHelper output) => _output = output;
-    private readonly PdfiumRenderEngine _pdfium = new();
+    private readonly IPdfRenderEngine _pdfium = TestEngine.Create();
     private readonly MuPdfCompressionEngine _mupdf = new();
     private readonly QpdfEngine _qpdf = new();
     public Task InitializeAsync() => Task.CompletedTask;

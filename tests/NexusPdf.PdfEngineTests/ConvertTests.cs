@@ -7,12 +7,12 @@ namespace NexusPdf.PdfEngineTests;
 /// <summary>Конвертация: экспорт растров, извлечение текста, объединение PDF, сборка из изображений.</summary>
 public sealed class ConvertTests : IAsyncLifetime
 {
-    private PdfiumRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _pdfium = null!;
     private ConvertService _convert = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = new PdfiumRenderEngine();
+        _pdfium = TestEngine.Create();
         _convert = new ConvertService(_pdfium);
         return Task.CompletedTask;
     }

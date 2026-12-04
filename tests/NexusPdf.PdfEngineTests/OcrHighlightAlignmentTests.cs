@@ -15,13 +15,13 @@ namespace NexusPdf.PdfEngineTests;
 public sealed class OcrHighlightAlignmentTests : IAsyncLifetime
 {
     private readonly ITestOutputHelper _output;
-    private PdfiumRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _pdfium = null!;
 
     public OcrHighlightAlignmentTests(ITestOutputHelper output) => _output = output;
 
     public Task InitializeAsync()
     {
-        _pdfium = new PdfiumRenderEngine();
+        _pdfium = TestEngine.Create();
         return Task.CompletedTask;
     }
 

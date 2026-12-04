@@ -16,7 +16,7 @@ public sealed class ContentRewriteColourTests : IAsyncLifetime
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", "rewrite-" + Guid.NewGuid().ToString("N"));
     private FontCatalog _fonts = null!;
-    private PdfiumRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _pdfium = null!;
 
     private const string Text =
         " BT 0 g /F1 12 Tf 72 680 Td (Text on a background) Tj ET BT 0 g /F1 12 Tf 72 666 Td (second line of it) Tj ET";
@@ -25,7 +25,7 @@ public sealed class ContentRewriteColourTests : IAsyncLifetime
     {
         Directory.CreateDirectory(_dir);
         _fonts = FontCatalog.Scan([TestFontPaths.Directory]);
-        _pdfium = new PdfiumRenderEngine(null, _fonts);
+        _pdfium = TestEngine.Create(_fonts);
         return Task.CompletedTask;
     }
 

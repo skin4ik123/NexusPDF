@@ -14,14 +14,14 @@ namespace NexusPdf.PdfEngineTests;
 public sealed class PrintPermissionTests : IAsyncLifetime
 {
     private readonly ITestOutputHelper _output;
-    private PdfiumRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _pdfium = null!;
     private string _dir = "";
 
     public PrintPermissionTests(ITestOutputHelper output) => _output = output;
 
     public Task InitializeAsync()
     {
-        _pdfium = new PdfiumRenderEngine();
+        _pdfium = TestEngine.Create();
         _dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_dir);
         return Task.CompletedTask;

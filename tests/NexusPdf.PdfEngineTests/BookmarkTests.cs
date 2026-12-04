@@ -5,11 +5,11 @@ namespace NexusPdf.PdfEngineTests;
 /// <summary>Чтение оглавления: дерево, вложенность и оба способа задать цель.</summary>
 public sealed class BookmarkTests : IAsyncLifetime
 {
-    private PdfiumRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _pdfium = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = new PdfiumRenderEngine();
+        _pdfium = TestEngine.Create();
         return Task.CompletedTask;
     }
 
