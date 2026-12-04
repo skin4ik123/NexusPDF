@@ -1,0 +1,681 @@
+using mupdf;
+using NexusPdf.Pdf.Abstractions;
+
+namespace NexusPdf.Pdf.MuPdf.Engine;
+
+/// <summary>
+/// Заполнение формы одного документа: фокус, ввод с клавиатуры, флажки,
+/// списки, Tab, подсветка полей и фиксация значений.
+///
+/// Значение поля меняется в документе сразу, с каждым знаком: внешний вид
+/// поля перерисовывает сам MuPDF, а курсор ввода рисуется поверх по
+/// раскладке этого внешнего вида — экран показывает ровно то, что попадёт в
+/// файл и на печать. Проверки, расчёты и формат скриптов формы — при уходе
+/// из поля, как в Acrobat. Всё — на потоке движка.
+/// </summary>
+internal sealed class MuPdfFormSession : IDisposable
+{
+    private const int VkTab = 0x09, VkEnd = 0x23, VkHome = 0x24, VkLeft = 0x25, VkRight = 0x27, VkDelete = 0x2E;
+
+    // Флаги полей (таблицы 226, 228 и 230 спецификации).
+    private const int FieldMultiline = 1 << 12;
+    private const int ChoiceEdit = 1 << 18;
+
+    private readonly MuPdfDocumentHandle _handle;
+    private readonly PdfDocument _doc;
+    private readonly int _formType;
+    private readonly HashSet<int> _dirtyPages = new();
+    private MuPdfXfaHybrid? _xfa;
+    private MuPdfFormScripting? _scripts;
+    private bool _scriptsTried;
+    private long _willSaveStamp = -1;
+
+    // Фокус и редактор текстового поля.
+    private FormWidget? _focus;
+    private bool _editing;
+    private string _text = "";
+    private int _caret;
+    // Поле гибридной формы, которое последним получило фокус: его значение
+    // переносится на поля того же узла данных при уходе из него.
+    private string? _lastField;
+
+    private MuPdfFormSession(MuPdfDocumentHandle handle, int formType)
+    {
+        _handle = handle;
+        _doc = handle.Pdf;
+        _formType = formType;
+    }
+
+    /// <summary>null — в документе нет AcroForm-полей, которые можно заполнять.</summary>
+    public static MuPdfFormSession? Create(MuPdfDocumentHandle handle)
+    {
+        var type = MuPdfFormFields.FormType(handle.Pdf);
+        return type is 1 or 3 ? new MuPdfFormSession(handle, type) : null;
+    }
+
+    internal PdfDocument Document => _doc;
+
+    /// <summary>Гибридная форма (AcroForm + XFA) принимает ввод после разбора её XFA-части.</summary>
+    public bool AllowsInput => _formType == 1 || _xfa != null;
+
+    public bool IsXfaHybrid => _formType == 3;
+
+    public bool IsHighlightOn { get; private set; }
+
+    /// <summary>Значение хотя бы одного поля изменилось с момента открытия документа.</summary>
+    public bool IsModified { get; private set; }
+
+    /// <summary>Растёт при каждом изменении значения поля.</summary>
+    public long ChangeStamp { get; private set; }
+
+    public bool EnableInput(out string? failure)
+    {
+        failure = null;
+        if (AllowsInput) return true;
+        if (_formType != 3) return false;
+        _xfa = MuPdfXfaHybrid.TryCreate(this, out failure);
+        return _xfa != null;
+    }
+
+    /// <summary>
+    /// Скрипты формы в песочнице — один раз за жизнь документа. Скриптов нет,
+    /// они выключены или не прочитались — форма заполняется без них.
+    /// </summary>
+    public void EnableScripts(Func<FormScriptDocument?> read, IFormScriptRuntimeFactory factory, Action<string> notify)
+    {
+        if (_scriptsTried) return;
+        _scriptsTried = true;
+        var data = read();
+        if (data is not { HasScripts: true }) return;
+        data = MuPdfFormScripting.WithLiveValues(this, data);
+        IFormScriptRuntime? runtime;
+        try
+        {
+            runtime = factory.Create(data);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Песочница скриптов формы не создана: " + ex.Message);
+            return;
+        }
+        if (runtime == null) return;
+        _scripts = new MuPdfFormScripting(this, data, runtime, notify);
+        _scripts.Open();
+    }
+
+    public void SetHighlight(bool on) => IsHighlightOn = on;
+
+    /// <summary>Выход из режима заполнения: набранное фиксируется, подсветка гаснет.</summary>
+    public void CommitAndIdle()
+    {
+        KillFocus();
+        SetHighlight(false);
+    }
+
+    // ----- Значения полей: общие примитивы для ввода, скриптов и XFA -----
+
+    internal FormWidget? Focused => _focus;
+
+    /// <summary>Текст поля (текстового или списка) — сразу в документ.</summary>
+    internal void SetFieldValue(FormWidget widget, string value)
+    {
+        if (widget.Kind is PdfFormFieldKind.ComboBox or PdfFormFieldKind.ListBox)
+        {
+            WithAnnot(widget, annot => mupdf.mupdf.pdf_set_choice_field_value(annot, value));
+        }
+        else
+        {
+            mupdf.mupdf.pdf_set_field_value(_doc, widget.Obj, value, 1);
+        }
+        Changed(widget);
+        if (_focus != null && _editing && widget.Name == _focus.Name)
+        {
+            _text = MuPdfFormFields.Value(_focus.Obj);
+            _caret = Math.Min(_caret, _text.Length);
+        }
+    }
+
+    /// <summary>Отметка флажка или переключателя этим виджетом (как щелчком мыши).</summary>
+    internal void SetChecked(FormWidget widget, bool on)
+    {
+        if (MuPdfFormFields.IsChecked(widget.Obj) == on)
+            return;
+        WithAnnot(widget, annot => mupdf.mupdf.pdf_toggle_widget(annot));
+        Changed(widget);
+    }
+
+    internal void SetFieldFlags(FormWidget widget, int flags)
+    {
+        var head = FieldHead(widget.Obj);
+        mupdf.mupdf.pdf_dict_puts(head, "Ff", mupdf.mupdf.pdf_new_int(flags));
+        MarkPages(widget.Name);
+    }
+
+    internal void SetAnnotFlags(FormWidget widget, int flags)
+    {
+        mupdf.mupdf.pdf_dict_puts(widget.Obj, "F", mupdf.mupdf.pdf_new_int(flags));
+        _dirtyPages.Add(widget.Page);
+    }
+
+    /// <summary>Объект поля, которому принадлежат /V и /Ff (первый предок с /T).</summary>
+    private static PdfObj FieldHead(PdfObj obj)
+    {
+        var node = obj;
+        for (var depth = 0; depth < 32 && mupdf.mupdf.pdf_is_dict(node) != 0; depth++)
+        {
+            if (!MuPdfInterop.IsNull(mupdf.mupdf.pdf_dict_gets(node, "T")))
+                return node;
+            var parent = mupdf.mupdf.pdf_dict_gets(node, "Parent");
+            if (mupdf.mupdf.pdf_is_dict(parent) == 0)
+                break;
+            node = parent;
+        }
+        return obj;
+    }
+
+    private void Changed(FormWidget widget)
+    {
+        IsModified = true;
+        ChangeStamp++;
+        MarkPages(widget.Name);
+    }
+
+    private void MarkPages(string fieldName)
+    {
+        foreach (var w in WidgetsOf(fieldName))
+            _dirtyPages.Add(w.Page);
+    }
+
+    /// <summary>Все виджеты поля (поле может стоять на нескольких страницах).</summary>
+    internal List<FormWidget> WidgetsOf(string fieldName) =>
+        fieldName.Length == 0
+            ? []
+            : MuPdfFormFields.AllWidgets(_doc).Where(w => w.Name == fieldName).ToList();
+
+    /// <summary>Действие над загруженным виджетом (API MuPDF, которому нужна аннотация страницы).</summary>
+    internal void WithAnnot(FormWidget widget, Action<PdfAnnot> action)
+    {
+        using var page = mupdf.mupdf.pdf_load_page(_doc, widget.Page);
+        var target = Identity(widget.Obj);
+        for (var annot = mupdf.mupdf.pdf_first_widget(page); annot.m_internal != null; annot = mupdf.mupdf.pdf_next_widget(annot))
+        {
+            if (Identity(mupdf.mupdf.pdf_annot_obj(annot)) != target)
+                continue;
+            action(annot);
+            mupdf.mupdf.pdf_update_page(page);
+            return;
+        }
+    }
+
+    private static long Identity(PdfObj obj) =>
+        mupdf.mupdf.pdf_is_indirect(obj) != 0 ? -mupdf.mupdf.pdf_to_num(obj) : obj.m_internal_value();
+
+    /// <summary>
+    /// Внешний вид изменённых полей — в документ. Нужно перед записью: на
+    /// экране страницы перерисовываются сами, а страница, которую после
+    /// правки не показывали, ушла бы в файл со старой картинкой поля.
+    /// </summary>
+    public void UpdateAppearances()
+    {
+        foreach (var pageIndex in _dirtyPages.Order().ToList())
+        {
+            using var page = mupdf.mupdf.pdf_load_page(_doc, pageIndex);
+            mupdf.mupdf.pdf_update_page(page);
+        }
+        _dirtyPages.Clear();
+    }
+
+    // ----- Щелчок и фокус -----
+
+    /// <returns>Вид поля под точкой; Unknown — щелчок мимо полей.</returns>
+    public PdfFormFieldKind Click(int pageIndex, int extraQuarterTurns, double xPt, double yPt)
+    {
+        if (!AllowsInput) return PdfFormFieldKind.Unknown;
+        var (x, y) = ToUser(pageIndex, extraQuarterTurns, xPt, yPt);
+        var widget = MuPdfFormFields.HitTest(_doc, pageIndex, x, y);
+        if (widget == null)
+        {
+            KillFocus();
+            return PdfFormFieldKind.Unknown;
+        }
+        if (IsLocked(widget))
+        {
+            // Поле без места в данных XFA ведёт себя как «только чтение».
+            KillFocus();
+            return PdfFormFieldKind.Unknown;
+        }
+
+        var kind = widget.Kind;
+        // Набранное в прежнем поле фиксируется ДО перехода: щелчок попадает
+        // туда, куда указывает мышь, а прежнее поле получает проверку и формат.
+        KillFocus();
+        if (kind == PdfFormFieldKind.Signature)
+            return kind;
+
+        // Поле «только чтение» по спецификации не отвечает на щелчки: фокус
+        // получает (Tab идёт дальше от него), но не меняется и скриптов не зовёт.
+        var toggles = kind is PdfFormFieldKind.CheckBox or PdfFormFieldKind.RadioButton;
+        if (toggles && !widget.IsReadOnly)
+        {
+            WithAnnot(widget, annot => mupdf.mupdf.pdf_toggle_widget(annot));
+            Changed(widget);
+        }
+        Focus(widget, (x, y));
+        if (widget.IsReadOnly)
+            return kind;
+        if (toggles || kind == PdfFormFieldKind.PushButton)
+            _scripts?.Clicked(widget);
+        // Флажок меняется самим щелчком — его пару согласуем сразу.
+        if (toggles)
+            SyncPeers(widget.Name);
+        return kind;
+    }
+
+    /// <summary>Фокус в виджет; в текстовом поле — курсор у точки щелчка (null — в конец).</summary>
+    private void Focus(FormWidget widget, (double X, double Y)? at)
+    {
+        _focus = widget;
+        _editing = IsTextEditable(widget);
+        if (_xfa != null) _lastField = widget.Name;
+        if (_editing)
+        {
+            _text = MuPdfFormFields.Value(widget.Obj);
+            _caret = _text.Length;
+        }
+        _scripts?.FocusChanged(widget);
+        if (_editing)
+        {
+            // Скрипт мог показать исходное значение вместо отформатированного.
+            _text = MuPdfFormFields.Value(widget.Obj);
+            _caret = at != null ? CaretAt(widget, at.Value.X, at.Value.Y) : _text.Length;
+        }
+    }
+
+    private static bool IsTextEditable(FormWidget widget) =>
+        widget.Kind == PdfFormFieldKind.Text ||
+        (widget.Kind == PdfFormFieldKind.ComboBox && (widget.FieldFlags & ChoiceEdit) != 0);
+
+    public void KillFocus()
+    {
+        if (_focus == null) return;
+        var field = _focus;
+        _focus = null;
+        _editing = false;
+        _scripts?.CommitFocused();
+        SyncPeers(field.Name);
+    }
+
+    // ----- Клавиатура -----
+
+    public void Char(char character)
+    {
+        if (!AllowsInput || _focus is not { } widget || !_editing || widget.IsReadOnly || IsLocked(widget))
+            return;
+        if (character == '\b')
+        {
+            if (_caret == 0) return;
+            ReplaceText(_caret - 1, _caret, "");
+            return;
+        }
+        if (character < ' ' && !(character == '\r' && (widget.FieldFlags & FieldMultiline) != 0))
+            return;
+        var change = character == '\r' ? "\n" : character.ToString();
+        var expected = _text[.._caret] + change + _text[_caret..];
+        var caret = _caret + change.Length;
+        // Скрипт нажатия (только цифры, формат даты, заглавные) решает первым.
+        if (_scripts != null)
+        {
+            var verdict = _scripts.Keystroke(widget, _text, _caret, _caret, change);
+            if (verdict == null) return;          // отклонён
+            if (verdict != expected)
+            {
+                expected = verdict;               // заменён вариантом скрипта
+                caret = verdict.Length;
+            }
+        }
+        SetText(expected, caret);
+    }
+
+    private void ReplaceText(int start, int end, string change) =>
+        SetText(_text[..start] + change + _text[end..], start + change.Length);
+
+    private void SetText(string text, int caret)
+    {
+        var widget = _focus!;
+        var maxLen = MaxLength(widget);
+        if (maxLen > 0 && text.Length > maxLen && text.Length > _text.Length)
+            return; // поле заполнено до предела
+        if ((widget.FieldFlags & FieldMultiline) == 0)
+            text = text.Replace("\r", "").Replace("\n", "");
+        SetFieldValue(widget, text);
+        _text = text;
+        _caret = Math.Clamp(caret, 0, _text.Length);
+    }
+
+    private static int MaxLength(FormWidget widget)
+    {
+        var value = mupdf.mupdf.pdf_dict_get_inheritable(widget.Obj, mupdf.mupdf.pdf_new_name("MaxLen"));
+        return mupdf.mupdf.pdf_is_int(value) != 0 ? Math.Max(0, mupdf.mupdf.pdf_to_int(value)) : 0;
+    }
+
+    public void KeyDown(int virtualKeyCode, bool shift)
+    {
+        if (!AllowsInput || _focus is not { } widget) return;
+        if (virtualKeyCode == VkTab)
+        {
+            MoveFocus(widget, shift ? -1 : 1);
+            return;
+        }
+        if (!_editing) return;
+        switch (virtualKeyCode)
+        {
+            case VkLeft: _caret = Math.Max(0, _caret - 1); break;
+            case VkRight: _caret = Math.Min(_text.Length, _caret + 1); break;
+            case VkHome: _caret = 0; break;
+            case VkEnd: _caret = _text.Length; break;
+            case VkDelete:
+                if (!widget.IsReadOnly && !IsLocked(widget) && _caret < _text.Length)
+                    ReplaceText(_caret, _caret + 1, "");
+                break;
+        }
+    }
+
+    /// <summary>Tab — к следующему полю страницы (по кругу), Shift+Tab — к предыдущему.</summary>
+    private void MoveFocus(FormWidget from, int step)
+    {
+        var order = MuPdfFormFields.TabOrder(_doc, from.Page);
+        if (order.Count == 0) return;
+        var index = order.FindIndex(w => w.SameAs(from));
+        var next = order[((index < 0 ? (step > 0 ? -1 : 0) : index) + step + order.Count) % order.Count];
+        KillFocus();
+        Focus(next, at: null);
+    }
+
+    // ----- Списки -----
+
+    public PdfComboInfo? GetComboAt(int pageIndex, int extraQuarterTurns, double xPt, double yPt)
+    {
+        if (!AllowsInput) return null;
+        var (x, y) = ToUser(pageIndex, extraQuarterTurns, xPt, yPt);
+        var widget = MuPdfFormFields.HitTest(_doc, pageIndex, x, y);
+        if (widget == null || IsLocked(widget) ||
+            widget.Kind is not (PdfFormFieldKind.ComboBox or PdfFormFieldKind.ListBox))
+            return null;
+        var labels = MuPdfFormFields.OptionLabels(widget.Obj);
+        if (labels.Count == 0)
+            return null;
+        var exports = MuPdfFormFields.OptionExports(widget.Obj);
+        var value = MuPdfFormFields.Value(widget.Obj);
+        var selected = exports.IndexOf(value);
+        if (selected < 0)
+            selected = labels.IndexOf(value);
+        var (left, top, width, height) = Displayed(pageIndex, extraQuarterTurns, widget.Rect);
+        return new PdfComboInfo(labels, selected, left, top, width, height,
+            widget.Kind == PdfFormFieldKind.ListBox);
+    }
+
+    public void SetComboSelection(int pageIndex, int extraQuarterTurns, double xPt, double yPt, int optionIndex)
+    {
+        if (!AllowsInput) return;
+        var (x, y) = ToUser(pageIndex, extraQuarterTurns, xPt, yPt);
+        var widget = MuPdfFormFields.HitTest(_doc, pageIndex, x, y);
+        if (widget == null || IsLocked(widget) ||
+            widget.Kind is not (PdfFormFieldKind.ComboBox or PdfFormFieldKind.ListBox))
+            return;
+        KillFocus();
+        Focus(widget, at: null);
+        var exports = MuPdfFormFields.OptionExports(widget.Obj);
+        if (widget.IsReadOnly || optionIndex < 0 || optionIndex >= exports.Count)
+            return;
+        SetFieldValue(widget, exports[optionIndex]);
+        _scripts?.ChoiceSelected(widget);
+        SyncPeers(widget.Name);
+    }
+
+    // ----- Поля страницы для интерфейса -----
+
+    public IReadOnlyList<PdfFormFieldArea> GetFieldAreas(int pageIndex, int extraQuarterTurns)
+    {
+        var result = new List<PdfFormFieldArea>();
+        foreach (var widget in MuPdfFormFields.PageWidgets(_doc, pageIndex))
+        {
+            if ((widget.AnnotFlags & MuPdfFormFields.AnnotHidden) != 0)
+                continue;
+            var kind = widget.Kind;
+            if (kind is PdfFormFieldKind.Unknown or PdfFormFieldKind.Signature)
+                continue;
+            var (left, top, width, height) = Displayed(pageIndex, extraQuarterTurns, widget.Rect);
+            result.Add(new PdfFormFieldArea(left, top, width, height, kind, widget.IsReadOnly || IsLocked(widget)));
+        }
+        return result;
+    }
+
+    private bool IsLocked(FormWidget widget) => _xfa is { LockedFields.Count: > 0 } && _xfa.IsLocked(widget.Name);
+
+    private (double X, double Y) ToUser(int pageIndex, int quarters, double xPt, double yPt)
+    {
+        using var page = _handle.LoadPage(pageIndex);
+        return page.DisplayedToUser(quarters).Apply(xPt, yPt);
+    }
+
+    private (double Left, double Top, double Width, double Height) Displayed(
+        int pageIndex, int quarters, (double X0, double Y0, double X1, double Y1) rect)
+    {
+        using var page = _handle.LoadPage(pageIndex);
+        var (l, t, r, b) = page.UserToDisplayed(quarters).ApplyRect(rect.X0, rect.Y0, rect.X1, rect.Y1);
+        return (l, t, r - l, b - t);
+    }
+
+    // ----- Перед сохранением -----
+
+    /// <summary>
+    /// Действие формы «перед сохранением» (/AA /WS) — только если поля
+    /// менялись и с прошлого раза были новые правки: сохранение без правок не
+    /// должно менять документ.
+    /// </summary>
+    public void RunWillSave()
+    {
+        if (_scripts == null || !IsModified || ChangeStamp == _willSaveStamp) return;
+        _scripts.WillSave();
+        _willSaveStamp = ChangeStamp;
+    }
+
+    /// <summary>
+    /// В копию, которая уйдёт в файл: исходные значения полей, показанных
+    /// скриптом формата иначе («1234.5» в /V при «$1,234.50» на экране), и
+    /// данные гибридной формы в пакет XFA datasets.
+    /// </summary>
+    public void WriteSaveState(PdfDocument copy)
+    {
+        if (_scripts?.RawValues is { Count: > 0 } raw)
+        {
+            var copyWidgets = MuPdfFormFields.AllWidgets(copy).ToList();
+            foreach (var (name, value) in raw)
+            {
+                var widget = copyWidgets.FirstOrDefault(w => w.Name == name);
+                if (widget != null)
+                    mupdf.mupdf.pdf_dict_puts(FieldHead(widget.Obj), "V", mupdf.mupdf.pdf_new_text_string(value));
+            }
+        }
+        _xfa?.WriteUpdate(copy);
+    }
+
+    // ----- Синхронизация гибридной формы -----
+
+    private void SyncPeers(string? candidate) => _xfa?.SyncPeers(candidate);
+
+    /// <summary>Все общие поля гибридной формы — к одному значению (перед записью).</summary>
+    public void SyncAllPeers() => _xfa?.SyncPeers(candidate: null);
+
+    // ----- Рисование: подсветка и курсор -----
+
+    /// <summary>Цвет подсветки полей в режиме заполнения (#B5D0FF, прозрачность 90/255).</summary>
+    private const uint HighlightRgb = 0xB5D0FF;
+    private const int HighlightAlpha = 90;
+
+    /// <summary>
+    /// Подсветка полей, которые можно заполнять, — под их внешним видом
+    /// (вызывается после содержимого страницы, до рисования полей).
+    /// </summary>
+    public void DrawHighlights(MuPdfPage page, FzPixmap pixmap, Affine pageToPixels)
+    {
+        if (!IsHighlightOn || !AllowsInput) return;
+        foreach (var widget in MuPdfFormFields.PageWidgets(_doc, page.Index))
+        {
+            if (widget.IsHidden || widget.IsReadOnly || IsLocked(widget) ||
+                widget.Kind is PdfFormFieldKind.Unknown or PdfFormFieldKind.Signature or PdfFormFieldKind.PushButton)
+                continue;
+            var (x0, y0, x1, y1) = widget.Rect;
+            var (l, t, r, b) = page.UserToPage.Then(pageToPixels).ApplyRect(x0, y0, x1, y1);
+            Blend(pixmap, l, t, r, b, HighlightRgb, HighlightAlpha);
+        }
+    }
+
+    /// <summary>Курсор ввода в поле с фокусом (только экран).</summary>
+    public void DrawCaret(MuPdfPage page, FzPixmap pixmap, Affine pageToPixels)
+    {
+        if (_focus is not { } widget || !_editing || widget.Page != page.Index || widget.IsReadOnly || IsLocked(widget))
+            return;
+        var (x, top, bottom) = CaretGeometry(widget);
+        var toPixels = page.UserToPage.Then(pageToPixels);
+        var scale = Math.Sqrt(Math.Abs(toPixels.A * toPixels.D - toPixels.B * toPixels.C));
+        var (ax, ay) = toPixels.Apply(x, top);
+        var (bx, by) = toPixels.Apply(x, bottom);
+        var half = Math.Max(0.5, scale * 0.35);
+        // Четверть оборота страницы делает линию горизонтальной — рамка по обеим осям.
+        var (l, t, r, b) = (Math.Min(ax, bx) - half, Math.Min(ay, by) - half, Math.Max(ax, bx) + half, Math.Max(ay, by) + half);
+        if (Math.Abs(ax - bx) > Math.Abs(ay - by))
+            (t, b) = (Math.Min(ay, by) - half, Math.Max(ay, by) + half);
+        else
+            (l, r) = (Math.Min(ax, bx) - half, Math.Max(ax, bx) + half);
+        Blend(pixmap, l, t, r, b, 0x000000, 255);
+    }
+
+    /// <summary>
+    /// Положение курсора в координатах PDF: по знакам внешнего вида поля (его
+    /// MuPDF только что нарисовал из того же текста). Пустое поле — у левого
+    /// края по выравниванию поля.
+    /// </summary>
+    private (double X, double Top, double Bottom) CaretGeometry(FormWidget widget)
+    {
+        var chars = AppearanceChars(widget);
+        var (x0, y0, x1, y1) = widget.Rect;
+        if (chars.Count == 0)
+        {
+            var size = Math.Min(y1 - y0 - 4, 12.0);
+            var align = mupdf.mupdf.pdf_to_int(mupdf.mupdf.pdf_dict_get_inheritable(widget.Obj, mupdf.mupdf.pdf_new_name("Q")));
+            var x = align switch
+            {
+                1 => (x0 + x1) / 2,
+                2 => x1 - 2,
+                _ => x0 + 2,
+            };
+            var middle = (y0 + y1) / 2;
+            return (x, middle + size / 2, middle - size / 2);
+        }
+        var index = chars.Count == _text.Length
+            ? _caret
+            : (int)Math.Round((double)_caret * chars.Count / Math.Max(1, _text.Length));
+        index = Math.Clamp(index, 0, chars.Count);
+        var c = index == 0 ? chars[0] : chars[index - 1];
+        var caretX = index == 0 ? c.Left : c.Right;
+        return (Math.Clamp(caretX, x0 + 1, x1 - 1), c.Top, c.Bottom);
+    }
+
+    /// <summary>Номер позиции курсора, ближайшей к точке (координаты PDF).</summary>
+    private int CaretAt(FormWidget widget, double x, double y)
+    {
+        var chars = AppearanceChars(widget);
+        if (chars.Count == 0 || chars.Count != _text.Length)
+            return _text.Length;
+        var best = _text.Length;
+        var bestDistance = double.MaxValue;
+        for (var i = 0; i < chars.Count; i++)
+        {
+            var c = chars[i];
+            var dy = y > c.Top ? y - c.Top : y < c.Bottom ? c.Bottom - y : 0;
+            var middle = (c.Left + c.Right) / 2;
+            var position = x < middle ? i : i + 1;
+            var dx = Math.Abs(x - (x < middle ? c.Left : c.Right));
+            var distance = dy * 1000 + dx;
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = position;
+            }
+        }
+        return best;
+    }
+
+    private readonly record struct AppearanceChar(double Left, double Right, double Top, double Bottom);
+
+    /// <summary>Знаки внешнего вида поля по порядку — рамки в координатах PDF.</summary>
+    private List<AppearanceChar> AppearanceChars(FormWidget widget)
+    {
+        var result = new List<AppearanceChar>();
+        using var page = _handle.LoadPage(widget.Page);
+        mupdf.mupdf.pdf_update_page(page.Pdf);
+        var target = Identity(widget.Obj);
+        for (var annot = mupdf.mupdf.pdf_first_widget(page.Pdf); annot.m_internal != null; annot = mupdf.mupdf.pdf_next_widget(annot))
+        {
+            if (Identity(mupdf.mupdf.pdf_annot_obj(annot)) != target)
+                continue;
+            using var options = new FzStextOptions(0);
+            // Знаки внешнего вида в пространстве страницы MuPDF.
+            using var stext = new FzStextPage(annot, options);
+            for (var block = stext.m_internal.first_block; block != null; block = block.next)
+            {
+                if (block.type != 0) continue;
+                using var wrapper = new FzStextBlock(block);
+                for (var line = wrapper.begin().__deref__().m_internal; line != null; line = line.next)
+                {
+                    for (var ch = line.first_char; ch != null; ch = ch.next)
+                    {
+                        var q = ch.quad;
+                        var (l, t, r, b) = page.PageToUser.ApplyRect(
+                            Math.Min(q.ul.x, q.ll.x), Math.Min(q.ul.y, q.ur.y),
+                            Math.Max(q.ur.x, q.lr.x), Math.Max(q.ll.y, q.lr.y));
+                        result.Add(new AppearanceChar(l, r, b, t));
+                    }
+                }
+            }
+            break;
+        }
+        return result;
+    }
+
+    /// <summary>Смешивание цвета с растром BGRA в прямоугольнике (пиксели).</summary>
+    private static unsafe void Blend(FzPixmap pixmap, double left, double top, double right, double bottom, uint rgb, int alpha)
+    {
+        var width = pixmap.w();
+        var height = pixmap.h();
+        var x0 = Math.Clamp((int)Math.Floor(left), 0, width);
+        var x1 = Math.Clamp((int)Math.Ceiling(right), 0, width);
+        var y0 = Math.Clamp((int)Math.Floor(top), 0, height);
+        var y1 = Math.Clamp((int)Math.Ceiling(bottom), 0, height);
+        if (x1 <= x0 || y1 <= y0) return;
+        var stride = (int)pixmap.fz_pixmap_stride();
+        var samples = (byte*)pixmap.fz_pixmap_samples_int();
+        var red = (int)(rgb >> 16) & 0xFF;
+        var green = (int)(rgb >> 8) & 0xFF;
+        var blue = (int)rgb & 0xFF;
+        var keep = 255 - alpha;
+        for (var y = y0; y < y1; y++)
+        {
+            var row = samples + (long)y * stride;
+            for (var x = x0; x < x1; x++)
+            {
+                var p = row + x * 4;
+                p[0] = (byte)((p[0] * keep + blue * alpha) / 255);
+                p[1] = (byte)((p[1] * keep + green * alpha) / 255);
+                p[2] = (byte)((p[2] * keep + red * alpha) / 255);
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        _scripts?.Dispose();
+        _scripts = null;
+    }
+}

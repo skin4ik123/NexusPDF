@@ -200,12 +200,13 @@ public sealed class XfaFormTests : IAsyncLifetime
     {
         // Движок без записи XFA-данных не даёт заполнять гибрид: изменения
         // не дошли бы до Adobe Reader. Обычный AcroForm заполняется как раньше.
+        // MuPDF пишет пакет XFA сам — у него «голой» сборки без записи нет.
         await using var bare = TestEngine.Create();
         var hybrid = PdfFixture.WriteRichHybridToTemp("bare.pdf");
         await using (var doc = await bare.OpenAsync(hybrid, null, CancellationToken.None))
         {
-            Assert.False(await doc.InitFormsAsync(CancellationToken.None));
-            Assert.Equal(PdfFormFieldKind.Unknown,
+            Assert.Equal(!TestEngine.IsPdfium, await doc.InitFormsAsync(CancellationToken.None));
+            Assert.Equal(TestEngine.IsPdfium ? PdfFormFieldKind.Unknown : PdfFormFieldKind.Text,
                 await doc.FormClickAsync(0, 0, Name.X, Name.Y, CancellationToken.None));
         }
         var acro = PdfFixture.WriteXfaFormToTemp("bare-acro.pdf", PdfFixture.XfaKind.None, Value);

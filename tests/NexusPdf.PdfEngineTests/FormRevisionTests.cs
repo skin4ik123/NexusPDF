@@ -47,7 +47,7 @@ public sealed class FormRevisionTests : IAsyncLifetime
     [Fact]
     public async Task Incremental_Save_Of_An_Xref_Stream_File_Writes_A_Complete_Table()
     {
-        // Без движка ревизий — ровно то, что пишет PDFium.
+        // Без движка ревизий — ровно то, что пишет сам движок документов.
         await using var bare = TestEngine.Create();
         var path = BuildAgencyForm(usageRights: false);
         var target = Path.Combine(Path.GetDirectoryName(path)!, "appended.pdf");
@@ -62,7 +62,8 @@ public sealed class FormRevisionTests : IAsyncLifetime
         AssertStartsWith(path, target);
         var tail = Encoding.Latin1.GetString(File.ReadAllBytes(target)[(int)new FileInfo(path).Length..]);
         Assert.Contains("/Type/XRef", tail);
-        Assert.Contains("endstream\r\nendobj\r\nstartxref", tail);
+        // Поток таблицы закрыт целиком (PDFium пишет CRLF, MuPDF — LF).
+        Assert.Matches(@"endstream\r?\nendobj\s+startxref", tail);
         using var mu = new MuDocument(target);
         Assert.False(mu.IsRepaired, "MuPDF перестроил таблицу ссылок — Acrobat сделал бы то же");
     }
