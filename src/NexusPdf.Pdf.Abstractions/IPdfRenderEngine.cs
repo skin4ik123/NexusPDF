@@ -340,6 +340,18 @@ public interface IPdfDocumentHandle : IAsyncDisposable
     /// </summary>
     Task FormEndAsync(CancellationToken ct);
 
+    /// <summary>Слои документа в порядке показа с видимостью по умолчанию. Пусто — слоёв нет.</summary>
+    Task<IReadOnlyList<PdfLayer>> GetLayersAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Копия файла документа с заданной видимостью слоёв по умолчанию
+    /// (ключ — <see cref="PdfLayer.Reference"/>; не упомянутые слои остаются
+    /// как были). Меняется только конфигурация слоёв, изменения дописываются
+    /// ревизией — содержимое страниц и подписи не трогаются. Правки текущей
+    /// сессии в копию не идут.
+    /// </summary>
+    Task SaveWithLayerVisibilityAsync(IReadOnlyDictionary<string, bool> visibility, string targetPath, CancellationToken ct);
+
     /// <summary>
     /// Прямое сохранение ТЕКУЩЕГО документа (включая значения форм, закладки и
     /// всю неизменённую структуру) без перекомпоновки страниц.

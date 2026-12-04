@@ -1237,10 +1237,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         {
             var handle = _document.Document.PrimaryHandle;
             var summary = await handle.GetImageSummaryAsync(12, CancellationToken.None);
-            var layers = _services.Layers.IsAvailable && handle.FilePath.Length > 0
-                ? (await _services.Layers.GetLayersAsync(
-                    handle.FilePath, _document.Document.Password, CancellationToken.None)).Count
-                : 0;
+            var layers = (await handle.GetLayersAsync(CancellationToken.None)).Count;
             _facts = new PrintDocumentFacts(
                 _document.PageCount, summary.SampledPages, summary.Images,
                 summary.TextLength, summary.AverageImageDpi, layers > 0);
