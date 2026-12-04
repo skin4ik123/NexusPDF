@@ -32,7 +32,9 @@ internal sealed class MuPdfContentFont : IDisposable
     private readonly int _cidToUcsLength;
     private readonly IntPtr _unicodeBuffer = Marshal.AllocHGlobal(4 * MaxUnicodePerGlyph);
     private readonly Dictionary<int, ContentGlyph> _byCode = [];
+    private readonly Dictionary<string, byte[]> _used = new(StringComparer.Ordinal);
     private Dictionary<string, byte[]>? _encoder;
+    private bool _buildingEncoder;
     private bool _disposed;
 
     private MuPdfContentFont(PdfObj dict, pdf_font_desc desc)
@@ -135,7 +137,13 @@ internal sealed class MuPdfContentFont : IDisposable
                 var code = (int)outparams.cpt;
                 var key = (code << 3) | length;
                 if (!_byCode.TryGetValue(key, out var glyph))
+                {
                     _byCode[key] = glyph = Glyph(code, length);
+                    // Код, которым буква записана в самом документе: у него глиф
+                    // точно есть, и новый текст пишется им же (см. Encode).
+                    if (!_buildingEncoder && glyph.Cid >= 0 && glyph.Unicode is not ("" or "�"))
+                        _used.TryAdd(glyph.Unicode, bytes[pos..(pos + length)]);
+                }
                 glyphs.Add(glyph);
                 pos += length;
             }
@@ -195,15 +203,38 @@ internal sealed class MuPdfContentFont : IDisposable
     /// </summary>
     public byte[]? Encode(string text)
     {
-        _encoder ??= BuildEncoder();
         var bytes = new List<byte>(text.Length * 2);
         foreach (var rune in text.EnumerateRunes())
         {
-            if (!_encoder.TryGetValue(rune.ToString(), out var code))
+            if (EncodeRune(rune.ToString()) is not { } code)
                 return null;
             bytes.AddRange(code);
         }
         return bytes.ToArray();
+    }
+
+    /// <summary>
+    /// Код одной буквы. Сначала — код, которым она уже записана в документе
+    /// этим шрифтом: он заведомо рабочий, и у составного шрифта с собственной
+    /// кодировкой (CMap) другого источника нет. Затем — таблица кодировки.
+    /// </summary>
+    public byte[]? EncodeRune(string rune)
+    {
+        if (_used.TryGetValue(rune, out var used))
+            return used;
+        if (_encoder == null)
+        {
+            _buildingEncoder = true;
+            try
+            {
+                _encoder = BuildEncoder();
+            }
+            finally
+            {
+                _buildingEncoder = false;
+            }
+        }
+        return _encoder.TryGetValue(rune, out var code) ? code : null;
     }
 
     /// <summary>

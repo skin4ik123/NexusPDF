@@ -252,7 +252,9 @@ internal sealed partial class MuPdfDocumentHandle
                 var box = Displayed(toDisplayed, bounds);
                 var text = obj.Text!;
                 var font = text.Font;
-                return new PdfTextObject(obj.Path, text.Value, TextGeometry(obj).FontSize, obj.FillArgb,
+                // Текст — как его правят: с пробелами на месте промежутков, записанных сдвигом.
+                var shown = PageTextObject.WithGapSpaces(text.Value, text.SpaceAfter);
+                return new PdfTextObject(obj.Path, shown, TextGeometry(obj).FontSize, obj.FillArgb,
                     font?.BaseFont ?? "", font?.Embedded ?? false, box.XPt, box.YPt, box.WidthPt, box.HeightPt,
                     Bold: font?.Bold ?? false, Italic: font?.Italic ?? false,
                     Invisible: text.RenderMode is TextRenderInvisible or TextRenderClip);
@@ -321,11 +323,13 @@ internal sealed partial class MuPdfDocumentHandle
             using var page = LoadPage(pageIndex);
             using var model = MuPdfContentModel.Read(Pdf, page.Object, descendForms: objectPath.Count > 1, ct);
             var obj = model.Objects.FirstOrDefault(o => o.Path.AsSpan().SequenceEqual(objectPath.ToArray()));
-            if (obj?.Kind != ContentObjectKind.Text || obj.Text!.Font is not { } font)
+            if (obj?.Kind != ContentObjectKind.Text || obj.Text!.Font == null)
                 return false;
             // Буквы, которых нет в кодировке шрифта или у которых в урезанном
-            // шрифте нет глифа, этим шрифтом не нарисовать.
-            return font.Encode(new string(text.Where(c => !char.IsWhiteSpace(c)).ToArray())) != null;
+            // шрифте нет глифа, этим шрифтом не нарисовать. Спрашивается то же,
+            // что решает запись: нетронутая часть строки остаётся как есть, а
+            // кодируются только новые буквы.
+            return MuPdfTextReshow.Build(obj, text) != null;
         }, ct);
 
     // ----- Текстовые блоки программы -----
