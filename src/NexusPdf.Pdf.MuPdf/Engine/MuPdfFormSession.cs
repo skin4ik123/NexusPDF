@@ -518,7 +518,8 @@ internal sealed class MuPdfFormSession : IDisposable
         var result = new List<PdfFormFieldArea>();
         foreach (var widget in MuPdfFormFields.PageWidgets(_doc, pageIndex))
         {
-            if ((widget.AnnotFlags & MuPdfFormFields.AnnotHidden) != 0)
+            // Поля «не показывать» на экране нет: щелчок по его месту — мимо.
+            if (widget.IsHidden)
                 continue;
             var kind = widget.Kind;
             if (kind is PdfFormFieldKind.Unknown or PdfFormFieldKind.Signature)
