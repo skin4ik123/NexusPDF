@@ -146,6 +146,8 @@ internal static class MuPdfWriter
     {
         try
         {
+            // Набранное кириллицей и по-гречески читается не только этой программой.
+            MuPdfLookFonts.Embed(doc);
             using var writeOptions = new PdfWriteOptions();
             if (options.Length > 0)
                 mupdf.mupdf.pdf_parse_write_options(writeOptions, options);
