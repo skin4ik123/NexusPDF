@@ -18,7 +18,7 @@ public sealed partial class MuPdfRenderEngine
         _thread.InvokeAsync(() => ComposeCore(pages, targetPath, ct), ct);
 
     /// <summary>Новый документ из страниц (в заданном порядке, с доворотами и правками).</summary>
-    private static void ComposeCore(IReadOnlyList<ComposedPage> pages, string targetPath, CancellationToken ct)
+    private void ComposeCore(IReadOnlyList<ComposedPage> pages, string targetPath, CancellationToken ct)
     {
         if (pages.Count == 0)
             throw new PdfEngineException("Нечего сохранять: список страниц пуст.");
@@ -59,7 +59,7 @@ public sealed partial class MuPdfRenderEngine
     /// порядок выстраивается одной перестановкой — MuPDF при этом сам чистит
     /// закладки, ссылки и поля, ведущие на удалённые страницы.
     /// </summary>
-    private static void SaveInPlaceCore(
+    private void SaveInPlaceCore(
         MuPdfDocumentHandle working, IPdfDocumentHandle baseSource,
         IReadOnlyList<ComposedPage> pages, string targetPath, InPlaceSaveOptions options, CancellationToken ct)
     {
@@ -126,8 +126,9 @@ public sealed partial class MuPdfRenderEngine
     /// (страница k соответствует pages[k]). Общая часть сборки и сохранения на
     /// месте: оба пути обязаны давать одинаковую страницу.
     /// </summary>
-    private static void ApplyPageEdits(PdfDocument doc, IReadOnlyList<ComposedPage> pages, CancellationToken ct)
+    private void ApplyPageEdits(PdfDocument doc, IReadOnlyList<ComposedPage> pages, CancellationToken ct)
     {
+        var fonts = new MuPdfOverlayFonts(doc, Fonts);
         for (var k = 0; k < pages.Count; k++)
         {
             ct.ThrowIfCancellationRequested();
@@ -150,7 +151,7 @@ public sealed partial class MuPdfRenderEngine
         {
             ct.ThrowIfCancellationRequested();
             if (pages[k].Overlays is { Count: > 0 } overlays)
-                MuPdfOverlayWriter.Apply(doc, k, overlays, pages[k].ExtraQuarterTurns);
+                MuPdfOverlayWriter.Apply(doc, k, overlays, pages[k].ExtraQuarterTurns, fonts);
         }
     }
 
@@ -207,7 +208,7 @@ public sealed partial class MuPdfRenderEngine
             mupdf.mupdf.pdf_insert_page(doc, -1, page);
             MuPdfOverlayWriter.Apply(doc, i, [new ImageOverlay(
                 spec.Bgra, spec.PixelWidth, spec.PixelHeight,
-                0, 0, spec.WidthPoints, spec.HeightPoints, spec.EncodedJpeg)], 0);
+                0, 0, spec.WidthPoints, spec.HeightPoints, spec.EncodedJpeg)], 0, null);
         }
         MuPdfWriter.Save(doc, targetPath, MuPdfSaveMode.Full, null);
     }

@@ -25,6 +25,7 @@ internal sealed partial class MuPdfDocumentHandle
         Run(() =>
         {
             CommitFormsForSave();
+            var fonts = new MuPdfOverlayFonts(Pdf, _engine.Fonts);
             foreach (var (pageIndex, overlays) in overlaysByPage.OrderBy(p => p.Key))
             {
                 ct.ThrowIfCancellationRequested();
@@ -32,7 +33,7 @@ internal sealed partial class MuPdfDocumentHandle
                     continue;
                 if (pageIndex < 0 || pageIndex >= Info.PageCount)
                     throw new PdfEngineException($"Страницы {pageIndex + 1} в документе нет.");
-                MuPdfOverlayWriter.Apply(Pdf, pageIndex, overlays, 0);
+                MuPdfOverlayWriter.Apply(Pdf, pageIndex, overlays, 0, fonts);
             }
             InvalidateTextCache();
             MuPdfWriter.SaveLive(Source, Password, targetPath, MuPdfSaveMode.Full, WriteFormStateForSave);
