@@ -114,10 +114,16 @@ public sealed partial class MuPdfRenderEngine
         if (mupdf.mupdf.pdf_count_pages(doc) != pages.Count)
             throw new PdfEngineException("Число страниц после правки не совпадает с документом.");
 
-        ApplyPageEdits(doc, pages, ct);
+        var contentChanged = ApplyPageEdits(doc, pages, ct) | !identity | plan.Count > 0 | pages.Count != originalCount;
         var mode = options.RemoveSecurity ? MuPdfSaveMode.Decrypted
             : options.Incremental ? MuPdfSaveMode.Incremental
             : MuPdfSaveMode.Full;
+        // Права Reader разрешают заполнять поля и комментировать, но не менять
+        // страницы: с такой правкой подпись прав нарушена по смыслу, и Reader
+        // выключил бы форму с предупреждением. Без неё форма открывается как
+        // обычная. При полной перезаписи их убирает сама запись.
+        if (mode == MuPdfSaveMode.Incremental && contentChanged)
+            MuPdfWriter.RemoveUsageRights(doc);
         MuPdfWriter.Save(doc, targetPath, mode, working.Source);
     }
 
@@ -126,9 +132,11 @@ public sealed partial class MuPdfRenderEngine
     /// (страница k соответствует pages[k]). Общая часть сборки и сохранения на
     /// месте: оба пути обязаны давать одинаковую страницу.
     /// </summary>
-    private void ApplyPageEdits(PdfDocument doc, IReadOnlyList<ComposedPage> pages, CancellationToken ct)
+    /// <returns>Менялись ли страницы (поворот, содержимое), а не только аннотации.</returns>
+    private bool ApplyPageEdits(PdfDocument doc, IReadOnlyList<ComposedPage> pages, CancellationToken ct)
     {
         var fonts = new MuPdfOverlayFonts(doc, Fonts);
+        var changed = false;
         for (var k = 0; k < pages.Count; k++)
         {
             ct.ThrowIfCancellationRequested();
@@ -139,6 +147,7 @@ public sealed partial class MuPdfRenderEngine
             var page = mupdf.mupdf.pdf_lookup_page_obj(doc, k);
             if (extra != 0)
             {
+                changed = true;
                 var rotation = (MuPdfContent.Rotation(page) + extra) % 4;
                 mupdf.mupdf.pdf_dict_puts(page, "Rotate", mupdf.mupdf.pdf_new_int(rotation * 90));
             }
@@ -151,8 +160,9 @@ public sealed partial class MuPdfRenderEngine
         {
             ct.ThrowIfCancellationRequested();
             if (pages[k].Overlays is { Count: > 0 } overlays)
-                MuPdfOverlayWriter.Apply(doc, k, overlays, pages[k].ExtraQuarterTurns, fonts);
+                changed |= MuPdfOverlayWriter.Apply(doc, k, overlays, pages[k].ExtraQuarterTurns, fonts);
         }
+        return changed;
     }
 
     /// <summary>

@@ -1,5 +1,4 @@
 global using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Abstractions;
 using NexusPdf.Pdf.Abstractions.TextBlocks;
 using NexusPdf.Pdf.MuPdf;
 using NexusPdf.Pdf.MuPdf.Engine;

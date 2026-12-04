@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using mupdf;
 using NexusPdf.Pdf.Abstractions;
+using NexusPdf.Pdf.Abstractions.TextBlocks;
 
 namespace NexusPdf.Pdf.MuPdf.Engine;
 
@@ -43,13 +44,16 @@ internal sealed partial class MuPdfOverlayWriter
     }
 
     /// <param name="fonts">Шрифты документа; null — правки без текста (изображения), шрифт не понадобится.</param>
-    public static void Apply(
+    /// <returns>Менялось ли содержимое страницы (а не только её аннотации).</returns>
+    public static bool Apply(
         PdfDocument doc, int pageIndex, IReadOnlyList<PageOverlay> overlays, int extraQuarterTurns, MuPdfOverlayFonts? fonts)
     {
         if (overlays.Count == 0)
-            return;
+            return false;
         var writer = new MuPdfOverlayWriter(doc, pageIndex, fonts);
         writer.ApplyAll(overlays, ((extraQuarterTurns % 4) + 4) % 4);
+        return overlays.Any(o => o is not (NoteAnnotationDraft or ShapeAnnotationDraft or TextMarkupDraft
+            or InkAnnotationDraft or MeasurementDraft));
     }
 
     private MuPdfOverlayFonts Fonts =>
@@ -61,11 +65,32 @@ internal sealed partial class MuPdfOverlayWriter
     {
         try
         {
+            // Порядок — как у прежней записи: сначала замена страницы растром,
+            // затем снятие и правка существующих объектов (по номерам, какими их
+            // видел пользователь), потом всё новое поверх в порядке правок.
+            var rasterReplaced = ApplyRasterReplacement(overlays);
+            ApplyContentEdits(overlays, rasterReplaced);
             foreach (var raw in overlays)
             {
+                if (raw is PageRasterReplacement or TextObjectReplacement or ImageObjectReplacement)
+                    continue; // уже применены
                 var (overlay, extraAngle) = OverlayDisplayMapper.ToFrame(raw, extraQuarterTurns, _width, _height);
                 switch (overlay)
                 {
+                    case TextBlockReplacement replacement:
+                        if (replacement.NewBlock is { } newBlock)
+                            AddTextBlock(newBlock with { BlockId = replacement.BlockId });
+                        break;
+                    case TextParagraphReplacement paragraph:
+                        // Абзац становится нашим блоком: после сохранения он правится как свой.
+                        if (paragraph.NewBlock is { } paragraphBlock)
+                            AddTextBlock(paragraphBlock.BlockId == Guid.Empty
+                                ? paragraphBlock with { BlockId = Guid.NewGuid() }
+                                : paragraphBlock);
+                        break;
+                    case TextBlockOverlay block:
+                        AddTextBlock(block);
+                        break;
                     case ImageOverlay image:
                         AddImage(image, extraAngle);
                         break;

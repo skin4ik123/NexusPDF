@@ -149,7 +149,8 @@ internal static class PdfContentValues
     /// (&lt;&lt; /Key (value) … &gt;&gt;). Вложенные словари и массивы пропускаются;
     /// значения длиннее <paramref name="maxBytes"/> не читаются.
     /// </summary>
-    public static Dictionary<string, byte[]> InlineDictStrings(byte[] data, IReadOnlyList<ContentToken> tokens, int maxBytes)
+    public static Dictionary<string, byte[]> InlineDictStrings(byte[] data, IReadOnlyList<ContentToken> tokens, int maxBytes,
+        Dictionary<string, int>? lengths = null)
     {
         var result = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         if (tokens.Count < 2 || tokens[0].Kind != ContentTokenKind.DictStart)
@@ -168,6 +169,8 @@ internal static class PdfContentValues
             var value = tokens[i + 1];
             if (value.Kind is ContentTokenKind.String or ContentTokenKind.HexString)
             {
+                if (lengths != null)
+                    lengths[Name(data, key)] = value.Kind == ContentTokenKind.HexString ? (value.Length - 2) / 2 : value.Length - 2;
                 if (value.Length <= maxBytes * 2 + 2)
                 {
                     var bytes = StringBytes(data, value);

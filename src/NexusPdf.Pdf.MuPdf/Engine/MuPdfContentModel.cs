@@ -71,23 +71,33 @@ internal sealed class ContentMarkedSequence
     public List<ContentObject> Objects { get; } = [];
 
     private Dictionary<string, byte[]>? _inline;
+    private Dictionary<string, int>? _inlineLengths;
 
-    /// <summary>Строковое свойство; null — нет, не строка или длиннее предела.</summary>
-    public string? Property(byte[] data, string key, int maxBytes)
+    /// <summary>
+    /// Строковое свойство; null — нет, не строка или длиннее предела.
+    /// <paramref name="length"/> — длина значения в байтах, даже слишком длинного:
+    /// по ней читатель меток считает свой бюджет.
+    /// </summary>
+    public string? Property(byte[] data, string key, int maxBytes, out int length)
     {
+        length = 0;
         if (InlineProperties != null)
         {
-            _inline ??= PdfContentValues.InlineDictStrings(data, InlineProperties, 32 * 1024 * 1024);
-            return _inline.TryGetValue(key, out var bytes) && bytes.Length <= maxBytes
-                ? PdfContentValues.TextString(bytes)
-                : null;
+            if (_inline == null)
+            {
+                _inlineLengths = new Dictionary<string, int>(StringComparer.Ordinal);
+                _inline = PdfContentValues.InlineDictStrings(data, InlineProperties, 32 * 1024 * 1024, _inlineLengths);
+            }
+            length = _inlineLengths!.GetValueOrDefault(key);
+            return length <= maxBytes && _inline.TryGetValue(key, out var bytes) ? PdfContentValues.TextString(bytes) : null;
         }
         if (NamedProperties == null)
             return null;
         var value = mupdf.mupdf.pdf_dict_gets(NamedProperties, key);
-        if (mupdf.mupdf.pdf_is_string(value) == 0 || mupdf.mupdf.pdf_to_str_len(value) > (uint)maxBytes)
+        if (mupdf.mupdf.pdf_is_string(value) == 0)
             return null;
-        return mupdf.mupdf.pdf_to_text_string(value);
+        length = (int)Math.Min(mupdf.mupdf.pdf_to_str_len(value), int.MaxValue);
+        return length <= maxBytes ? mupdf.mupdf.pdf_to_text_string(value) : null;
     }
 }
 
