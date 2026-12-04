@@ -28,6 +28,8 @@
   <ItemGroup>
     <EmbeddedResource Include="Resources\i18n\*.json" />
     <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\app-256.png" />
+    <Resource Include="Assets\Fonts\NexusPdfIcons.ttf" />
     <!-- Уведомления о сторонних лицензиях кладутся рядом с программой самим
          проектом, а не скриптом сборки: кнопка «Лицензии компонентов» в окне
          «О программе» открывает именно этот файл, и в любой сборке мимо

@@ -171,3 +171,36 @@ public sealed class ArgbToBrushConverter : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         Binding.DoNothing;
 }
+
+/// <summary>
+/// Залитый вариант значка для выбранного состояния (<see cref="NexusPdf.Ux.Icons.Selected"/>):
+/// у выбранной группы рельса значок заливается, как в навигации Windows 11.
+/// </summary>
+public sealed class SelectedIconConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is string icon ? NexusPdf.Ux.Icons.Selected(icon) : "";
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
+/// <summary>Имя файла из полного пути — для списка недавних документов.</summary>
+public sealed class FileNameConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is string path ? System.IO.Path.GetFileName(path) : "";
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
+/// <summary>Папка файла из полного пути — вторая строка в списке недавних.</summary>
+public sealed class FolderNameConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is string path ? System.IO.Path.GetDirectoryName(path) ?? "" : "";
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}

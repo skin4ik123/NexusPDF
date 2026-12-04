@@ -10,18 +10,24 @@
     <!-- Фирменная шапка: у программы должно быть лицо, а не системное окошко -->
     <Border Padding="24,22">
       <Border.Background>
+        <!-- Те же цвета, что у значка программы. -->
         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-          <GradientStop Color="#1E3A8A" Offset="0"/>
+          <GradientStop Color="#2B6BF3" Offset="0"/>
+          <GradientStop Color="#4F5BF7" Offset="0.55"/>
           <GradientStop Color="#7C3AED" Offset="1"/>
         </LinearGradientBrush>
       </Border.Background>
-      <StackPanel>
-        <TextBlock Text="NexusPDF" FontSize="30" FontWeight="SemiBold" Foreground="White"/>
-        <TextBlock x:Name="VersionText" FontSize="13" Foreground="#CBD5F5" Margin="0,2,0,0"/>
-        <!-- Подпись автора. Не переводится: это имя, а не текст интерфейса. -->
-        <TextBlock Text="Crafted by Artur Yurchuk" FontSize="12" Foreground="#A5B4FC"
-                   Margin="0,10,0,0" Opacity="0.95"/>
-      </StackPanel>
+      <DockPanel>
+        <Image DockPanel.Dock="Left" Source="/NexusPdf;component/Assets/app-256.png" Width="64" Height="64"
+               Margin="0,0,16,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="NexusPDF" FontSize="30" FontWeight="SemiBold" Foreground="White"/>
+          <TextBlock x:Name="VersionText" FontSize="13" Foreground="#E0E7FF" Margin="0,2,0,0"/>
+          <!-- Подпись автора. Не переводится: это имя, а не текст интерфейса. -->
+          <TextBlock Text="Crafted by Artur Yurchuk" FontSize="12" Foreground="#C7D2FE"
+                     Margin="0,8,0,0"/>
+        </StackPanel>
+      </DockPanel>
     </Border>
 
     <StackPanel Margin="24,18,24,20">

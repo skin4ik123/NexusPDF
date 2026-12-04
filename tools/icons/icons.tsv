@@ -1,0 +1,150 @@
+# Значки программы: имя в коде (NexusPdf.Ux.Icons.<Имя>) → значок Fluent UI System Icons.
+# Столбцы: Имя<TAB>значок Fluent (без ic_fluent_ и размера)<TAB>начертание (regular|filled).
+# Все значки берутся из сетки 20 px: она есть у каждого значка набора.
+# После правки: python3 tools/icons/build_icons.py — пересобирает шрифт и Icons.cs.
+
+# Файл и окно
+Open	folder_open	regular
+Save	save	regular
+SaveAs	save_edit	regular
+Print	print	regular
+Close	dismiss	regular
+NewWindow	window_new	regular
+DetachTab	window_arrow_up	regular
+Menu	navigation	regular
+AllCommands	apps	regular
+DocumentProperties	document_bullet_list	regular
+About	info	regular
+Info	info	regular
+Support	heart	regular
+
+# Правка
+Undo	arrow_undo	regular
+Redo	arrow_redo	regular
+Copy	copy	regular
+SelectAll	select_all_on	regular
+Delete	delete	regular
+DuplicateObject	copy_add	regular
+BringForward	position_forward	regular
+SendBackward	position_backward	regular
+ObjectProperties	options	regular
+
+# Вид
+ZoomIn	zoom_in	regular
+ZoomOut	zoom_out	regular
+ZoomActual	ratio_one_to_one	regular
+FitWidth	auto_fit_width	regular
+FitPage	page_fit	regular
+Search	search	regular
+FindSelection	document_search	regular
+Outline	text_bullet_list_tree	regular
+Bookmark	bookmark	regular
+Link	link	regular
+ToolsPanel	toolbox	regular
+CommentsPanel	comment_multiple	regular
+PropertiesPanel	content_settings	regular
+SidePanel	panel_left	regular
+
+# Страницы
+Organize	grid	regular
+RotateRight	arrow_rotate_clockwise	regular
+RotateLeft	arrow_rotate_counterclockwise	regular
+Rotate180	arrow_repeat_all	regular
+DuplicatePages	document_copy	regular
+DeletePages	document_dismiss	regular
+SendPages	document_arrow_right	regular
+ExtractPages	document_arrow_up	regular
+PageProperties	document_settings	regular
+
+# Комментарии и рисование
+Note	note	regular
+Highlight	highlight	regular
+Underline	text_underline	regular
+Strikeout	text_strikethrough	regular
+Rectangle	rectangle_landscape	regular
+Ellipse	circle	regular
+Pencil	pen	regular
+Line	line	regular
+Arrow	arrow_up_right	regular
+RestoreStroke	arrow_reset	regular
+
+# Содержимое
+AddText	text_add	regular
+EditText	text_edit_style	regular
+InsertImage	image_add	regular
+InsertSignature	signature	regular
+PaintImage	image_edit	regular
+PaintRegion	crop	regular
+PaintPage	paint_brush	regular
+HeaderFooter	document_header_footer	regular
+Watermark	drop	regular
+AlignLeft	text_align_left	regular
+AlignCenter	text_align_center	regular
+AlignRight	text_align_right	regular
+AlignJustify	text_align_justify	regular
+
+# Формы, измерение, защита
+FormFill	form	regular
+Done	checkmark	regular
+MeasureDistance	ruler	regular
+MeasurePerimeter	pentagon	regular
+MeasureArea	square_hint	regular
+MeasureCalibrate	target_edit	regular
+Redact	rectangle_landscape	filled
+Protect	lock_closed	regular
+Sign	certificate	regular
+Signatures	shield_checkmark	regular
+
+# Преобразование и несколько файлов
+Ocr	scan_text	regular
+Optimize	archive	regular
+ExportImages	image_arrow_forward	regular
+ExportWord	document_text	regular
+ExportExcel	table	regular
+ExtractText	text_description	regular
+FromImages	image_multiple	regular
+Merge	document_one_page_multiple	regular
+Compare	split_vertical	regular
+Batch	stack	regular
+Layers	layer	regular
+Attachments	attach	regular
+PrintQueue	task_list_ltr	regular
+BatchPrint	print_add	regular
+Duplex	arrow_sync	regular
+Order	arrow_swap	regular
+
+# Служебные
+ChevronDown	chevron_down	regular
+ChevronUp	chevron_up	regular
+ChevronLeft	chevron_left	regular
+ChevronRight	chevron_right	regular
+Grip	re_order_dots_vertical	regular
+Warning	warning	regular
+Play	play	regular
+Pause	pause	regular
+Timer	timer	regular
+Refresh	arrow_clockwise	regular
+ResetLayout	arrow_reset	regular
+Recent	history	regular
+PdfFile	document_pdf	regular
+FolderOpen	folder	regular
+
+# Рельс групп: обычный значок и залитый — у выбранной группы
+RailPages	document_multiple	regular
+RailPagesOn	document_multiple	filled
+RailComment	comment	regular
+RailCommentOn	comment	filled
+RailEdit	document_edit	regular
+RailEditOn	document_edit	filled
+RailForms	form	regular
+RailFormsOn	form	filled
+RailMeasure	ruler	regular
+RailMeasureOn	ruler	filled
+RailProtect	shield_lock	regular
+RailProtectOn	shield_lock	filled
+RailAllTools	apps	regular
+RailAllToolsOn	apps	filled
+ArrowRight	arrow_right	regular
+ArrowLeft	arrow_left	regular
+ArrowUp	arrow_up	regular
+ArrowDown	arrow_down	regular

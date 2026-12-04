@@ -1,6 +1,7 @@
 <Window x:Class="NexusPdf.App.Desktop.Views.ManualDuplexDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ux="clr-namespace:NexusPdf.Ux;assembly=NexusPdf.Ux"
         xmlns:l="clr-namespace:NexusPdf.App.Desktop.Localization"
         Title="{l:Loc MdTitle}"
         Width="560" SizeToContent="Height" ResizeMode="NoResize"
@@ -9,7 +10,7 @@
         Closing="OnClosing">
   <StackPanel Margin="24,20">
     <StackPanel Orientation="Horizontal">
-      <TextBlock Text="&#xE8AD;" FontFamily="{StaticResource IconFont}" FontSize="20"
+      <TextBlock Text="{x:Static ux:Icons.Duplex}" FontFamily="{StaticResource IconFont}" FontSize="20"
                  Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
       <TextBlock x:Name="StepTitle" FontSize="16" FontWeight="SemiBold" Margin="10,0,0,0"
                  VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>

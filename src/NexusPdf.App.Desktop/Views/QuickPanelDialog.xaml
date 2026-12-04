@@ -1,6 +1,7 @@
 <Window x:Class="NexusPdf.App.Desktop.Views.QuickPanelDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ux="clr-namespace:NexusPdf.Ux;assembly=NexusPdf.Ux"
         xmlns:l="clr-namespace:NexusPdf.App.Desktop.Localization"
         Title="{l:Loc UxQuickPanelTitle}"
         Width="820" Height="580" MinWidth="700" MinHeight="460"
@@ -36,16 +37,24 @@
                AutomationProperties.Name="{l:Loc UxQuickPanelAvailable}"/>
 
       <StackPanel Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Margin="10,0">
-        <Button Content="→" Style="{StaticResource ToolButton}" Click="OnAdd" MinWidth="44"
-                ToolTip="{l:Loc UxQuickPanelAdd}"/>
-        <Button Content="←" Style="{StaticResource ToolButton}" Click="OnRemove" MinWidth="44"
-                Margin="0,6,0,0" ToolTip="{l:Loc UxQuickPanelRemove}"/>
+        <Button Style="{StaticResource ToolButton}" Click="OnAdd" MinWidth="44"
+                ToolTip="{l:Loc UxQuickPanelAdd}" AutomationProperties.Name="{l:Loc UxQuickPanelAdd}">
+          <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ArrowRight}"/>
+        </Button>
+        <Button Style="{StaticResource ToolButton}" Click="OnRemove" MinWidth="44"
+                Margin="0,6,0,0" ToolTip="{l:Loc UxQuickPanelRemove}" AutomationProperties.Name="{l:Loc UxQuickPanelRemove}">
+          <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ArrowLeft}"/>
+        </Button>
         <Button Content="—" Style="{StaticResource ToolButton}" Click="OnAddSeparator" MinWidth="44"
                 Margin="0,16,0,0" ToolTip="{l:Loc UxQuickPanelSeparator}"/>
-        <Button Content="↑" Style="{StaticResource ToolButton}" Click="OnUp" MinWidth="44"
-                Margin="0,16,0,0" ToolTip="{l:Loc UxQuickPanelUp}"/>
-        <Button Content="↓" Style="{StaticResource ToolButton}" Click="OnDown" MinWidth="44"
-                Margin="0,6,0,0" ToolTip="{l:Loc UxQuickPanelDown}"/>
+        <Button Style="{StaticResource ToolButton}" Click="OnUp" MinWidth="44"
+                Margin="0,16,0,0" ToolTip="{l:Loc UxQuickPanelUp}" AutomationProperties.Name="{l:Loc UxQuickPanelUp}">
+          <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ArrowUp}"/>
+        </Button>
+        <Button Style="{StaticResource ToolButton}" Click="OnDown" MinWidth="44"
+                Margin="0,6,0,0" ToolTip="{l:Loc UxQuickPanelDown}" AutomationProperties.Name="{l:Loc UxQuickPanelDown}">
+          <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ArrowDown}"/>
+        </Button>
       </StackPanel>
 
       <TextBlock Grid.Row="0" Grid.Column="2" Text="{l:Loc UxQuickPanelChosen}"

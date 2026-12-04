@@ -1,6 +1,7 @@
 <Window x:Class="NexusPdf.App.Desktop.Views.PrintQueueDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ux="clr-namespace:NexusPdf.Ux;assembly=NexusPdf.Ux"
         xmlns:l="clr-namespace:NexusPdf.App.Desktop.Localization"
         xmlns:app="clr-namespace:NexusPdf.App.Desktop"
         Title="{l:Loc PrintQueueTitle}"
@@ -21,7 +22,7 @@
     </Grid.RowDefinitions>
 
     <StackPanel Orientation="Horizontal">
-      <TextBlock Text="&#xE749;" FontFamily="{StaticResource IconFont}" FontSize="22"
+      <TextBlock Text="{x:Static ux:Icons.PrintQueue}" FontFamily="{StaticResource IconFont}" FontSize="22"
                  Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
       <TextBlock Text="{l:Loc PrintQueueTitle}" FontSize="16" FontWeight="SemiBold"
                  Foreground="{DynamicResource TextBrush}" Margin="10,0,0,0" VerticalAlignment="Center"/>
@@ -73,16 +74,16 @@
                     <Button Style="{StaticResource ToolButton}" Tag="{Binding}"
                             ToolTip="{l:Loc PrintQueuePause}" Click="OnPause"
                             Visibility="{Binding CanResume, Converter={StaticResource QueueInvBoolToVis}}">
-                      <TextBlock Style="{StaticResource ToolGlyph}" Text="&#xE769;"/>
+                      <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Pause}"/>
                     </Button>
                     <Button Style="{StaticResource ToolButton}" Tag="{Binding}"
                             ToolTip="{l:Loc PrintQueueResume}" Click="OnResume"
                             Visibility="{Binding CanResume, Converter={StaticResource QueueBoolToVis}}">
-                      <TextBlock Style="{StaticResource ToolGlyph}" Text="&#xE768;"/>
+                      <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Play}"/>
                     </Button>
                     <Button Style="{StaticResource ToolButton}" Tag="{Binding}" Margin="4,0,0,0"
                             ToolTip="{l:Loc PrintQueueCancel}" Click="OnCancel">
-                      <TextBlock Style="{StaticResource ToolGlyph}" Text="&#xE711;" Foreground="#DC2626"/>
+                      <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Close}" Foreground="{DynamicResource DangerBrush}"/>
                     </Button>
                   </StackPanel>
                 </Grid>

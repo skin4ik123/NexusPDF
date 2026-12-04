@@ -15,7 +15,7 @@ public partial class SignaturesDialog : Window
         // Зелёная галочка — только при доверенной цепочке; криптографически
         // верная, но недоверенная подпись — жёлтое предупреждение.
         public bool IsOk => CryptoOk && Info.IsTrusted;
-        public string StatusGlyph => IsOk ? "\uE73E" : "\uE7BA"; // галочка / предупреждение
+        public string StatusGlyph => IsOk ? NexusPdf.Ux.Icons.Done : NexusPdf.Ux.Icons.Warning; // галочка / предупреждение
         public Brush StatusBrush => IsOk ? Brushes.SeaGreen
             : CryptoOk ? Brushes.DarkOrange : Brushes.IndianRed;
 

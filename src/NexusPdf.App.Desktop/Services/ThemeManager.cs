@@ -41,6 +41,7 @@ public static class ThemeManager
     }
 
     private const int DwmwaUseImmersiveDarkMode = 20;
+    private const int DwmwaCaptionColor = 35;
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(
@@ -59,6 +60,16 @@ public static class ThemeManager
                 return; // окно ещё не создано — покрасится в SourceInitialized
             var value = IsDark ? 1 : 0;
             DwmSetWindowAttribute(handle, DwmwaUseImmersiveDarkMode, ref value, sizeof(int));
+
+            // Windows 11: заголовок того же цвета, что строка команд под ним, —
+            // окно читается одним целым, а не полосой системного цвета над
+            // программой. Windows 10 атрибута не знает и молча его пропускает.
+            if (System.Windows.Application.Current.TryFindResource("ToolbarBg") is System.Windows.Media.SolidColorBrush bar)
+            {
+                var c = bar.Color;
+                var colorRef = c.R | (c.G << 8) | (c.B << 16);
+                DwmSetWindowAttribute(handle, DwmwaCaptionColor, ref colorRef, sizeof(int));
+            }
         }
         catch (Exception ex)
         {

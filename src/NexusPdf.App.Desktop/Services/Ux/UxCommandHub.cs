@@ -391,9 +391,16 @@ public sealed class UxCommandHub
         InfoDialog.Show(Owner, Loc.Get("UxPageProperties"), string.Join("\n", lines));
     }
 
+    /// <summary>
+    /// Где открыть палитру: середина верхнего края в единицах WPF. Окно
+    /// указывает место под полем поиска, чтобы палитра раскрывалась из него,
+    /// как бы её ни вызвали — полем, Ctrl+K или пунктом меню.
+    /// </summary>
+    public Func<System.Windows.Point?>? PaletteAnchor { get; set; }
+
     private void ShowPalette()
     {
-        var chosen = CommandPaletteDialog.Pick(Owner, this, Snapshot());
+        var chosen = CommandPaletteDialog.Pick(Owner, this, Snapshot(), PaletteAnchor?.Invoke());
         if (chosen == null) return;
         // Палитра закрывается ДО выполнения: команда может открыть свой диалог,
         // и два окна подряд поверх друг друга выглядят как ошибка.

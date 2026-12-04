@@ -67,7 +67,7 @@ public partial class PaintWaitDialog : Window
             AfterPlaceholder.Visibility = Visibility.Collapsed;
             _hasChanges = true;
             ImportButton.IsEnabled = true;
-            StatusGlyph.Text = "";
+            StatusGlyph.Text = NexusPdf.Ux.Icons.Done;
             StatusText.Text = Loc.Get("PaintWaitSaved");
         }
         catch (Exception ex)

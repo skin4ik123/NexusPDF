@@ -37,6 +37,15 @@ public sealed partial class QuickPanelItem : ObservableObject
     public string Glyph => _command?.Glyph ?? "";
     public string Title => _command == null ? Id : Loc.Get(_command.TitleKey);
 
+    /// <summary>Название для плитки: без многоточия «откроется окно» — плитка и так кнопка.</summary>
+    public string TileTitle => Title.TrimEnd('…', '.', ' ');
+
+    /// <summary>Пояснение из реестра; пустое, если его нет.</summary>
+    public string Description =>
+        _command is { DescriptionKey.Length: > 0 } c && Loc.Get(c.DescriptionKey) is var text && text != c.DescriptionKey
+            ? text
+            : "";
+
     public ICommand Invoke { get; }
 
     [ObservableProperty] private bool _isAvailable = true;

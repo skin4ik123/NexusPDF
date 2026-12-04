@@ -26,20 +26,18 @@ public sealed class CommandGlyphTests
     }
 
     /// <summary>
-    /// Значки задаются ТОЛЬКО escape-последовательностями. Живой символ из
-    /// области частного использования не переживает перезапись файла
-    /// инструментами и молча превращается в пустоту — так уже терялись все 36.
+    /// Значки берутся ТОЛЬКО из констант <see cref="Icons"/>: у каждой есть знак
+    /// во вшитом шрифте значков. Живой символ из области частного
+    /// использования не переживает перезапись файла инструментами и молча
+    /// превращается в пустоту — так уже терялись все 36.
     /// </summary>
     [Fact]
-    public void Pictures_Are_Real_Icon_Codepoints()
+    public void Pictures_Come_From_The_Icon_Font()
     {
+        var known = IconFontTests.Constants().Values.ToHashSet();
         foreach (var c in Registry.All)
-        {
-            Assert.True(c.Glyph.Length is 1 or 2, $"{c.Id}: значок должен быть одним символом.");
-            var code = char.ConvertToUtf32(c.Glyph, 0);
-            Assert.True(code is >= 0xE700 and <= 0xF8FF,
-                $"{c.Id}: U+{code:X4} вне диапазона значков Segoe MDL2.");
-        }
+            Assert.True(known.Contains(c.Glyph),
+                $"{c.Id}: значок U+{char.ConvertToUtf32(c.Glyph, 0):X4} не из NexusPdf.Ux.Icons.");
     }
 
     public static TheoryData<string> Places()
@@ -97,8 +95,8 @@ public sealed class CommandGlyphTests
         Assert.NotEqual(right, left);
         Assert.NotEqual(right, half);
         Assert.NotEqual(left, half);
-        // Обе круговые стрелки MDL2 лежат рядом по замыслу шрифта.
-        Assert.Equal(0xE72C, char.ConvertToUtf32(right, 0));
-        Assert.Equal(0xE777, char.ConvertToUtf32(left, 0));
+        // Зеркальная пара из одного набора: стрелка по часовой и против.
+        Assert.Equal(Icons.RotateRight, right);
+        Assert.Equal(Icons.RotateLeft, left);
     }
 }

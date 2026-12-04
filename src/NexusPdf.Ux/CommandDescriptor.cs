@@ -78,7 +78,7 @@ public sealed record CommandDescriptor
     /// <summary>Ключ локализации краткого пояснения; пустой — пояснения нет.</summary>
     public string DescriptionKey { get; init; } = "";
 
-    /// <summary>Символ Segoe MDL2 Assets; пустой — значка нет.</summary>
+    /// <summary>Значок — константа <see cref="Icons"/>; пустой — значка нет.</summary>
     public string Glyph { get; init; } = "";
 
     public CommandCategory Category { get; init; } = CommandCategory.Edit;
