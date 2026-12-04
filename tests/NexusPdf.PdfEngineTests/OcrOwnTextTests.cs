@@ -108,6 +108,7 @@ public sealed class OcrOwnTextTests : IAsyncLifetime
 
         var result = await new OcrService(recognizer).RecognizeAsync(document, [0], null, CancellationToken.None);
 
+        Assert.Null(result.Error);
         Assert.Equal((1, 0), (result.PagesRecognized, result.PagesSkippedWithText));
         // Скан в картинке есть, нашего блока — нет: его текст не задвоится.
         Assert.True(InkIn(recognizer.Image!, recognizer.Dpi, 72, 90, 150, 12) > 0);

@@ -107,21 +107,27 @@ internal static class MuPdfContent
         mupdf.mupdf.pdf_dict_puts(pageObj, "Contents", AddFlateStream(doc, null, data));
 
     /// <summary>
-    /// Отрисовка куска содержимого с ресурсами страницы, не трогая документ:
-    /// поток кладётся во временный пустой документ, а шрифты, картинки и формы
-    /// берутся из ресурсов живого.
+    /// Отрисовка куска содержимого с ресурсами страницы, не трогая документ.
+    /// Поток читается прямо из буфера: pdf_process_contents открывает поток
+    /// по НОМЕРУ объекта в переданном документе, поэтому поток из временного
+    /// документа подменился бы чужим объектом живого. pdf_process_glyph
+    /// принимает содержимое буфером (так рисуются глифы Type3) и разбирает
+    /// его тем же путём, с теми же ресурсами.
     /// </summary>
     public static void Run(PdfDocument doc, PdfObj resources, byte[] content, FzDevice device, FzMatrix ctm,
         string usage, FzCookie cookie)
     {
-        using var scratch = mupdf.mupdf.pdf_create_document();
         using var buffer = MuPdfInterop.Buffer(content);
-        var stream = mupdf.mupdf.pdf_add_stream(scratch, buffer, mupdf.mupdf.pdf_new_dict(scratch, 1), 0);
         using var colorspaces = mupdf.mupdf.fz_new_default_colorspaces();
-        var processor = mupdf.mupdf.pdf_new_run_processor(doc, device, ctm, -1, usage, null, colorspaces, cookie, null, null);
+        // Обёртка не принимает null вместо состояния графики: «нет состояния»
+        // — пустой объект (внутри NULL), тогда MuPDF начинает с исходного.
+        using var noState = new PdfGstate();
+        using var noFill = new PdfGstate();
+        using var noStroke = new PdfGstate();
+        var processor = mupdf.mupdf.pdf_new_run_processor(doc, device, ctm, -1, usage, noState, colorspaces, cookie, noFill, noStroke);
         try
         {
-            mupdf.mupdf.pdf_process_contents(processor, doc, resources, stream, cookie, null);
+            mupdf.mupdf.pdf_process_glyph(processor, doc, resources, buffer);
             mupdf.mupdf.pdf_close_processor(processor);
         }
         finally
