@@ -17,7 +17,7 @@ $env:DOTNET_ROOT="$env:USERPROFILE\.dotnet"; $env:PATH="$env:DOTNET_ROOT;$env:PA
 ```powershell
 dotnet build NexusPdf.slnx -c Release        # сборка всего решения
 dotnet test tests/NexusPdf.UnitTests         # доменные/инфраструктурные тесты
-dotnet test tests/NexusPdf.PdfEngineTests    # интеграционные тесты PDFium
+dotnet test tests/NexusPdf.PdfEngineTests    # интеграционные тесты движка PDF (MuPDF)
 ./build.ps1                                  # всё сразу + publish в artifacts/
 ```
 
@@ -29,7 +29,7 @@ dotnet test tests/NexusPdf.PdfEngineTests    # интеграционные те
 
 `build.ps1` публикует self-contained x64-сборку в `artifacts/publish/win-x64`
 и считает SHA-256. ARM64: `dotnet publish src/NexusPdf.App.Desktop -r win-arm64`
-(нативный pdfium для win-arm64 приезжает из того же пакета PDFiumCore).
+(нативные MuPDF и pdfium для эскизов Проводника приезжают из своих пакетов NuGet).
 
 ## qpdf (опционально, для будущих функций)
 

@@ -27,7 +27,7 @@
 | --- | --- | --- | --- |
 | `NexusPdf.Printing` | net10.0 | модель плана, выбор страниц, раскладка, imposition, предварительная проверка, разрешения | Без WPF и `System.Printing`: геометрия считается и проверяется тестами без принтера и окна |
 | `NexusPdf.Printing.Windows` | net10.0-windows | обнаружение принтеров, чтение `PrintCapabilities`, непечатаемые поля | Платформенное отделено от расчётов |
-| `NexusPdf.Application` | net10.0 | `PrintPlanRenderer`, `PrintToFileService` | Здесь появляется PDFium |
+| `NexusPdf.Application` | net10.0 | `PrintPlanRenderer`, `PrintToFileService` | Здесь появляется движок PDF |
 | `NexusPdf.App.Desktop` | net10.0-windows | центр печати, `PrintJobService` (очередь) | Окно и spooler |
 
 ## Модель
@@ -67,8 +67,8 @@
   умолчанию: случайное нажатие в поле ввода не должно уводить на принтер
   сотню листов.
 
-## Что нельзя сделать на этих движках
+## Чего пока нет
 
-PDFium не отдаёт векторные команды наружу, поэтому размещение страницы на
-листе — всегда изображение. Это ограничение движка, а не решение; подробности
-и последствия — в [PRINT_KNOWN_LIMITATIONS.md](PRINT_KNOWN_LIMITATIONS.md).
+Размещение страницы на листе — изображение: страница рисуется движком в
+растр. MuPDF умеет отдавать содержимое векторно, но векторный путь печати
+пока не сделан; подробности — в [PRINT_KNOWN_LIMITATIONS.md](PRINT_KNOWN_LIMITATIONS.md).
