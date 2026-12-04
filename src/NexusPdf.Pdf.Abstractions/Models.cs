@@ -91,7 +91,13 @@ public sealed record InkAnnotationDraft(
 /// <summary>
 /// Найденный на странице текстовый объект: его содержимое и всё, что нужно
 /// показать пользователю перед правкой. IsEmbeddedFont важен: у встроенного
-/// подмножества шрифта может просто не быть нужных букв.
+/// подмножества шрифта может просто не быть нужных букв. FontSizePt — кегль,
+/// каким строка видна на странице (с матрицами текста и страницы), а не число
+/// из оператора шрифта: у многих программ там стоит 1, а размер задан матрицей.
+/// Bold и Italic — начертание шрифта строки: с него начинают кнопки редактора.
+/// Invisible — строка не рисуется (скрытый слой распознавания поверх скана):
+/// буквы на странице в этом месте — часть изображения, и правка строки их не
+/// изменит. Такой объект возвращается, только если видимого текста в точке нет.
 /// </summary>
 /// <param name="ObjectPath">
 /// Адрес объекта на странице: [3] — четвёртый объект страницы, [3, 1] — второй
@@ -116,7 +122,10 @@ public sealed record PdfTextObject(
     double YPt,
     double WidthPt,
     double HeightPt,
-    bool PageHasGradients = false)
+    bool PageHasGradients = false,
+    bool Bold = false,
+    bool Italic = false,
+    bool Invisible = false)
 {
     /// <summary>
     /// Можно ли сохранить правку этой строки на месте. Ложь для текста внутри
@@ -138,20 +147,25 @@ public sealed record PdfTextObject(
 /// Заданная гарнитура означает, что объект будет ЗАМЕНЁН новым на том же месте:
 /// у другого шрифта другие коды букв, на месте объект его не получит.
 /// </param>
-/// <param name="FontSizePt">Новый кегль; 0 — оставить прежний.</param>
+/// <param name="Bold">
+/// Жирность; null — как у шрифта объекта. Заданная и отличная от него (при
+/// пустой гарнитуре) — строка пишется установленным шрифтом той же гарнитуры.
+/// </param>
+/// <param name="Italic">Курсив; null — как у шрифта объекта (см. Bold).</param>
+/// <param name="FontSizePt">Новый кегль — каким строка видна на странице; 0 — оставить прежний.</param>
 /// <param name="ColorArgb">Новый цвет; 0 — оставить прежний (прозрачный цвет никто не выбирает).</param>
 public sealed record TextObjectReplacement(
     IReadOnlyList<int> ObjectPath,
     string Text,
     string FontFamily = "",
-    bool Bold = false,
-    bool Italic = false,
+    bool? Bold = null,
+    bool? Italic = null,
     double FontSizePt = 0,
     uint ColorArgb = 0) : PageOverlay
 {
     /// <summary>Меняется ли оформление, а не только буквы.</summary>
     public bool ChangesStyle =>
-        !string.IsNullOrWhiteSpace(FontFamily) || FontSizePt > 0 || ColorArgb != 0;
+        !string.IsNullOrWhiteSpace(FontFamily) || Bold != null || Italic != null || FontSizePt > 0 || ColorArgb != 0;
 }
 
 /// <summary>Найденное на странице растровое изображение: индекс объекта, его растр и рамка в отображаемых пунктах.</summary>

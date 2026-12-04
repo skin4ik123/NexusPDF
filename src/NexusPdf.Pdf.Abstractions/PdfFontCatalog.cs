@@ -58,5 +58,38 @@ public static class PdfFontCatalog
         return null;
     }
 
+    /// <summary>
+    /// Гарнитура по имени шрифта документа: без метки подмножества, начертания
+    /// и суффиксов PostScript («ABCDEF+TimesNewRomanPS-BoldMT» → «Times New
+    /// Roman»). По ней подбирается установленный шрифт, когда строку документа
+    /// приходится писать не её собственным.
+    /// </summary>
+    public static string FamilyOfDocumentFont(string baseFont)
+    {
+        var name = baseFont;
+        if (name.Length > 7 && name[6] == '+')
+            name = name[7..];
+        var cut = name.IndexOfAny([',', '-']);
+        if (cut > 0)
+            name = name[..cut];
+        foreach (var suffix in new[] { "PSMT", "PS", "MT" })
+        {
+            if (name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                name = name[..^suffix.Length];
+                break;
+            }
+        }
+        // «TimesNewRoman» → «Times New Roman».
+        var spaced = new System.Text.StringBuilder(name.Length + 4);
+        for (var i = 0; i < name.Length; i++)
+        {
+            if (i > 0 && char.IsUpper(name[i]) && char.IsLower(name[i - 1]))
+                spaced.Append(' ');
+            spaced.Append(name[i]);
+        }
+        return spaced.ToString();
+    }
+
     private static bool Usable(FontFaceInfo face) => face.Embeddable && face.Supported && face.HasCyrillic;
 }

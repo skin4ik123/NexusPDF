@@ -417,10 +417,23 @@ public partial class DocumentView : UserControl
             // попросили кнопкой, промолчать нельзя: человек ждёт либо поля
             // ввода, либо объяснения, почему его нет.
             if (explicitRequest)
-                _vm.ExplainNothingToEdit?.Invoke(page);
+                _vm.ExplainNothingToEdit?.Invoke(page, false);
             return;
         }
         Serilog.Log.Debug("Правка на месте: найдено «{Text}», рамка {R}", target.Text, target.RectPt);
+
+        // Под курсором скрытый слой распознавания: буквы на странице — часть
+        // изображения, и правка невидимой строки на ней ничего бы не изменила.
+        // Поле ввода, после которого страница выглядит по-прежнему, читалось
+        // бы как поломка — поэтому объясняем и предлагаем то, что поможет.
+        if (target.Hidden)
+        {
+            if (explicitRequest)
+                _vm.ExplainNothingToEdit?.Invoke(page, true);
+            else
+                _vm.StatusText = Loc.Get("TextEditHiddenLayer");
+            return;
+        }
 
         // Строку внутри вложенного объекта иначе не изменить, и цена у такой
         // правки заметная — страница станет изображением. Решает человек, и
@@ -439,7 +452,8 @@ public partial class DocumentView : UserControl
             target.RectPt.Width * scale, target.RectPt.Height * scale);
 
         var editor = InlineTextEditor.Open(
-            element, rect, target.Text, target.FontName, target.FontSizePt, target.ColorArgb, scale, FontContext());
+            element, rect, target.Text, target.FontName, target.Bold, target.Italic, target.FontSizePt,
+            target.ColorArgb, scale, FontContext());
         if (editor == null) return;
         _inlineEditor = editor;
 
@@ -450,40 +464,32 @@ public partial class DocumentView : UserControl
             if (result == null) return;
             if (result.Text == captured.Text && !result.StyleChanged) return;
 
-            // Проверять исходный шрифт нужно, только если его оставляют. Когда
-            // гарнитуру меняют, буквы будет рисовать НОВЫЙ шрифт из каталога —
-            // он с кириллицей и латиницей справляется по определению, и старая
-            // проверка запрещала бы ровно тот случай, ради которого шрифт и
-            // меняют: во встроенном подмножестве нужных букв нет.
-            // Строка внутри вложенного объекта пишется заново шрифтом из
-            // каталога, а не шрифтом исходного объекта, — спрашивать старый
-            // шрифт, умеет ли он новые буквы, здесь бессмысленно: рисовать
-            // будет не он. Раньше эта проверка запрещала как раз то, ради чего
-            // такая правка и делается.
-            if (!result.StyleChanged && !captured.NeedsRasterErase)
+            // Шрифт строки оставили — а нужных букв в нём может не быть: у
+            // встроенного подмножества есть только те, что уже стоят в
+            // документе. Отказывать незачем: запись сама напишет строку
+            // установленным шрифтом той же гарнитуры. Но сказать об этом надо,
+            // иначе чуть изменившийся вид строки останется без объяснения.
+            // Когда гарнитуру или начертание меняют, рисует уже новый шрифт, а
+            // строка внутри вложенного объекта всегда пишется шрифтом каталога.
+            var keepsFont = result.Style.FontFamily.Length == 0 && result.Style.Bold == null &&
+                            result.Style.Italic == null && !captured.NeedsRasterErase;
+            var substituted = false;
+            if (keepsFont)
             {
-                bool canRender;
                 try
                 {
-                    canRender = await _vm.CanRenderInlineAsync(
+                    substituted = !await _vm.CanRenderInlineAsync(
                         page, captured, result.Text, CancellationToken.None);
                 }
                 catch (Exception ex)
                 {
-                    Serilog.Log.Error(ex, "Проверка шрифта при правке на месте");
-                    return;
-                }
-                if (!canRender)
-                {
-                    InfoDialog.Show(Window.GetWindow(this), Loc.Get("TextEditTitle"),
-                        Loc.Get("TextEditFontMissingGlyphs"));
-                    return;
+                    Serilog.Log.Warning(ex, "Проверка шрифта при правке на месте");
                 }
             }
 
-            _vm.ApplyInlineText(page, captured, result.Text,
-                result.FontFamily, result.Bold, result.Italic, result.FontSizePt, result.ColorArgb,
-                VisualTreeHelper.GetDpi(this).DpiScaleX);
+            _vm.ApplyInlineText(page, captured, result.Text, result.Style,
+                VisualTreeHelper.GetDpi(this).DpiScaleX,
+                substituted ? "TextEditFontSubstituted" : null);
         };
     }
 
