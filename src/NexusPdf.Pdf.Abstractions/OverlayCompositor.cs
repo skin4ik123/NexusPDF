@@ -1,6 +1,4 @@
-using NexusPdf.Pdf.Abstractions;
-
-namespace NexusPdf.Application;
+namespace NexusPdf.Pdf.Abstractions;
 
 /// <summary>
 /// Наложение прозрачного слоя правок на готовый растр страницы.

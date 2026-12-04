@@ -58,6 +58,26 @@ public interface IPdfRenderEngine : IAsyncDisposable
         IReadOnlyList<PageOverlay> overlays, int pixelWidth, int pixelHeight, CancellationToken ct);
 
     /// <summary>
+    /// Страница с правками, которые её содержимое не меняют (см.
+    /// <see cref="OverlayLayers.IsDrawnOnTop"/>): содержимое рисуется из
+    /// живого документа — страница не копируется, поля формы на месте, — а
+    /// правки поверх. По умолчанию — обычный растр плюс прозрачный слой
+    /// <see cref="RenderOverlayLayerAsync"/>; движок может рисовать правки
+    /// прямо в тот же растр, и тогда картинка точь-в-точь как у испечённой
+    /// страницы.
+    /// </summary>
+    async Task<RenderedPageImage> RenderPageUnderOverlaysAsync(
+        IPdfDocumentHandle source, int sourcePageIndex, int extraQuarterTurns,
+        IReadOnlyList<PageOverlay> overlays, int pixelWidth, int pixelHeight, CancellationToken ct)
+    {
+        var content = await source.RenderPageAsync(
+            sourcePageIndex, pixelWidth, pixelHeight, extraQuarterTurns, ct).ConfigureAwait(false);
+        var layer = await RenderOverlayLayerAsync(
+            source, sourcePageIndex, extraQuarterTurns, overlays, pixelWidth, pixelHeight, ct).ConfigureAwait(false);
+        return OverlayCompositor.BlendOver(content, layer);
+    }
+
+    /// <summary>
     /// Сохранение набора страниц как ПРАВКИ копии базового документа (а не
     /// сборкой нового): страницы базы переиспользуются, лишние удаляются,
     /// вставленные импортируются, порядок выстраивается перестановкой. Пароль,
