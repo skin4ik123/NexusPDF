@@ -86,6 +86,36 @@ public sealed class FormLookTests : IAsyncLifetime
         return last < 0 ? 0 : (last - first + 1) / 2.0;
     }
 
+    /// <summary>
+    /// Написанное в поле на бумаге (без подсветки полей и курсора): ширина и
+    /// высота от первой до последней тёмной точки, пункты.
+    /// </summary>
+    private static async Task<(double Width, double Height)> PaperInkAsync(IPdfDocumentHandle doc, double middleY)
+    {
+        var image = await doc.RenderPageForPrintAsync(0, 800, 400, 0, PrintContentOptions.Default, None);
+        int left = int.MaxValue, right = -1, top = int.MaxValue, bottom = -1;
+        for (var y = (int)(middleY - 13) * 2; y < (int)(middleY + 13) * 2; y++)
+        for (var x = 52 * 2; x < 348 * 2; x++)
+        {
+            var i = y * image.Stride + x * 4;
+            if (image.Bgra[i] > 110 || image.Bgra[i + 1] > 110 || image.Bgra[i + 2] > 110)
+                continue;
+            (left, right) = (Math.Min(left, x), Math.Max(right, x));
+            (top, bottom) = (Math.Min(top, y), Math.Max(bottom, y));
+        }
+        return right < 0 ? (0, 0) : ((right - left + 1) / 2.0, (bottom - top + 1) / 2.0);
+    }
+
+    /// <summary>Запись первого поля сохранённого файла — текстом; null — записи нет.</summary>
+    private static string? FieldText(string path, string key)
+    {
+        using var doc = mupdf.mupdf.pdf_open_document(path);
+        var field = mupdf.mupdf.pdf_array_get(
+            mupdf.mupdf.pdf_dict_getp(mupdf.mupdf.pdf_trailer(doc), "Root/AcroForm/Fields"), 0);
+        var value = mupdf.mupdf.pdf_dict_gets(field, key);
+        return mupdf.mupdf.pdf_is_string(value) != 0 ? mupdf.mupdf.pdf_to_text_string(value) : null;
+    }
+
     /// <summary>Цвет точки страницы на бумаге (без подсветки полей режима заполнения).</summary>
     private static async Task<(int R, int G, int B)> PaperAsync(IPdfDocumentHandle doc, double xPt, double yPt)
     {
@@ -371,5 +401,102 @@ public sealed class FormLookTests : IAsyncLifetime
         }
 
         Assert.Equal([2], FieldNumbers(saved, "I"));
+    }
+
+    // ----- Пароль -----
+
+    // Поле-пароль: набранное видно звёздочками. Семь звёздочек Helvetica 12 —
+    // 33 пт в ширину и 3 пт в высоту; «Secret1» буквами — 41 на 9.
+    private const int Password = 1 << 13;
+    private const string Secret = "Secret1";
+
+    private static async Task<string> LiveValueAsync(IPdfDocumentHandle doc) =>
+        (await doc.GetAnnotationsAsync(0, None)).First(a => a.Subtype == 20).Value;
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("/NeedAppearances true")]
+    public async Task A_Password_Is_Never_Shown_As_Typed(string acroForm)
+    {
+        var path = WriteTwoFields($"/FT /Tx /Ff {Password} /T (pass) /F 4", "/FT /Tx /T (other) /F 4", acroForm);
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.True(await doc.InitFormsAsync(None));
+        await doc.FormClickAsync(0, 0, FieldX, UpperY, None);
+        await TypeAsync(doc, Secret);
+
+        // Пока курсор в поле — и после ухода из него.
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var (width, height) = await PaperInkAsync(doc, UpperY);
+            Assert.InRange(width, 28, 36);
+            Assert.InRange(height, 2, 5);
+            await doc.FormKillFocusAsync(None);
+        }
+
+        Assert.Equal(Secret, await LiveValueAsync(doc));
+        // В выгрузку значений (Word, Excel) пароль не идёт.
+        Assert.Null(await ValueAsync(doc, "pass"));
+    }
+
+    [Fact]
+    public async Task A_Password_Is_Edited_As_Ordinary_Text()
+    {
+        var path = WriteTwoFields($"/FT /Tx /Ff {Password} /T (pass) /F 4", "/FT /Tx /T (other) /F 4");
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.True(await doc.InitFormsAsync(None));
+        await doc.FormClickAsync(0, 0, FieldX, UpperY, None);
+        await TypeAsync(doc, "abc");
+        await doc.FormCharAsync('\b', None);
+        await TypeAsync(doc, "d");
+        await doc.FormKillFocusAsync(None);
+
+        Assert.Equal("abd", await LiveValueAsync(doc));
+        Assert.InRange((await PaperInkAsync(doc, UpperY)).Width, 11, 16);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_Typed_Password_Does_Not_Reach_The_File(bool incremental)
+    {
+        var path = WriteTwoFields($"/FT /Tx /Ff {Password} /T (pass) /F 4", "/FT /Tx /T (other) /F 4");
+        var saved = Beside(path, "saved.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.FormClickAsync(0, 0, FieldX, UpperY, None);
+            await TypeAsync(doc, Secret);
+            await doc.FormClickAsync(0, 0, FieldX, LowerY, None);
+            await TypeAsync(doc, "open");
+            await doc.SaveCurrentAsync(saved, incremental, None);
+
+            // Работа продолжается: в открытом документе пароль на месте.
+            Assert.Equal(Secret, await LiveValueAsync(doc));
+        }
+
+        Assert.Null(FieldText(saved, "V"));
+        Assert.DoesNotContain(Secret, System.Text.Encoding.Latin1.GetString(await File.ReadAllBytesAsync(saved)));
+        await using var again = await _engine.OpenAsync(saved, null, None);
+        // В поле пусто — ни букв, ни звёздочек; соседнее поле сохранилось.
+        Assert.Equal((0, 0), await PaperInkAsync(again, UpperY));
+        Assert.Equal("open", await ValueAsync(again, "other"));
+    }
+
+    [Fact]
+    public async Task A_Typed_Password_Does_Not_Travel_With_Its_Page()
+    {
+        var path = WriteTwoFields($"/FT /Tx /Ff {Password} /T (pass) /F 4", "/FT /Tx /T (other) /F 4");
+        var assembled = Beside(path, "assembled.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.FormClickAsync(0, 0, FieldX, UpperY, None);
+            await TypeAsync(doc, Secret);
+            await doc.FormKillFocusAsync(None);
+            await _engine.ComposeAsync([new ComposedPage(doc, 0, 0, [])], assembled, None);
+        }
+
+        Assert.Null(FieldText(assembled, "V"));
+        Assert.DoesNotContain(Secret, System.Text.Encoding.Latin1.GetString(await File.ReadAllBytesAsync(assembled)));
     }
 }

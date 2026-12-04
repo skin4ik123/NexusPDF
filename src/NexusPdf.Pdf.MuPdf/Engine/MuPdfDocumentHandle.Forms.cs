@@ -32,6 +32,9 @@ internal sealed partial class MuPdfDocumentHandle
 
     public long FormChangeStamp => _forms?.ChangeStamp ?? 0;
 
+    /// <summary>Поля-пароли, набранное в которых в файлы не записывается.</summary>
+    internal IReadOnlySet<string>? TypedPasswords => _forms?.TypedPasswords;
+
     // Большая анкета (SF-86) переходила в режим заполнения секунды. Как только
     // документ оказался формой, она готовится в фоне (MuPdfFormPreparation),
     // и к первому щелчку по полю всё обычно уже готово.

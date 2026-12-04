@@ -31,7 +31,7 @@ public sealed partial class MuPdfRenderEngine
         {
             ct.ThrowIfCancellationRequested();
             var source = Own(page.Source);
-            importer.ImportPage(source.Pdf, CheckedIndex(source, page.SourcePageIndex));
+            importer.ImportPage(source.Pdf, CheckedIndex(source, page.SourcePageIndex), source.TypedPasswords);
             version = Math.Max(version, mupdf.mupdf.pdf_version(source.Pdf));
             if (!sources.Contains(source))
                 sources.Add(source);
@@ -80,7 +80,7 @@ public sealed partial class MuPdfRenderEngine
         var used = new bool[originalCount];
         var order = new int[pages.Count];
         var importer = new MuPdfPageImporter(doc);
-        var plan = new List<(int Position, PdfDocument Source, int Index)>();
+        var plan = new List<(int Position, PdfDocument Source, int Index, IReadOnlySet<string>? Withheld)>();
         for (var j = 0; j < pages.Count; j++)
         {
             var index = pages[j].SourcePageIndex;
@@ -96,18 +96,18 @@ public sealed partial class MuPdfRenderEngine
                 }
                 // Повтор страницы основы — копия внутри этого же документа:
                 // её картинки и шрифты общие с оригиналом, файл не растёт.
-                plan.Add((j, doc, index));
+                plan.Add((j, doc, index, null));
                 continue;
             }
             var source = Own(pages[j].Source);
-            plan.Add((j, source.Pdf, CheckedIndex(source, index)));
+            plan.Add((j, source.Pdf, CheckedIndex(source, index), source.TypedPasswords));
         }
 
         // Импорт — в конец, по одной: у копий одной страницы аннотации свои.
-        foreach (var (position, source, index) in plan)
+        foreach (var (position, source, index, withheld) in plan)
         {
             ct.ThrowIfCancellationRequested();
-            order[position] = importer.ImportPage(source, index);
+            order[position] = importer.ImportPage(source, index, withheld);
         }
 
         var identity = mupdf.mupdf.pdf_count_pages(doc) == pages.Count;

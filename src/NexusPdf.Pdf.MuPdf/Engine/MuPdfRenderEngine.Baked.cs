@@ -118,7 +118,7 @@ public sealed partial class MuPdfRenderEngine
         else
         {
             var importer = new MuPdfPageImporter(doc);
-            importer.ImportPage(source.Pdf, sourcePageIndex);
+            importer.ImportPage(source.Pdf, sourcePageIndex, source.TypedPasswords);
             // Слои — с той видимостью, с какой документ сейчас на экране.
             source.CopyLayersTo(doc, group => importer.Graft(source.Pdf, group), live: true);
         }

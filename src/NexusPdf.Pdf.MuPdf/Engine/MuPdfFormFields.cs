@@ -32,6 +32,7 @@ internal static class MuPdfFormFields
 {
     public const int FieldReadOnly = 1;
     public const int FieldRequired = 2;
+    public const int FieldPassword = 1 << 13;
     public const int AnnotHidden = 1 << 1;
     public const int AnnotPrint = 1 << 2;
     public const int AnnotNoView = 1 << 5;

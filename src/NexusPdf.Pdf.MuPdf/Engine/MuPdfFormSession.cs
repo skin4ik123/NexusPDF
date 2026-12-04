@@ -183,7 +183,13 @@ internal sealed partial class MuPdfFormSession : IDisposable
         }
         else
         {
+            var secret = IsPassword(widget.Obj) ? MuPdfFormFields.Value(widget.Obj) : null;
             mupdf.mupdf.pdf_set_field_value(_doc, widget.Obj, value, 1);
+            if (secret != null && secret != MuPdfFormFields.Value(widget.Obj))
+            {
+                _touched.Add(widget.Name);
+                _typedPasswords.Add(widget.Name);
+            }
         }
         Changed(widget);
         if (_focus != null && _editing && widget.Name == _focus.Name)
@@ -637,8 +643,43 @@ internal sealed partial class MuPdfFormSession : IDisposable
                     mupdf.mupdf.pdf_dict_puts(FieldHead(widget.Obj), "V", mupdf.mupdf.pdf_new_text_string(value));
             }
         }
+        WithholdPasswords(copy);
         _xfa?.WriteUpdate(copy);
     }
+
+    /// <summary>
+    /// Пароль, набранный в этой сессии, в файл не идёт: по спецификации
+    /// значение поля-пароля в документе не хранится. В копии для записи такое
+    /// поле пусто — и значением, и видом; в открытом документе оно остаётся.
+    /// </summary>
+    private void WithholdPasswords(PdfDocument copy)
+    {
+        if (_typedPasswords.Count == 0)
+            return;
+        var emptied = new HashSet<long>();
+        var pages = new SortedSet<int>();
+        foreach (var widget in MuPdfFormFields.AllWidgets(copy))
+        {
+            if (!IsPassword(widget.Obj) || !_typedPasswords.Contains(widget.Name))
+                continue;
+            mupdf.mupdf.pdf_dict_dels(FieldHead(widget.Obj), "V");
+            emptied.Add(Identity(widget.Obj));
+            pages.Add(widget.Page);
+        }
+        foreach (var pageIndex in pages)
+        {
+            using var page = mupdf.mupdf.pdf_load_page(copy, pageIndex);
+            for (var annot = mupdf.mupdf.pdf_first_widget(page); annot.m_internal != null; annot = mupdf.mupdf.pdf_next_widget(annot))
+            {
+                if (emptied.Contains(Identity(mupdf.mupdf.pdf_annot_obj(annot))))
+                    mupdf.mupdf.pdf_annot_request_resynthesis(annot);
+            }
+            mupdf.mupdf.pdf_update_page(page);
+        }
+    }
+
+    /// <summary>Поля-пароли, значение которых набрано в этой сессии.</summary>
+    internal IReadOnlySet<string> TypedPasswords => _typedPasswords;
 
     // ----- Синхронизация гибридной формы -----
 
