@@ -4,7 +4,6 @@ using NexusPdf.App.Desktop.Localization;
 using NexusPdf.App.Desktop.Services;
 using NexusPdf.App.Desktop.Views;
 using NexusPdf.Infrastructure;
-using NexusPdf.Pdf.Pdfium;
 using Serilog;
 
 namespace NexusPdf.App.Desktop;
@@ -79,14 +78,11 @@ public partial class App : System.Windows.Application
         var crashed = CrashSentinel.PreviousSessionCrashed();
         CrashSentinel.MarkSessionStarted();
 
-        // MuPDF дописывает данные XFA гибридных форм — их показывает Adobe Reader,
-        // и сводит дописанное PDFium к одной минимальной ревизии, как у Acrobat.
+        // Один движок PDF — MuPDF: показ, правка, формы (с данными XFA гибридных
+        // форм) и сохранение. Скрипты форм — в песочнице; выключатель в настройках.
         _services = new AppServices(
-            new PdfiumRenderEngine(new NexusPdf.Pdf.MuPdf.MuPdfXfaPacketWriter())
+            new NexusPdf.Pdf.MuPdf.Engine.MuPdfRenderEngine
             {
-                RevisionWriter = new NexusPdf.Pdf.MuPdf.MuPdfRevisionWriter(),
-                // Скрипты форм — в песочнице; выключатель в настройках.
-                FormScriptSource = new NexusPdf.Pdf.MuPdf.MuPdfFormScriptSource(),
                 FormScriptFactory = new NexusPdf.FormScripts.JintFormScriptRuntimeFactory(() => settings.RunFormScripts),
             },
             settings, store);

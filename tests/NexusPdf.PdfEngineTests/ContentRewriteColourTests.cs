@@ -1,6 +1,5 @@
 using NexusPdf.Pdf.Abstractions;
 using NexusPdf.Pdf.Abstractions.TextBlocks;
-using NexusPdf.Pdf.Pdfium;
 using NexusPdf.TestSupport;
 
 namespace NexusPdf.PdfEngineTests;
@@ -16,7 +15,7 @@ public sealed class ContentRewriteColourTests : IAsyncLifetime
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", "rewrite-" + Guid.NewGuid().ToString("N"));
     private FontCatalog _fonts = null!;
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     private const string Text =
         " BT 0 g /F1 12 Tf 72 680 Td (Text on a background) Tj ET BT 0 g /F1 12 Tf 72 666 Td (second line of it) Tj ET";
@@ -25,13 +24,13 @@ public sealed class ContentRewriteColourTests : IAsyncLifetime
     {
         Directory.CreateDirectory(_dir);
         _fonts = FontCatalog.Scan([TestFontPaths.Directory]);
-        _pdfium = TestEngine.Create(_fonts);
+        _engine = TestEngine.Create(_fonts);
         return Task.CompletedTask;
     }
 
     public async Task DisposeAsync()
     {
-        await _pdfium.DisposeAsync();
+        await _engine.DisposeAsync();
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
     }
 
@@ -53,7 +52,7 @@ public sealed class ContentRewriteColourTests : IAsyncLifetime
 
     private async Task<(byte R, byte G, byte B)> PixelAsync(string path, int x, int y)
     {
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
         var render = await doc.RenderPageAsync(0, 612, 792, 0, CancellationToken.None);
         var at = (long)y * render.Stride + x * 4;
         return (render.Bgra[at + 2], render.Bgra[at + 1], render.Bgra[at]);
@@ -69,8 +68,8 @@ public sealed class ContentRewriteColourTests : IAsyncLifetime
     private async Task<string> ComposeAsync(string source, PageOverlay overlay)
     {
         var target = Path.Combine(_dir, Guid.NewGuid().ToString("N") + ".pdf");
-        await using var doc = await _pdfium.OpenAsync(source, null, CancellationToken.None);
-        await _pdfium.ComposeAsync([new ComposedPage(doc, 0, 0, [overlay])], target, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(source, null, CancellationToken.None);
+        await _engine.ComposeAsync([new ComposedPage(doc, 0, 0, [overlay])], target, CancellationToken.None);
         return target;
     }
 
@@ -81,7 +80,7 @@ public sealed class ContentRewriteColourTests : IAsyncLifetime
         var source = Source(setup, resources);
         var background = await PixelAsync(source, 60, 100);
         var line = await PixelAsync(source, 200, 202);
-        await using var doc = await _pdfium.OpenAsync(source, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(source, null, CancellationToken.None);
         var layout = await doc.GetPageTextLayoutAsync(0, 0, CancellationToken.None);
 
         var saved = await ComposeAsync(source, new TextObjectReplacement(layout.Objects[0].Path, "Changed line"));
@@ -97,7 +96,7 @@ public sealed class ContentRewriteColourTests : IAsyncLifetime
     {
         var source = Source(setup, resources);
         var background = await PixelAsync(source, 60, 100);
-        await using var doc = await _pdfium.OpenAsync(source, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(source, null, CancellationToken.None);
         var layout = await doc.GetPageTextLayoutAsync(0, 0, CancellationToken.None);
         var paragraph = ParagraphBuilder.Build(layout, FormTargetIndex.Build(layout, 11), _fonts).Single(p => p.Block != null);
         var refs = paragraph.Objects.Select(o => new ParagraphObjectRef(o.Path, o.Fingerprint)).ToList();
@@ -124,7 +123,7 @@ public sealed class ContentRewriteColourTests : IAsyncLifetime
         PageTextLayout layout;
         DetectedParagraph paragraph;
         PdfTextObject? line;
-        await using (var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None))
+        await using (var doc = await _engine.OpenAsync(path, null, CancellationToken.None))
         {
             layout = await doc.GetPageTextLayoutAsync(0, 0, CancellationToken.None);
             paragraph = Assert.Single(ParagraphBuilder.Build(layout, FormTargetIndex.Build(layout, 11), _fonts));

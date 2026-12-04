@@ -1,5 +1,4 @@
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -13,15 +12,15 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class NestedTextObjectTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string NewDir()
     {
@@ -81,7 +80,7 @@ public sealed class NestedTextObjectTests : IAsyncLifetime
         // начале координат, значит на странице он окажется примерно там же.
         var path = WriteNestedPdf(dir, 100, 600);
 
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
         // Клик в отображаемых координатах: сверху вниз, 792 − 600 − высота строки.
         var found = await doc.GetTextObjectAtAsync(0, 0, 130, 180, CancellationToken.None);
 
@@ -99,8 +98,8 @@ public sealed class NestedTextObjectTests : IAsyncLifetime
         var near = WriteNestedPdf(NewDir(), 100, 600);
         var far = WriteNestedPdf(dir, 300, 600);
 
-        await using var docNear = await _pdfium.OpenAsync(near, null, CancellationToken.None);
-        await using var docFar = await _pdfium.OpenAsync(far, null, CancellationToken.None);
+        await using var docNear = await _engine.OpenAsync(near, null, CancellationToken.None);
+        await using var docFar = await _engine.OpenAsync(far, null, CancellationToken.None);
 
         var a = await docNear.GetTextObjectAtAsync(0, 0, 130, 180, CancellationToken.None);
         var b = await docFar.GetTextObjectAtAsync(0, 0, 330, 180, CancellationToken.None);
@@ -118,12 +117,12 @@ public sealed class NestedTextObjectTests : IAsyncLifetime
         var dir = NewDir();
         var path = WriteNestedPdf(dir, 100, 600);
 
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
         var found = await doc.GetTextObjectAtAsync(0, 0, 130, 180, CancellationToken.None);
 
         Assert.NotNull(found);
-        // Найти получается, а сохранить правку — нет: PDFium перегенерирует
-        // поток страницы и не трогает поток формы. Программа обязана знать это
+        // Найти получается, а сохранить правку — нет: правка идёт в потоке
+        // страницы, а поток формы общий для всех страниц, где она стоит. Программа обязана знать это
         // ЗАРАНЕЕ и не предлагать правку, которая пропадёт при сохранении.
         Assert.False(found!.CanEdit);
     }
@@ -134,14 +133,14 @@ public sealed class NestedTextObjectTests : IAsyncLifetime
         var dir = NewDir();
         var path = WriteNestedPdf(dir, 100, 600);
 
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
         var found = await doc.GetTextObjectAtAsync(0, 0, 130, 180, CancellationToken.None);
         Assert.NotNull(found);
 
         var outPath = Path.Combine(dir, "edited.pdf");
         // Молчаливая потеря правки хуже отказа: пользователь ушёл бы с
         // уверенностью, что текст изменён, а в файле осталось бы старое.
-        await Assert.ThrowsAsync<PdfEngineException>(() => _pdfium.ComposeAsync(
+        await Assert.ThrowsAsync<PdfEngineException>(() => _engine.ComposeAsync(
             new[]
             {
                 new ComposedPage(doc, 0, 0,
@@ -157,7 +156,7 @@ public sealed class NestedTextObjectTests : IAsyncLifetime
         var source = Path.Combine(dir, "plain.pdf");
         File.WriteAllBytes(source, PdfFixture.Build(new PdfFixture.PageSpec(612, 792, Text: "PLAINTEXT")));
 
-        await using var doc = await _pdfium.OpenAsync(source, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(source, null, CancellationToken.None);
         var found = await doc.GetTextObjectAtAsync(0, 0, 110, 703, CancellationToken.None);
 
         Assert.NotNull(found);
@@ -173,7 +172,7 @@ public sealed class NestedTextObjectTests : IAsyncLifetime
         var dir = NewDir();
         var path = WriteNestedPdf(dir, 100, 600);
 
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
         var found = await doc.GetTextObjectAtAsync(0, 0, 130, 180, CancellationToken.None);
         Assert.NotNull(found);
 

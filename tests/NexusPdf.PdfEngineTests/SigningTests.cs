@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using NexusPdf.Application;
-using NexusPdf.Pdf.Pdfium;
 using NexusPdf.Pdf.Qpdf;
 using NexusPdf.Signing;
 
@@ -15,15 +14,15 @@ namespace NexusPdf.PdfEngineTests;
 public sealed class SigningTests : IAsyncLifetime
 {
     private readonly QpdfEngine _qpdf = new();
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static X509Certificate2 MakeSelfSigned(string name = "CN=Тест Подписант")
     {
@@ -44,12 +43,12 @@ public sealed class SigningTests : IAsyncLifetime
         var path = PdfFixture.WriteToTemp("tosign.pdf",
             new PdfFixture.PageSpec(612, 792, Text: "Rental Agreement"));
 
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             using var certificate = MakeSelfSigned();
             var target = Path.Combine(Path.GetDirectoryName(path)!, "signed.pdf");
-            var tools = new DocumentToolsService(_pdfium, _qpdf, _qpdf);
+            var tools = new DocumentToolsService(_engine, _qpdf, _qpdf);
             await tools.SignCopyAsync(document, target, certificate,
                 "Согласовано", "Киев", CancellationToken.None);
 
@@ -63,7 +62,7 @@ public sealed class SigningTests : IAsyncLifetime
             Assert.NotNull(signature.SignTime);
 
             // Подписанный файл остаётся валидным PDF с исходным содержимым.
-            await using var reopened = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+            await using var reopened = await _engine.OpenAsync(target, null, CancellationToken.None);
             Assert.Equal(1, reopened.Info.PageCount);
             Assert.Contains("Rental", await reopened.GetPageTextAsync(0, CancellationToken.None));
         }
@@ -74,13 +73,13 @@ public sealed class SigningTests : IAsyncLifetime
     {
         if (!_qpdf.IsAvailable) return;
         var path = PdfFixture.WriteToTemp("tamper.pdf", new PdfFixture.PageSpec(612, 792));
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         string target;
         await using (document)
         {
             using var certificate = MakeSelfSigned();
             target = Path.Combine(Path.GetDirectoryName(path)!, "tampered.pdf");
-            await new DocumentToolsService(_pdfium, _qpdf, _qpdf)
+            await new DocumentToolsService(_engine, _qpdf, _qpdf)
                 .SignCopyAsync(document, target, certificate, "", "", CancellationToken.None);
         }
 
@@ -98,13 +97,13 @@ public sealed class SigningTests : IAsyncLifetime
     {
         if (!_qpdf.IsAvailable) return;
         var path = PdfFixture.WriteToTemp("append.pdf", new PdfFixture.PageSpec(612, 792));
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         string target;
         await using (document)
         {
             using var certificate = MakeSelfSigned();
             target = Path.Combine(Path.GetDirectoryName(path)!, "appended.pdf");
-            await new DocumentToolsService(_pdfium, _qpdf, _qpdf)
+            await new DocumentToolsService(_engine, _qpdf, _qpdf)
                 .SignCopyAsync(document, target, certificate, "", "", CancellationToken.None);
         }
 
@@ -124,12 +123,12 @@ public sealed class SigningTests : IAsyncLifetime
         if (!_qpdf.IsAvailable) return;
         var path = PdfFixture.WriteToTemp("stamped.pdf",
             new PdfFixture.PageSpec(612, 792, Text: "Contract body"));
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             using var certificate = MakeSelfSigned();
             var target = Path.Combine(Path.GetDirectoryName(path)!, "stamped-signed.pdf");
-            await new DocumentToolsService(_pdfium, _qpdf, _qpdf).SignCopyAsync(
+            await new DocumentToolsService(_engine, _qpdf, _qpdf).SignCopyAsync(
                 document, target, certificate, "Согласовано", "",
                 visibleStamp: true, CancellationToken.None);
 
@@ -139,7 +138,7 @@ public sealed class SigningTests : IAsyncLifetime
             Assert.True(signature.CoversWholeDocument);
 
             // Отметка запечена В СТРАНИЦУ (текст ищется) и покрыта подписью.
-            await using var reopened = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+            await using var reopened = await _engine.OpenAsync(target, null, CancellationToken.None);
             var text = await reopened.GetPageTextAsync(0, CancellationToken.None);
             Assert.Contains("Подписано:", text);
             Assert.Contains("Тест Подписант", text);
@@ -153,13 +152,13 @@ public sealed class SigningTests : IAsyncLifetime
     {
         if (!_qpdf.IsAvailable) return;
         var path = PdfFixture.WriteToTemp("holeattack.pdf", new PdfFixture.PageSpec(612, 792));
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         string target;
         await using (document)
         {
             using var certificate = MakeSelfSigned();
             target = Path.Combine(Path.GetDirectoryName(path)!, "holeattacked.pdf");
-            await new DocumentToolsService(_pdfium, _qpdf, _qpdf)
+            await new DocumentToolsService(_engine, _qpdf, _qpdf)
                 .SignCopyAsync(document, target, certificate, "", "", CancellationToken.None);
         }
 
@@ -185,11 +184,11 @@ public sealed class SigningTests : IAsyncLifetime
     {
         if (!_qpdf.IsAvailable) return;
         var path = PdfFixture.WriteToTemp("twice.pdf", new PdfFixture.PageSpec(612, 792));
-        var tools = new DocumentToolsService(_pdfium, _qpdf, _qpdf);
+        var tools = new DocumentToolsService(_engine, _qpdf, _qpdf);
         using var certificate = MakeSelfSigned();
 
         var signedOnce = Path.Combine(Path.GetDirectoryName(path)!, "signed-once.pdf");
-        var first = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var first = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (first)
         {
             await tools.SignCopyAsync(first, signedOnce, certificate, "", "", CancellationToken.None);
@@ -197,7 +196,7 @@ public sealed class SigningTests : IAsyncLifetime
 
         // Повторное подписание пересобрало бы файл и разрушило первую подпись —
         // сервис обязан отказать сам, не полагаясь на проверку в UI.
-        var reopened = await OpenedDocument.OpenAsync(_pdfium, signedOnce, null, CancellationToken.None);
+        var reopened = await OpenedDocument.OpenAsync(_engine, signedOnce, null, CancellationToken.None);
         await using (reopened)
         {
             var again = Path.Combine(Path.GetDirectoryName(path)!, "signed-twice.pdf");
@@ -241,7 +240,7 @@ public sealed class SigningTests : IAsyncLifetime
         Assert.True(signature.IsCryptoValid, signature.Error);
         Assert.True(signature.CoversWholeDocument);
 
-        await using var handle = await _pdfium.OpenAsync(signed, null, CancellationToken.None);
+        await using var handle = await _engine.OpenAsync(signed, null, CancellationToken.None);
         Assert.Equal(1, handle.Info.PageCount);
     }
 
@@ -321,12 +320,12 @@ public sealed class SigningTests : IAsyncLifetime
     {
         if (!_qpdf.IsAvailable) return;
         var path = PdfFixture.WriteTextFieldToTemp("signform.pdf", "fio");
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             using var certificate = MakeSelfSigned();
             var target = Path.Combine(Path.GetDirectoryName(path)!, "signedform.pdf");
-            await new DocumentToolsService(_pdfium, _qpdf, _qpdf)
+            await new DocumentToolsService(_engine, _qpdf, _qpdf)
                 .SignCopyAsync(document, target, certificate, "", "", CancellationToken.None);
 
             var signature = Assert.Single(
@@ -334,7 +333,7 @@ public sealed class SigningTests : IAsyncLifetime
             Assert.True(signature.IsCryptoValid, signature.Error);
 
             // Исходное текстовое поле не потеряно.
-            await using var reopened = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+            await using var reopened = await _engine.OpenAsync(target, null, CancellationToken.None);
             Assert.Equal(1, await reopened.GetFormTypeAsync(CancellationToken.None));
         }
     }

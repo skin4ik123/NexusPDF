@@ -1,25 +1,23 @@
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
 /// <summary>
-/// Слои документа (OCG). У pdfium нет публичного API для слоёв, поэтому
-/// сначала измеряется главное: СЧИТАЕТСЯ ли движок с конфигурацией слоёв по
+/// Слои документа (OCG). Сначала измеряется главное: СЧИТАЕТСЯ ли движок с конфигурацией слоёв по
 /// умолчанию при отрисовке. От ответа зависит, можно ли вообще дать
 /// пользователю переключение слоёв.
 /// </summary>
 public sealed class LayerProbeTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     /// <summary>Доля тёмных пикселей в горизонтальной полосе растра.</summary>
     private static double DarkFraction(RenderedPageImage image, int rowFrom, int rowTo)
@@ -48,7 +46,7 @@ public sealed class LayerProbeTests : IAsyncLifetime
     public async Task Both_Layers_Visible_When_Nothing_Is_Turned_Off()
     {
         var path = PdfFixture.WriteLayersToTemp("layers-on.pdf");
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
         var image = await doc.RenderPageAsync(0, 612, 792, 0, CancellationToken.None);
 
         Assert.True(LayerOneInk(image) > 0.005, $"первый слой должен быть виден: {LayerOneInk(image):P2}");
@@ -59,7 +57,7 @@ public sealed class LayerProbeTests : IAsyncLifetime
     public async Task Layer_Turned_Off_In_The_Default_Config_Is_Not_Drawn()
     {
         var path = PdfFixture.WriteLayersToTemp("layers-off2.pdf", offLayer: 2);
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
         var image = await doc.RenderPageAsync(0, 612, 792, 0, CancellationToken.None);
 
         // Первый слой на месте, второй выключен в /OCProperties /D /OFF.

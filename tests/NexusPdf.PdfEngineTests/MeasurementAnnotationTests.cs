@@ -1,5 +1,4 @@
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -12,15 +11,15 @@ public sealed class MeasurementAnnotationTests : IAsyncLifetime
 {
     private const int SubtypeStamp = 13;
 
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string TempDir()
     {
@@ -88,9 +87,9 @@ public sealed class MeasurementAnnotationTests : IAsyncLifetime
         File.WriteAllBytes(source, PdfFixture.Build(new PdfFixture.PageSpec(612, 792, Text: "KEEPTHISTEXT")));
         var target = Path.Combine(dir, "measure.pdf");
 
-        await using (var handle = await _pdfium.OpenAsync(source, null, CancellationToken.None))
+        await using (var handle = await _engine.OpenAsync(source, null, CancellationToken.None))
         {
-            await _pdfium.ComposeAsync(
+            await _engine.ComposeAsync(
                 new[]
                 {
                     new ComposedPage(handle, 0, 0, new PageOverlay[]
@@ -102,7 +101,7 @@ public sealed class MeasurementAnnotationTests : IAsyncLifetime
                 target, CancellationToken.None);
         }
 
-        await using var result = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var result = await _engine.OpenAsync(target, null, CancellationToken.None);
 
         // 1. Это аннотация-штамп с подписью и пометкой измерения; содержимое страницы цело.
         var annotations = await result.GetAnnotationsAsync(0, CancellationToken.None);
@@ -136,9 +135,9 @@ public sealed class MeasurementAnnotationTests : IAsyncLifetime
         File.WriteAllBytes(source, PdfFixture.Build(new PdfFixture.PageSpec(612, 792, Text: "")));
         var target = Path.Combine(dir, "area.pdf");
 
-        await using (var handle = await _pdfium.OpenAsync(source, null, CancellationToken.None))
+        await using (var handle = await _engine.OpenAsync(source, null, CancellationToken.None))
         {
-            await _pdfium.ComposeAsync(
+            await _engine.ComposeAsync(
                 new[]
                 {
                     new ComposedPage(handle, 0, 0, new PageOverlay[]
@@ -151,7 +150,7 @@ public sealed class MeasurementAnnotationTests : IAsyncLifetime
                 target, CancellationToken.None);
         }
 
-        await using var result = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var result = await _engine.OpenAsync(target, null, CancellationToken.None);
         var image = await result.RenderPageAsync(0, 612, 792, 0, CancellationToken.None);
 
         // Внутри контура — подкрашено (полупрозрачная заливка лишь слегка
@@ -172,9 +171,9 @@ public sealed class MeasurementAnnotationTests : IAsyncLifetime
         File.WriteAllBytes(source, PdfFixture.Build(new PdfFixture.PageSpec(300, 300)));
         var target = Path.Combine(dir, "short.pdf");
 
-        await using (var handle = await _pdfium.OpenAsync(source, null, CancellationToken.None))
+        await using (var handle = await _engine.OpenAsync(source, null, CancellationToken.None))
         {
-            await _pdfium.ComposeAsync(
+            await _engine.ComposeAsync(
                 new[]
                 {
                     new ComposedPage(handle, 0, 0, new PageOverlay[]
@@ -187,7 +186,7 @@ public sealed class MeasurementAnnotationTests : IAsyncLifetime
                 target, CancellationToken.None);
         }
 
-        await using var result = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var result = await _engine.OpenAsync(target, null, CancellationToken.None);
         Assert.DoesNotContain(
             await result.GetAnnotationsAsync(0, CancellationToken.None), a => a.Subtype == SubtypeStamp);
     }
@@ -216,13 +215,13 @@ public sealed class MeasurementAnnotationTests : IAsyncLifetime
         };
 
         RenderedPageImage live;
-        await using (var handle = await _pdfium.OpenAsync(source, null, CancellationToken.None))
+        await using (var handle = await _engine.OpenAsync(source, null, CancellationToken.None))
         {
-            live = await _pdfium.RenderPageWithOverlaysAsync(handle, 0, 1, overlay, 792, 612, CancellationToken.None);
-            await _pdfium.ComposeAsync(new[] { new ComposedPage(handle, 0, 1, overlay) }, target, CancellationToken.None);
+            live = await _engine.RenderPageWithOverlaysAsync(handle, 0, 1, overlay, 792, 612, CancellationToken.None);
+            await _engine.ComposeAsync(new[] { new ComposedPage(handle, 0, 1, overlay) }, target, CancellationToken.None);
         }
 
-        await using var saved = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var saved = await _engine.OpenAsync(target, null, CancellationToken.None);
         var file = await saved.RenderPageAsync(0, 792, 612, 0, CancellationToken.None);
 
         foreach (var (name, image) in new[] { ("живой показ", live), ("файл", file) })
@@ -247,7 +246,7 @@ public sealed class MeasurementAnnotationTests : IAsyncLifetime
         var source = Path.Combine(dir, "lines.pdf");
         File.WriteAllBytes(source, PdfFixture.Build(new PdfFixture.PageSpec(612, 792, RawContent: CrossContent)));
 
-        await using var handle = await _pdfium.OpenAsync(source, null, CancellationToken.None);
+        await using var handle = await _engine.OpenAsync(source, null, CancellationToken.None);
         var segments = await handle.GetPageSegmentsAsync(0, 0, CancellationToken.None);
 
         // Четыре отрезка; Y отсчитывается от верха (792 − y PDF).
@@ -273,7 +272,7 @@ public sealed class MeasurementAnnotationTests : IAsyncLifetime
         var source = Path.Combine(dir, "lines-rotated.pdf");
         File.WriteAllBytes(source, PdfFixture.Build(new PdfFixture.PageSpec(612, 792, Rotate: 90, RawContent: CrossContent)));
 
-        await using var handle = await _pdfium.OpenAsync(source, null, CancellationToken.None);
+        await using var handle = await _engine.OpenAsync(source, null, CancellationToken.None);
         // Страница 612×792 с /Rotate 90 показывается как 792×612.
         Assert.Equal(792, handle.Info.Pages[0].WidthPoints, 1);
         var segments = await handle.GetPageSegmentsAsync(0, 0, CancellationToken.None);
@@ -301,7 +300,7 @@ public sealed class MeasurementAnnotationTests : IAsyncLifetime
         var source = Path.Combine(dir, "filters.pdf");
         File.WriteAllBytes(source, PdfFixture.Build(new PdfFixture.PageSpec(612, 792, RawContent: content)));
 
-        await using var handle = await _pdfium.OpenAsync(source, null, CancellationToken.None);
+        await using var handle = await _engine.OpenAsync(source, null, CancellationToken.None);
         var segments = await handle.GetPageSegmentsAsync(0, 0, CancellationToken.None);
 
         Assert.DoesNotContain(segments, s => s.X1 < 20 && s.X2 < 20);

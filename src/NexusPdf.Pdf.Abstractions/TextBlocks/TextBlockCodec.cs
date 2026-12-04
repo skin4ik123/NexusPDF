@@ -210,8 +210,8 @@ public static class TextBlockCodec
                     builder.Append(piece.Text);
                     continue;
                 }
-                // Пустой кусок — объект из одних пробелов (их PDFium в текст не
-                // выдаёт): пробелы до следующего куска, перевода строки или конца.
+                // Пустой кусок — объект из одних пробелов (их раскладка текста
+                // страницы не выдаёт): пробелы до следующего куска, перевода строки или конца.
                 var end = k + 1 < ordered.Count ? ordered[k + 1].Start : length;
                 if (nextBreak < breaks.Count) end = Math.Min(end, breaks[nextBreak]);
                 if (end <= builder.Length || end > length) return null;

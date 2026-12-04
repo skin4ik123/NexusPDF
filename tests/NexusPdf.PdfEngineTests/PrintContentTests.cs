@@ -1,6 +1,5 @@
 using System.Text;
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -14,10 +13,10 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class PrintContentTests : IAsyncLifetime
 {
-    private readonly IPdfRenderEngine _pdfium = TestEngine.Create();
+    private readonly IPdfRenderEngine _engine = TestEngine.Create();
 
     public Task InitializeAsync() => Task.CompletedTask;
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string NewDir()
     {
@@ -90,7 +89,7 @@ public sealed class PrintContentTests : IAsyncLifetime
 
     private async Task<RenderedPageImage> RenderAsync(string path, PrintContentOptions options)
     {
-        await using var handle = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var handle = await _engine.OpenAsync(path, null, CancellationToken.None);
         return await handle.RenderPageForPrintAsync(0, 300, 300, 0, options, CancellationToken.None);
     }
 
@@ -159,7 +158,7 @@ public sealed class PrintContentTests : IAsyncLifetime
         var path = BuildPage(Path.Combine(NewDir(), "restore.pdf"));
         var bytesBefore = File.ReadAllBytes(path);
 
-        await using var handle = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var handle = await _engine.OpenAsync(path, null, CancellationToken.None);
         var filtered = await handle.RenderPageForPrintAsync(
             0, 300, 300, 0, PrintContentOptions.Default, CancellationToken.None);
         var afterFilter = await handle.RenderPageForPrintAsync(

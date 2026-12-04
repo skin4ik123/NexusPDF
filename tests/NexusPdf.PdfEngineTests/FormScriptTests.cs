@@ -3,7 +3,6 @@ using NexusPdf.Application;
 using NexusPdf.FormScripts;
 using NexusPdf.Pdf.Abstractions;
 using NexusPdf.Pdf.MuPdf;
-using NexusPdf.Pdf.Pdfium;
 using MuDocument = MuPDF.NET.Document;
 
 namespace NexusPdf.PdfEngineTests;
@@ -280,7 +279,6 @@ public sealed class FormScriptTests : IAsyncLifetime
 
         var read = new MuPdfFormScriptSource().Read(path, null);
         Assert.NotNull(read);
-        new MuPdfRevisionWriter().WriteFieldValues(path, null, new Dictionary<string, string> { ["n0.n1"] = "x" });
     }
 
     // ----- Вспомогательное -----

@@ -1,6 +1,5 @@
 using NexusPdf.Application;
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -12,10 +11,10 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class DroppedFilesTests : IAsyncLifetime
 {
-    private readonly IPdfRenderEngine _pdfium = TestEngine.Create();
+    private readonly IPdfRenderEngine _engine = TestEngine.Create();
 
     public Task InitializeAsync() => Task.CompletedTask;
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string NewDir()
     {
@@ -40,7 +39,7 @@ public sealed class DroppedFilesTests : IAsyncLifetime
     private async Task<string> MakePdfAsync(string dir, string name, int pages, byte tint)
     {
         var path = Path.Combine(dir, name);
-        await _pdfium.CreateImageDocumentAsync(
+        await _engine.CreateImageDocumentAsync(
             Enumerable.Range(0, pages).Select(_ => Solid(tint)).ToList(), path, CancellationToken.None);
         return path;
     }
@@ -55,9 +54,9 @@ public sealed class DroppedFilesTests : IAsyncLifetime
         var basePath = await MakePdfAsync(dir, "base.pdf", 4, 30);
         var dropped = await MakePdfAsync(dir, "dropped.pdf", 2, 220);
 
-        await using var doc = await OpenedDocument.OpenAsync(_pdfium, basePath, null, CancellationToken.None);
+        await using var doc = await OpenedDocument.OpenAsync(_engine, basePath, null, CancellationToken.None);
         var result = await doc.InsertFilesAsync(
-            _pdfium, new[] { dropped }, insertIndex: 2, FakeDecode, dir, null, CancellationToken.None);
+            _engine, new[] { dropped }, insertIndex: 2, FakeDecode, dir, null, CancellationToken.None);
 
         Assert.Equal(2, result.PagesAdded);
         Assert.Equal(1, result.FilesUsed);
@@ -80,8 +79,8 @@ public sealed class DroppedFilesTests : IAsyncLifetime
         var first = await MakePdfAsync(dir, "first.pdf", 1, 100);
         var second = await MakePdfAsync(dir, "second.pdf", 1, 200);
 
-        await using var doc = await OpenedDocument.OpenAsync(_pdfium, basePath, null, CancellationToken.None);
-        await doc.InsertFilesAsync(_pdfium, new[] { first, second }, 0, FakeDecode, dir, null, CancellationToken.None);
+        await using var doc = await OpenedDocument.OpenAsync(_engine, basePath, null, CancellationToken.None);
+        await doc.InsertFilesAsync(_engine, new[] { first, second }, 0, FakeDecode, dir, null, CancellationToken.None);
 
         var firstId = doc.Session.Model.Sources.First(p => p.Value == first).Key;
         var secondId = doc.Session.Model.Sources.First(p => p.Value == second).Key;
@@ -100,9 +99,9 @@ public sealed class DroppedFilesTests : IAsyncLifetime
         var jpg = Path.Combine(dir, "фото.jpg");
         await File.WriteAllBytesAsync(jpg, new byte[] { 1, 2, 3 });
 
-        await using var doc = await OpenedDocument.OpenAsync(_pdfium, basePath, null, CancellationToken.None);
+        await using var doc = await OpenedDocument.OpenAsync(_engine, basePath, null, CancellationToken.None);
         var result = await doc.InsertFilesAsync(
-            _pdfium, new[] { png, jpg }, 1, FakeDecode, dir, null, CancellationToken.None);
+            _engine, new[] { png, jpg }, 1, FakeDecode, dir, null, CancellationToken.None);
 
         Assert.Equal(2, result.PagesAdded);
         Assert.Equal(3, doc.Session.Model.Pages.Count);
@@ -122,9 +121,9 @@ public sealed class DroppedFilesTests : IAsyncLifetime
         await File.WriteAllBytesAsync(picture, new byte[] { 1, 2, 3 });
         var pdf = await MakePdfAsync(dir, "второй.pdf", 1, 210);
 
-        await using var doc = await OpenedDocument.OpenAsync(_pdfium, basePath, null, CancellationToken.None);
+        await using var doc = await OpenedDocument.OpenAsync(_engine, basePath, null, CancellationToken.None);
         await doc.InsertFilesAsync(
-            _pdfium, new[] { picture, pdf }, 0, FakeDecode, dir, null, CancellationToken.None);
+            _engine, new[] { picture, pdf }, 0, FakeDecode, dir, null, CancellationToken.None);
 
         var pdfSource = doc.Session.Model.Sources.First(p => p.Value == pdf).Key;
         // Картинка была первой в списке — она и должна оказаться первой.
@@ -143,9 +142,9 @@ public sealed class DroppedFilesTests : IAsyncLifetime
         var alien = Path.Combine(dir, "заметки.txt");
         await File.WriteAllTextAsync(alien, "текст");
 
-        await using var doc = await OpenedDocument.OpenAsync(_pdfium, basePath, null, CancellationToken.None);
+        await using var doc = await OpenedDocument.OpenAsync(_engine, basePath, null, CancellationToken.None);
         var result = await doc.InsertFilesAsync(
-            _pdfium, new[] { broken, good, alien }, 1, FakeDecode, dir, null, CancellationToken.None);
+            _engine, new[] { broken, good, alien }, 1, FakeDecode, dir, null, CancellationToken.None);
 
         Assert.Equal(2, result.PagesAdded);
         Assert.Equal(2, result.Skipped.Count);
@@ -183,9 +182,9 @@ public sealed class DroppedFilesTests : IAsyncLifetime
         }
 
         var converter = new NexusPdf.Office.OfficeToPdfConverter();
-        await using var doc = await OpenedDocument.OpenAsync(_pdfium, basePath, null, CancellationToken.None);
+        await using var doc = await OpenedDocument.OpenAsync(_engine, basePath, null, CancellationToken.None);
         var result = await doc.InsertFilesAsync(
-            _pdfium, new[] { docx }, 1, FakeDecode, dir, null, CancellationToken.None,
+            _engine, new[] { docx }, 1, FakeDecode, dir, null, CancellationToken.None,
             async (source, temp, ct) =>
             {
                 var target = Path.Combine(temp, Guid.NewGuid().ToString("N") + ".pdf");
@@ -208,9 +207,9 @@ public sealed class DroppedFilesTests : IAsyncLifetime
         var docx = Path.Combine(dir, "отчёт.docx");
         await File.WriteAllTextAsync(docx, "не настоящий docx");
 
-        await using var doc = await OpenedDocument.OpenAsync(_pdfium, basePath, null, CancellationToken.None);
+        await using var doc = await OpenedDocument.OpenAsync(_engine, basePath, null, CancellationToken.None);
         var result = await doc.InsertFilesAsync(
-            _pdfium, new[] { docx }, 1, FakeDecode, dir, null, CancellationToken.None);
+            _engine, new[] { docx }, 1, FakeDecode, dir, null, CancellationToken.None);
 
         Assert.Equal(0, result.PagesAdded);
         Assert.Single(result.Skipped);
@@ -224,8 +223,8 @@ public sealed class DroppedFilesTests : IAsyncLifetime
         var one = await MakePdfAsync(dir, "one.pdf", 2, 100);
         var two = await MakePdfAsync(dir, "two.pdf", 3, 200);
 
-        await using var doc = await OpenedDocument.OpenAsync(_pdfium, basePath, null, CancellationToken.None);
-        await doc.InsertFilesAsync(_pdfium, new[] { one, two }, 2, FakeDecode, dir, null, CancellationToken.None);
+        await using var doc = await OpenedDocument.OpenAsync(_engine, basePath, null, CancellationToken.None);
+        await doc.InsertFilesAsync(_engine, new[] { one, two }, 2, FakeDecode, dir, null, CancellationToken.None);
         Assert.Equal(7, doc.Session.Model.Pages.Count);
 
         doc.Session.Undo();

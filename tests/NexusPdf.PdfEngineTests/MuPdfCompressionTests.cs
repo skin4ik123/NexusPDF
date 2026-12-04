@@ -1,7 +1,6 @@
 using System.Text;
 using NexusPdf.Pdf.Abstractions;
 using NexusPdf.Pdf.MuPdf;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -13,10 +12,10 @@ namespace NexusPdf.PdfEngineTests;
 public sealed class MuPdfCompressionTests : IAsyncLifetime
 {
     private readonly MuPdfCompressionEngine _mupdf = new();
-    private readonly IPdfRenderEngine _pdfium = TestEngine.Create();
+    private readonly IPdfRenderEngine _engine = TestEngine.Create();
 
     public Task InitializeAsync() => Task.CompletedTask;
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string NewDir()
     {
@@ -85,7 +84,7 @@ public sealed class MuPdfCompressionTests : IAsyncLifetime
 
         // Файл читается посторонним движком — значит это валидный PDF, а не
         // «получилось меньше, зато не открывается».
-        await using var doc = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(target, null, CancellationToken.None);
         Assert.Equal(1, doc.Info.PageCount);
         // Проба берётся в СЕРЕДИНЕ картинки (она лежит на 50..194 pt страницы
         // в 300 pt, растр 300 px = 1 px на point), а не в белом поле сверху.

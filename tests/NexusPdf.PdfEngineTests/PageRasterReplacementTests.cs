@@ -1,7 +1,6 @@
 using NexusPdf.Application;
 using NexusPdf.Domain;
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -12,15 +11,15 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class PageRasterReplacementTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static byte[] SolidBgra(int width, int height, byte b, byte g, byte r)
     {
@@ -57,7 +56,7 @@ public sealed class PageRasterReplacementTests : IAsyncLifetime
         var path = Path.Combine(dir, "page.pdf");
         await File.WriteAllBytesAsync(path, System.Text.Encoding.Latin1.GetBytes(raw));
 
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             Assert.Contains("ORIGINALTEXT",
@@ -72,9 +71,9 @@ public sealed class PageRasterReplacementTests : IAsyncLifetime
                 new PageRasterReplacement(SolidBgra(300, 388, 0xFF, 0x40, 0x00), 300, 388)));
 
             var saved = Path.Combine(dir, "edited.pdf");
-            await new SaveService(_pdfium).SaveCopyAsync(document, saved, CancellationToken.None);
+            await new SaveService(_engine).SaveCopyAsync(document, saved, CancellationToken.None);
 
-            await using var reopened = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+            await using var reopened = await _engine.OpenAsync(saved, null, CancellationToken.None);
 
             // 1) Прежнее содержимое исчезло.
             var text = await reopened.GetPageTextAsync(0, CancellationToken.None);
@@ -107,7 +106,7 @@ public sealed class PageRasterReplacementTests : IAsyncLifetime
     {
         var path = PdfFixture.WriteToTemp("undo-raster.pdf",
             new PdfFixture.PageSpec(612, 792, Text: "KEEPME"));
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             document.Session.Apply(new AddOverlayOperation(0,
@@ -119,8 +118,8 @@ public sealed class PageRasterReplacementTests : IAsyncLifetime
 
             // После отмены сохраняется исходное содержимое.
             var saved = Path.Combine(Path.GetDirectoryName(path)!, "after-undo.pdf");
-            await new SaveService(_pdfium).SaveCopyAsync(document, saved, CancellationToken.None);
-            await using var reopened = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+            await new SaveService(_engine).SaveCopyAsync(document, saved, CancellationToken.None);
+            await using var reopened = await _engine.OpenAsync(saved, null, CancellationToken.None);
             Assert.Contains("KEEPME", await reopened.GetPageTextAsync(0, CancellationToken.None));
         }
     }

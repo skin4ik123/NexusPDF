@@ -1,7 +1,6 @@
 using NexusPdf.Application;
 using NexusPdf.Domain;
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 using Xunit.Abstractions;
 
 namespace NexusPdf.PdfEngineTests;
@@ -15,17 +14,17 @@ namespace NexusPdf.PdfEngineTests;
 public sealed class OcrHighlightAlignmentTests : IAsyncLifetime
 {
     private readonly ITestOutputHelper _output;
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public OcrHighlightAlignmentTests(ITestOutputHelper output) => _output = output;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     [Fact]
     public async Task Highlight_Of_Recognized_Word_Covers_Its_Box()
@@ -39,7 +38,7 @@ public sealed class OcrHighlightAlignmentTests : IAsyncLifetime
         // Рамка слова в ОТОБРАЖАЕМЫХ координатах: отсчёт сверху страницы.
         const double WordX = 100, WordY = 200, WordW = 90, WordH = 14;
 
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             document.Session.Apply(new AddOverlayOperation(0, new OcrTextLayerOverlay(new[]

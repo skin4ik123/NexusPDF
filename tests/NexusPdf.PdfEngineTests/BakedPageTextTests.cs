@@ -1,7 +1,6 @@
 using NexusPdf.Application;
 using NexusPdf.Domain;
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -13,15 +12,15 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class BakedPageTextTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string NewDir()
     {
@@ -38,7 +37,7 @@ public sealed class BakedPageTextTests : IAsyncLifetime
         // Страница без текста — как настоящий скан.
         File.WriteAllBytes(path, PdfFixture.Build(new PdfFixture.PageSpec(612, 792, Text: "")));
 
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             Assert.Equal("", (await document.PrimaryHandle
@@ -67,7 +66,7 @@ public sealed class BakedPageTextTests : IAsyncLifetime
         var path = Path.Combine(dir, "scan.pdf");
         File.WriteAllBytes(path, PdfFixture.Build(new PdfFixture.PageSpec(612, 792, Text: "")));
 
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             var search = new SearchService();
@@ -97,7 +96,7 @@ public sealed class BakedPageTextTests : IAsyncLifetime
         var path = Path.Combine(dir, "scan.pdf");
         File.WriteAllBytes(path, PdfFixture.Build(new PdfFixture.PageSpec(612, 792, Text: "")));
 
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             document.Session.Apply(new AddOverlayOperation(0, new OcrTextLayerOverlay(new[]
@@ -131,7 +130,7 @@ public sealed class BakedPageTextTests : IAsyncLifetime
         var path = Path.Combine(dir, "page.pdf");
         File.WriteAllBytes(path, PdfFixture.Build(new PdfFixture.PageSpec(612, 792, Text: "")));
 
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             document.Session.Apply(new AddOverlayOperation(0,
@@ -156,7 +155,7 @@ public sealed class BakedPageTextTests : IAsyncLifetime
         var path = Path.Combine(dir, "page.pdf");
         File.WriteAllBytes(path, PdfFixture.Build(new PdfFixture.PageSpec(612, 792, Text: "")));
 
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             document.Session.Apply(new AddOverlayOperation(0,

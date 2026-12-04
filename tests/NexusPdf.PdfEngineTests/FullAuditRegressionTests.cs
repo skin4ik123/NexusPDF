@@ -4,7 +4,6 @@ using NexusPdf.Application;
 using NexusPdf.Domain;
 using NexusPdf.Export;
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 

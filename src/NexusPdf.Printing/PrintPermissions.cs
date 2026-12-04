@@ -16,7 +16,7 @@ public sealed record PrintPermissions(bool AllowPrint, bool AllowHighQuality)
     /// </summary>
     public static PrintPermissions FromFlags(uint flags)
     {
-        // Незашифрованный документ: PDFium отдаёт все единицы.
+        // Незашифрованный документ: движок отдаёт все единицы.
         if (flags == 0xFFFFFFFF) return Unrestricted;
 
         var print = (flags & PrintBit) != 0;

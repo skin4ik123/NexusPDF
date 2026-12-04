@@ -3,7 +3,6 @@ using NexusPdf.Domain;
 using NexusPdf.Ocr;
 using NexusPdf.Pdf.Abstractions;
 using NexusPdf.Pdf.Abstractions.TextBlocks;
-using NexusPdf.Pdf.Pdfium;
 using NexusPdf.TestSupport;
 
 namespace NexusPdf.PdfEngineTests;
@@ -19,7 +18,7 @@ public sealed class OcrOwnTextTests : IAsyncLifetime
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", "ocr-own-" + Guid.NewGuid().ToString("N"));
     private FontCatalog _fonts = null!;
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     /// <summary>«Скан»: штрихи вместо букв, настоящего текста нет.</summary>
     private const string Scan = "0.3 g 72 690 150 12 re f 72 660 120 12 re f";
@@ -45,13 +44,13 @@ public sealed class OcrOwnTextTests : IAsyncLifetime
     {
         Directory.CreateDirectory(_dir);
         _fonts = FontCatalog.Scan([TestFontPaths.Directory]);
-        _pdfium = TestEngine.Create(_fonts);
+        _engine = TestEngine.Create(_fonts);
         return Task.CompletedTask;
     }
 
     public async Task DisposeAsync()
     {
-        await _pdfium.DisposeAsync();
+        await _engine.DisposeAsync();
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
     }
 
@@ -86,7 +85,7 @@ public sealed class OcrOwnTextTests : IAsyncLifetime
     [Fact]
     public async Task Draft_Block_On_A_Scan_Does_Not_Stop_Recognition()
     {
-        await using var document = await OpenedDocument.OpenAsync(_pdfium, Source(Scan), null, CancellationToken.None);
+        await using var document = await OpenedDocument.OpenAsync(_engine, Source(Scan), null, CancellationToken.None);
         document.Session.Apply(new AddOverlayOperation(0, Block("Typed on the scan")));
         var recognizer = new Recognizer();
 
@@ -101,9 +100,9 @@ public sealed class OcrOwnTextTests : IAsyncLifetime
     {
         var block = Block("Typed and saved");
         var saved = Path.Combine(_dir, "saved.pdf");
-        await using (var source = await _pdfium.OpenAsync(Source(Scan), null, CancellationToken.None))
-            await _pdfium.ComposeAsync([new ComposedPage(source, 0, 0, [block])], saved, CancellationToken.None);
-        await using var document = await OpenedDocument.OpenAsync(_pdfium, saved, null, CancellationToken.None);
+        await using (var source = await _engine.OpenAsync(Source(Scan), null, CancellationToken.None))
+            await _engine.ComposeAsync([new ComposedPage(source, 0, 0, [block])], saved, CancellationToken.None);
+        await using var document = await OpenedDocument.OpenAsync(_engine, saved, null, CancellationToken.None);
         Assert.Contains("Typed and saved", await document.PrimaryHandle.GetPageTextAsync(0, CancellationToken.None));
         var recognizer = new Recognizer();
 
@@ -118,7 +117,7 @@ public sealed class OcrOwnTextTests : IAsyncLifetime
     [Fact]
     public async Task Page_With_Real_Text_Is_Still_Skipped()
     {
-        await using var document = await OpenedDocument.OpenAsync(_pdfium,
+        await using var document = await OpenedDocument.OpenAsync(_engine,
             Source(Scan + " BT /F1 12 Tf 72 600 Td (Real text) Tj ET"), null, CancellationToken.None);
 
         var result = await new OcrService(new Recognizer()).RecognizeAsync(document, [0], null, CancellationToken.None);

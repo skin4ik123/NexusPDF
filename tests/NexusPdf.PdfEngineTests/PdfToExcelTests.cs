@@ -1,12 +1,11 @@
 ﻿using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using NexusPdf.Export;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
 /// <summary>
-/// Весь путь целиком: настоящий PDF → PDFium → разбор → книга Excel.
+/// Весь путь целиком: настоящий PDF → движок PDF → разбор → книга Excel.
 ///
 /// Отдельные части проверяются модульными тестами, но только здесь видно, что
 /// координаты из движка и алгоритм разбора говорят на одном языке.

@@ -1,7 +1,6 @@
 using NexusPdf.Application;
 using NexusPdf.Domain;
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -12,15 +11,15 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class TextObjectEditTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string WriteSource(string dir, string text = "ORIGINALTEXT")
     {
@@ -40,7 +39,7 @@ public sealed class TextObjectEditTests : IAsyncLifetime
     public async Task Click_Finds_The_Text_Object_With_Its_Font_And_Size()
     {
         var dir = NewDir();
-        await using var doc = await _pdfium.OpenAsync(WriteSource(dir), null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(WriteSource(dir), null, CancellationToken.None);
 
         // Фикстура ставит текст 24 пт в точке (72, 72) снизу — сверху это ~700.
         var found = await doc.GetTextObjectAtAsync(0, 0, 110, 703, CancellationToken.None);
@@ -61,7 +60,7 @@ public sealed class TextObjectEditTests : IAsyncLifetime
     {
         var dir = NewDir();
         var source = WriteSource(dir);
-        var document = await OpenedDocument.OpenAsync(_pdfium, source, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, source, null, CancellationToken.None);
         PdfTextObject before;
         await using (document)
         {
@@ -72,9 +71,9 @@ public sealed class TextObjectEditTests : IAsyncLifetime
                 new TextObjectReplacement(before.ObjectPath, "REPLACEDWORD")));
 
             var saved = Path.Combine(dir, "edited.pdf");
-            await new SaveService(_pdfium).SaveCopyAsync(document, saved, CancellationToken.None);
+            await new SaveService(_engine).SaveCopyAsync(document, saved, CancellationToken.None);
 
-            await using var result = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+            await using var result = await _engine.OpenAsync(saved, null, CancellationToken.None);
 
             var text = await result.GetPageTextAsync(0, CancellationToken.None);
             Assert.Contains("REPLACEDWORD", text);
@@ -99,7 +98,7 @@ public sealed class TextObjectEditTests : IAsyncLifetime
     public async Task Font_Coverage_Is_Checked_By_Actually_Drawing_The_Text()
     {
         var dir = NewDir();
-        await using var doc = await _pdfium.OpenAsync(WriteSource(dir), null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(WriteSource(dir), null, CancellationToken.None);
         var found = await doc.GetTextObjectAtAsync(0, 0, 110, 703, CancellationToken.None);
 
         // Латиница у Helvetica есть.
@@ -116,7 +115,7 @@ public sealed class TextObjectEditTests : IAsyncLifetime
     {
         var dir = NewDir();
         var document = await OpenedDocument.OpenAsync(
-            _pdfium, WriteSource(dir), null, CancellationToken.None);
+            _engine, WriteSource(dir), null, CancellationToken.None);
         await using (document)
         {
             document.Session.Apply(new AddOverlayOperation(0,
@@ -124,7 +123,7 @@ public sealed class TextObjectEditTests : IAsyncLifetime
 
             var saved = Path.Combine(dir, "broken.pdf");
             var error = await Assert.ThrowsAsync<PdfEngineException>(() =>
-                new SaveService(_pdfium).SaveCopyAsync(document, saved, CancellationToken.None));
+                new SaveService(_engine).SaveCopyAsync(document, saved, CancellationToken.None));
             Assert.Contains("не найден", error.Message);
             // Битый результат не остаётся на диске.
             Assert.False(File.Exists(saved));

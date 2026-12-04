@@ -4,7 +4,6 @@ using NexusPdf.Application;
 using NexusPdf.Export;
 using NexusPdf.Ocr;
 using NexusPdf.Ocr.Paddle;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -18,7 +17,7 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class ScanExportTests : IAsyncLifetime
 {
-    private readonly IPdfRenderEngine _pdfium = TestEngine.Create();
+    private readonly IPdfRenderEngine _engine = TestEngine.Create();
     private ITextRecognizer? _recognizer;
 
     public Task InitializeAsync() => Task.CompletedTask;
@@ -26,7 +25,7 @@ public sealed class ScanExportTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         _recognizer?.Dispose();
-        await _pdfium.DisposeAsync();
+        await _engine.DisposeAsync();
     }
 
     private static string NewDir()
@@ -54,10 +53,10 @@ public sealed class ScanExportTests : IAsyncLifetime
         var target = Path.Combine(dir, "скан.pdf");
 
         await using var document = await OpenedDocument.OpenAsync(
-            _pdfium, source, null, CancellationToken.None);
+            _engine, source, null, CancellationToken.None);
         var image = await document.RenderLogicalPageAsync(0, 1240, 1754, CancellationToken.None);
 
-        await new ConvertService(_pdfium).CreateFromImagesAsync(
+        await new ConvertService(_engine).CreateFromImagesAsync(
             new[] { new NexusPdf.Pdf.Abstractions.ImagePageSpec(
                 image.Bgra, image.PixelWidth, image.PixelHeight, 595, 842) },
             target, CancellationToken.None);
@@ -70,9 +69,9 @@ public sealed class ScanExportTests : IAsyncLifetime
         var dir = NewDir();
         var scan = await MakeScanAsync(dir, "Hello NexusPDF");
 
-        await using var document = await OpenedDocument.OpenAsync(_pdfium, scan, null, CancellationToken.None);
+        await using var document = await OpenedDocument.OpenAsync(_engine, scan, null, CancellationToken.None);
         var ocr = MakeOcr();
-        var convert = new ConvertService(_pdfium, ocr);
+        var convert = new ConvertService(_engine, ocr);
 
         // Без распознавания страница честно считается сканом и остаётся пустой.
         var silent = await convert.ExportToExcelAsync(
@@ -101,12 +100,12 @@ public sealed class ScanExportTests : IAsyncLifetime
         var dir = NewDir();
         var scan = await MakeScanAsync(dir, "Hello NexusPDF");
 
-        await using var document = await OpenedDocument.OpenAsync(_pdfium, scan, null, CancellationToken.None);
+        await using var document = await OpenedDocument.OpenAsync(_engine, scan, null, CancellationToken.None);
         var ocr = MakeOcr();
         if (!ocr.IsAvailable) return;
 
         var target = Path.Combine(dir, "скан.docx");
-        var summary = await new ConvertService(_pdfium, ocr).ExportToWordAsync(
+        var summary = await new ConvertService(_engine, ocr).ExportToWordAsync(
             document, target, null,
             new WordExportOptions(KeepImages: false),
             new PageAnalysisOptions(RecognizeScans: true), null, CancellationToken.None);
@@ -130,8 +129,8 @@ public sealed class ScanExportTests : IAsyncLifetime
             new PdfFixture.PageSpec(400, 600, 90, "Rotated page"));
         var target = Path.Combine(dir, "боком.docx");
 
-        await using var document = await OpenedDocument.OpenAsync(_pdfium, source, null, CancellationToken.None);
-        await new ConvertService(_pdfium).ExportToWordAsync(
+        await using var document = await OpenedDocument.OpenAsync(_engine, source, null, CancellationToken.None);
+        await new ConvertService(_engine).ExportToWordAsync(
             document, target, null, new WordExportOptions(),
             new PageAnalysisOptions(RecognizeScans: false), null, CancellationToken.None);
 
@@ -152,10 +151,10 @@ public sealed class ScanExportTests : IAsyncLifetime
             new PdfFixture.PageSpec(400, 600, 0, "Turned by user"));
         var target = Path.Combine(dir, "повёрнутая.docx");
 
-        await using var document = await OpenedDocument.OpenAsync(_pdfium, source, null, CancellationToken.None);
+        await using var document = await OpenedDocument.OpenAsync(_engine, source, null, CancellationToken.None);
         document.Session.Apply(new NexusPdf.Domain.RotatePagesOperation(new[] { 0 }, 1));
 
-        await new ConvertService(_pdfium).ExportToWordAsync(
+        await new ConvertService(_engine).ExportToWordAsync(
             document, target, null, new WordExportOptions(),
             new PageAnalysisOptions(RecognizeScans: false), null, CancellationToken.None);
 

@@ -1,6 +1,5 @@
 using NexusPdf.Imaging;
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -12,10 +11,10 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class ScanEnhanceTests : IAsyncLifetime
 {
-    private readonly IPdfRenderEngine _pdfium = TestEngine.Create();
+    private readonly IPdfRenderEngine _engine = TestEngine.Create();
 
     public Task InitializeAsync() => Task.CompletedTask;
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string NewDir()
     {
@@ -66,10 +65,10 @@ public sealed class ScanEnhanceTests : IAsyncLifetime
     {
         var dir = NewDir();
         var source = Path.Combine(dir, "crooked.pdf");
-        await _pdfium.CreateImageDocumentAsync(new[] { ScanPage(2.5) }, source, CancellationToken.None);
+        await _engine.CreateImageDocumentAsync(new[] { ScanPage(2.5) }, source, CancellationToken.None);
         var before = File.ReadAllBytes(source);
 
-        var skews = await _pdfium.MeasureSkewAsync(source, null, null, CancellationToken.None);
+        var skews = await _engine.MeasureSkewAsync(source, null, null, CancellationToken.None);
 
         Assert.Single(skews);
         Assert.True(Math.Abs(skews[0].AngleDegrees + 2.5) < 0.4,
@@ -85,15 +84,15 @@ public sealed class ScanEnhanceTests : IAsyncLifetime
         var dir = NewDir();
         var source = Path.Combine(dir, "tilted.pdf");
         var target = Path.Combine(dir, "straight.pdf");
-        await _pdfium.CreateImageDocumentAsync(new[] { ScanPage(3.0) }, source, CancellationToken.None);
+        await _engine.CreateImageDocumentAsync(new[] { ScanPage(3.0) }, source, CancellationToken.None);
 
-        var stats = await _pdfium.EnhanceScansAsync(source, null, target,
+        var stats = await _engine.EnhanceScansAsync(source, null, target,
             new ScanEnhanceOptions(Deskew: true, Despeckle: false), null, CancellationToken.None);
 
         Assert.Equal(1, stats.PagesStraightened);
         Assert.True(stats.MaxAngleDegrees > 2.5);
 
-        var after = await _pdfium.MeasureSkewAsync(target, null, null, CancellationToken.None);
+        var after = await _engine.MeasureSkewAsync(target, null, null, CancellationToken.None);
         Assert.True(Math.Abs(after[0].AngleDegrees) < 0.4,
             $"После выравнивания осталось {after[0].AngleDegrees:0.00}°.");
     }
@@ -110,24 +109,24 @@ public sealed class ScanEnhanceTests : IAsyncLifetime
         var scan = Path.Combine(dir, "tilted.pdf");
         var source = Path.Combine(dir, "turned.pdf");
         var target = Path.Combine(dir, "turned-straight.pdf");
-        await _pdfium.CreateImageDocumentAsync(new[] { ScanPage(3.0) }, scan, CancellationToken.None);
-        await using (var handle = await _pdfium.OpenAsync(scan, null, CancellationToken.None))
-            await _pdfium.ComposeAsync(new[] { new ComposedPage(handle, 0, 1, Array.Empty<PageOverlay>()) },
+        await _engine.CreateImageDocumentAsync(new[] { ScanPage(3.0) }, scan, CancellationToken.None);
+        await using (var handle = await _engine.OpenAsync(scan, null, CancellationToken.None))
+            await _engine.ComposeAsync(new[] { new ComposedPage(handle, 0, 1, Array.Empty<PageOverlay>()) },
                 source, CancellationToken.None);
 
-        var before = await _pdfium.MeasureSkewAsync(source, null, null, CancellationToken.None);
+        var before = await _engine.MeasureSkewAsync(source, null, null, CancellationToken.None);
         Assert.True(Math.Abs(before[0].AngleDegrees + 3.0) < 0.4, $"Найдено {before[0].AngleDegrees:0.00}°.");
 
-        var stats = await _pdfium.EnhanceScansAsync(source, null, target,
+        var stats = await _engine.EnhanceScansAsync(source, null, target,
             new ScanEnhanceOptions(Deskew: true, Despeckle: false), null, CancellationToken.None);
         Assert.Equal(1, stats.PagesStraightened);
 
-        var after = await _pdfium.MeasureSkewAsync(target, null, null, CancellationToken.None);
+        var after = await _engine.MeasureSkewAsync(target, null, null, CancellationToken.None);
         Assert.True(Math.Abs(after[0].AngleDegrees) < 0.4, $"После выравнивания осталось {after[0].AngleDegrees:0.00}°.");
 
         // Середина «текста» на месте: поворот шёл вокруг центра видимой страницы.
-        await using var original = await _pdfium.OpenAsync(source, null, CancellationToken.None);
-        await using var result = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var original = await _engine.OpenAsync(source, null, CancellationToken.None);
+        await using var result = await _engine.OpenAsync(target, null, CancellationToken.None);
         var (x0, y0) = InkCentre(await original.RenderPageAsync(0, 280, 200, 0, CancellationToken.None));
         var (x1, y1) = InkCentre(await result.RenderPageAsync(0, 280, 200, 0, CancellationToken.None));
         Assert.True(Math.Abs(x0 - x1) < 3 && Math.Abs(y0 - y1) < 3,
@@ -155,9 +154,9 @@ public sealed class ScanEnhanceTests : IAsyncLifetime
         var dir = NewDir();
         var source = Path.Combine(dir, "ok.pdf");
         var target = Path.Combine(dir, "ok-out.pdf");
-        await _pdfium.CreateImageDocumentAsync(new[] { ScanPage(0) }, source, CancellationToken.None);
+        await _engine.CreateImageDocumentAsync(new[] { ScanPage(0) }, source, CancellationToken.None);
 
-        var stats = await _pdfium.EnhanceScansAsync(source, null, target,
+        var stats = await _engine.EnhanceScansAsync(source, null, target,
             new ScanEnhanceOptions(Deskew: true, Despeckle: false), null, CancellationToken.None);
 
         Assert.Equal(1, stats.PagesProcessed);
@@ -170,24 +169,24 @@ public sealed class ScanEnhanceTests : IAsyncLifetime
         var dir = NewDir();
         var source = Path.Combine(dir, "with-text.pdf");
         var target = Path.Combine(dir, "with-text-out.pdf");
-        await _pdfium.CreateImageDocumentAsync(new[] { ScanPage(2.0) }, source, CancellationToken.None);
+        await _engine.CreateImageDocumentAsync(new[] { ScanPage(2.0) }, source, CancellationToken.None);
 
         // Поверх скана — текстовый слой, как после распознавания.
         var withText = Path.Combine(dir, "layered.pdf");
-        await using (var handle = await _pdfium.OpenAsync(source, null, CancellationToken.None))
+        await using (var handle = await _engine.OpenAsync(source, null, CancellationToken.None))
         {
             var page = new ComposedPage(handle, 0, 0, new PageOverlay[]
             {
                 new TextOverlay("Накладная № 42", 100, 700, 14, 0xFF000000, 0),
             });
-            await _pdfium.ComposeAsync(new[] { page }, withText, CancellationToken.None);
+            await _engine.ComposeAsync(new[] { page }, withText, CancellationToken.None);
         }
 
-        var stats = await _pdfium.EnhanceScansAsync(withText, null, target,
+        var stats = await _engine.EnhanceScansAsync(withText, null, target,
             new ScanEnhanceOptions(Deskew: true, Despeckle: false), null, CancellationToken.None);
         Assert.Equal(1, stats.PagesStraightened);
 
-        await using var result = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var result = await _engine.OpenAsync(target, null, CancellationToken.None);
         var text = await result.GetPageTextAsync(0, CancellationToken.None);
         Assert.Contains("Накладная", text);
     }
@@ -201,16 +200,16 @@ public sealed class ScanEnhanceTests : IAsyncLifetime
             Speck(page, 40 + i * 15, 30);
         var source = Path.Combine(dir, "dirty.pdf");
         var target = Path.Combine(dir, "clean.pdf");
-        await _pdfium.CreateImageDocumentAsync(new[] { page }, source, CancellationToken.None);
+        await _engine.CreateImageDocumentAsync(new[] { page }, source, CancellationToken.None);
 
-        var stats = await _pdfium.EnhanceScansAsync(source, null, target,
+        var stats = await _engine.EnhanceScansAsync(source, null, target,
             new ScanEnhanceOptions(Deskew: false, Despeckle: true), null, CancellationToken.None);
 
         Assert.Equal(1, stats.ImagesCleaned);
         Assert.True(stats.SpecklesRemoved >= 55, $"Удалено {stats.SpecklesRemoved} пятен из 60.");
 
         // Верхняя полоса страницы обязана стать чистой, а текст — остаться.
-        await using var doc = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(target, null, CancellationToken.None);
         var render = await doc.RenderPageAsync(0, 1000, 1400, 0, CancellationToken.None);
         var dirtyRow = 0;
         for (var x = 0; x < 1000; x++)
@@ -238,10 +237,10 @@ public sealed class ScanEnhanceTests : IAsyncLifetime
         }
         var source = Path.Combine(dir, "logo.pdf");
         var target = Path.Combine(dir, "logo-out.pdf");
-        await _pdfium.CreateImageDocumentAsync(
+        await _engine.CreateImageDocumentAsync(
             new[] { new ImagePageSpec(logo, 80, 80, 595, 842) }, source, CancellationToken.None);
 
-        var stats = await _pdfium.EnhanceScansAsync(source, null, target,
+        var stats = await _engine.EnhanceScansAsync(source, null, target,
             new ScanEnhanceOptions(Deskew: false, Despeckle: true), null, CancellationToken.None);
 
         // Картинка занимает всю страницу по размещению, но она крошечная в

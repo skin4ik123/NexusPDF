@@ -1,7 +1,6 @@
 using NexusPdf.Application;
 using NexusPdf.Domain;
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -13,15 +12,15 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class OverlayLayerTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string TempPdf(params PdfFixture.PageSpec[] pages)
     {
@@ -72,7 +71,7 @@ public sealed class OverlayLayerTests : IAsyncLifetime
     public async Task Layer_Over_The_Page_Looks_Like_The_Full_Redraw(int pageRotate, int extraTurns)
     {
         var path = TempPdf(new PdfFixture.PageSpec(612, 792, Rotate: pageRotate, Text: "KEEP THIS TEXT"));
-        await using var handle = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var handle = await _engine.OpenAsync(path, null, CancellationToken.None);
         var size = handle.Info.Pages[0];
         var displayedWidth = extraTurns % 2 == 0 ? size.WidthPoints : size.HeightPoints;
         var displayedHeight = extraTurns % 2 == 0 ? size.HeightPoints : size.WidthPoints;
@@ -80,9 +79,9 @@ public sealed class OverlayLayerTests : IAsyncLifetime
         var height = (int)Math.Round(displayedHeight);
         var marks = Marks(extraTurns);
 
-        var full = await _pdfium.RenderPageWithOverlaysAsync(handle, 0, extraTurns, marks, width, height, CancellationToken.None);
+        var full = await _engine.RenderPageWithOverlaysAsync(handle, 0, extraTurns, marks, width, height, CancellationToken.None);
         var content = await handle.RenderPageAsync(0, width, height, extraTurns, CancellationToken.None);
-        var layer = await _pdfium.RenderOverlayLayerAsync(handle, 0, extraTurns, marks, width, height, CancellationToken.None);
+        var layer = await _engine.RenderOverlayLayerAsync(handle, 0, extraTurns, marks, width, height, CancellationToken.None);
         var composed = OverlayCompositor.BlendOver(content, layer);
 
         var differs = DifferentFraction(full, composed);
@@ -101,8 +100,8 @@ public sealed class OverlayLayerTests : IAsyncLifetime
         // До сохранения вымарка не была видна вовсе — человек не видел, что
         // именно будет уничтожено.
         var path = TempPdf(new PdfFixture.PageSpec(612, 792, Text: "SECRET"));
-        await using var handle = await _pdfium.OpenAsync(path, null, CancellationToken.None);
-        var layer = await _pdfium.RenderOverlayLayerAsync(handle, 0, 0,
+        await using var handle = await _engine.OpenAsync(path, null, CancellationToken.None);
+        var layer = await _engine.RenderOverlayLayerAsync(handle, 0, 0,
             new PageOverlay[] { new RedactionDraft(100, 100, 200, 60) }, 612, 792, CancellationToken.None);
 
         var o = 130 * layer.Stride + 200 * 4;
@@ -119,7 +118,7 @@ public sealed class OverlayLayerTests : IAsyncLifetime
         // Испечённая копия страницы для поиска и выделения раньше собиралась
         // после любой пометки — на тяжёлом чертеже это секунды на щелчок.
         var path = TempPdf(new PdfFixture.PageSpec(612, 792, Text: "SEARCHABLE"));
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             document.Session.Apply(new AddOverlayOperation(0, Marks(0)[0]));

@@ -159,7 +159,7 @@ public static class ImageCodecChooser
 
     /// <summary>
     /// Сколько займёт вариант без потерь. Считается честно — тем же Flate и по
-    /// тем же 24-битным RGB, которые запишет pdfium, — чтобы решение принималось
+    /// тем же 24-битным RGB, которые запишет движок, — чтобы решение принималось
     /// по измерению, а не по вере в эвристику.
     /// </summary>
     public static long EstimateLosslessBytes(byte[] bgra, int width, int height)

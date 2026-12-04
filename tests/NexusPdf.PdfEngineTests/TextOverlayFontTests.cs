@@ -1,5 +1,4 @@
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -10,15 +9,15 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class TextOverlayFontTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string NewDir()
     {
@@ -34,16 +33,16 @@ public sealed class TextOverlayFontTests : IAsyncLifetime
         File.WriteAllBytes(sourcePath, PdfFixture.Build(new PdfFixture.PageSpec(612, 792, Text: "")));
 
         var outPath = Path.Combine(dir, $"text-{family}-{bold}-{italic}.pdf");
-        await using (var source = await _pdfium.OpenAsync(sourcePath, null, CancellationToken.None))
+        await using (var source = await _engine.OpenAsync(sourcePath, null, CancellationToken.None))
         {
             var overlay = new TextOverlay(
                 "Проверка шрифта", 72, 100, 24, 0xFF000000, 0, family, bold, italic);
-            await _pdfium.ComposeAsync(
+            await _engine.ComposeAsync(
                 new[] { new ComposedPage(source, 0, 0, new PageOverlay[] { overlay }) },
                 outPath, CancellationToken.None);
         }
 
-        await using var doc = await _pdfium.OpenAsync(outPath, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(outPath, null, CancellationToken.None);
         return await doc.GetTextObjectAtAsync(0, 0, 100, 112, CancellationToken.None);
     }
 

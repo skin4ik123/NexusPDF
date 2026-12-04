@@ -70,7 +70,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     public string AccessibleName => Localization.Loc.F(
         IsDirty ? "A11yTabItemDirty" : "A11yTabItem", Title, PageCount);
 
-    /// <summary>Правки форм идут напрямую в pdfium-документ мимо DocumentSession —
+    /// <summary>Правки форм идут напрямую в документ движка мимо DocumentSession —
     /// без этого флага закрытие вкладки тихо теряло бы введённые значения.</summary>
     private bool _formModified;
 
@@ -1056,7 +1056,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         RebuildPages(); // растры перечитываются с полями/новыми значениями
     }
 
-    /// <summary>Запрос показа собственного выпадающего списка combo/list-поля (pdfium попапов не рисует).</summary>
+    /// <summary>Запрос показа собственного выпадающего списка combo/list-поля (движок попапов не рисует).</summary>
     public sealed record FormComboRequest(PageViewModel Page, NexusPdf.Pdf.Abstractions.PdfComboInfo Combo, double DpiScale);
 
     public event EventHandler<FormComboRequest>? FormComboRequested;
@@ -1067,7 +1067,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         // Формы принадлежат первичному источнику; вставленные чужие страницы не интерактивны.
         if (page.PageRef.SourceId != Document.PrimarySourceId) return;
 
-        // Выпадающие списки рисуем сами: у pdfium нет собственных попапов.
+        // Выпадающие списки рисуем сами: у движка нет собственных попапов.
         var combo = await Document.PrimaryHandle.GetFormComboAtAsync(
             page.PageRef.SourcePageIndex, page.PageRef.RotationOffset, xPt, yPt, CancellationToken.None);
         if (combo != null)

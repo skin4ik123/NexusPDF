@@ -1,5 +1,4 @@
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -11,15 +10,15 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class OcrEditableLayerTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string NewDir()
     {
@@ -39,14 +38,14 @@ public sealed class OcrEditableLayerTests : IAsyncLifetime
         File.WriteAllBytes(sourcePath, PdfFixture.Build(new PdfFixture.PageSpec(612, 792, Text: "")));
 
         var outPath = Path.Combine(dir, "editable.pdf");
-        await using (var source = await _pdfium.OpenAsync(sourcePath, null, CancellationToken.None))
+        await using (var source = await _engine.OpenAsync(sourcePath, null, CancellationToken.None))
         {
             var layer = new OcrEditableTextOverlay(new[]
             {
                 new OcrTextLine(low, 72, 100, BoxWidth, BoxHeight),
                 new OcrTextLine(tall, 72, 200, BoxWidth, BoxHeight),
             });
-            await _pdfium.ComposeAsync(
+            await _engine.ComposeAsync(
                 new[] { new ComposedPage(source, 0, 0, new PageOverlay[] { layer }) },
                 outPath, CancellationToken.None);
         }
@@ -62,7 +61,7 @@ public sealed class OcrEditableLayerTests : IAsyncLifetime
         // обязана прийти от самих букв, а не от подгонки.
         var path = await ComposeTwoLinesAsync(dir, "ооо", "ЙЙЙ");
 
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
         var low = await doc.GetTextObjectAtAsync(
             0, 0, 72 + BoxWidth / 2, 100 + BoxHeight / 2, CancellationToken.None);
         var tall = await doc.GetTextObjectAtAsync(
@@ -91,7 +90,7 @@ public sealed class OcrEditableLayerTests : IAsyncLifetime
         var dir = NewDir();
         var path = await ComposeTwoLinesAsync(dir, "ооо", "ЙЙЙ");
 
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
         var low = await doc.GetTextObjectAtAsync(
             0, 0, 72 + BoxWidth / 2, 100 + BoxHeight / 2, CancellationToken.None);
 
@@ -129,19 +128,19 @@ public sealed class OcrEditableLayerTests : IAsyncLifetime
         }
 
         var outPath = Path.Combine(dir, "patched.pdf");
-        await using (var source = await _pdfium.OpenAsync(sourcePath, null, CancellationToken.None))
+        await using (var source = await _engine.OpenAsync(sourcePath, null, CancellationToken.None))
         {
             var layer = new OcrEditableTextOverlay(new[]
             {
                 new OcrTextLine("текст", 72, 100, BoxWidth, BoxHeight,
                     Patch: new OcrLinePatch(patch, patchW, patchH, 72, 100, BoxWidth, BoxHeight)),
             });
-            await _pdfium.ComposeAsync(
+            await _engine.ComposeAsync(
                 new[] { new ComposedPage(source, 0, 0, new PageOverlay[] { layer }) },
                 outPath, CancellationToken.None);
         }
 
-        await using var doc = await _pdfium.OpenAsync(outPath, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(outPath, null, CancellationToken.None);
         var image = await doc.RenderPageAsync(0, 612, 792, 0, CancellationToken.None);
 
         var red = 0;

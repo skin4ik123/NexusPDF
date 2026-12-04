@@ -25,7 +25,7 @@ public sealed record FormScriptDocument(
 /// <summary>
 /// Виджет поля (или узел-контейнер с <see cref="KidIds"/>) в том виде, в каком
 /// его ждёт библиотека скриптов. <see cref="Id"/> — «p{страница}a{номер в
-/// /Annots}» для виджета: так виджет находится и в PDFium; контейнер — «c{объект}».
+/// /Annots}» для виджета: номер, по которому виджет находится на странице; контейнер — «c{объект}».
 /// </summary>
 public sealed record FormScriptObject(
     string Id,

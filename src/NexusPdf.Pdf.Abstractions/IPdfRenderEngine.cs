@@ -364,7 +364,7 @@ public interface IPdfDocumentHandle : IAsyncDisposable
 
     /// <summary>
     /// Сообщение скрипта формы человеку (app.alert: «значение должно быть не
-    /// больше вместимости танка»). Приходит на PDFium-потоке — показывать
+    /// больше вместимости танка»). Приходит на потоке движка — показывать
     /// через диспетчер интерфейса, не задерживая ввод.
     /// </summary>
     event EventHandler<string>? FormScriptMessage;

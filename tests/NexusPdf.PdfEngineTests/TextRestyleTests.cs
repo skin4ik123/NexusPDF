@@ -1,26 +1,25 @@
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
 /// <summary>
 /// Смена ОФОРМЛЕНИЯ существующей строки: гарнитуры, кегля, цвета.
 ///
-/// Установить шрифт существующему объекту PDFium не даёт, поэтому объект
+/// Шрифт существующего объекта на месте не меняется, поэтому объект
 /// заменяется новым на том же месте, с его матрицей и на той же позиции в
 /// порядке рисования. Проверяется именно это: текст не уезжает и не пропадает.
 /// </summary>
 public sealed class TextRestyleTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string NewDir()
     {
@@ -41,16 +40,16 @@ public sealed class TextRestyleTests : IAsyncLifetime
             new PdfFixture.PageSpec(612, 792, Text: "ORIGINALTEXT")));
 
         var outPath = Path.Combine(dir, "restyled.pdf");
-        await using (var doc = await _pdfium.OpenAsync(source, null, CancellationToken.None))
+        await using (var doc = await _engine.OpenAsync(source, null, CancellationToken.None))
         {
             var found = await doc.GetTextObjectAtAsync(0, 0, ProbeX, ProbeY, CancellationToken.None);
             Assert.NotNull(found);
-            await _pdfium.ComposeAsync(
+            await _engine.ComposeAsync(
                 new[] { new ComposedPage(doc, 0, 0, new PageOverlay[] { replace(found!) }) },
                 outPath, CancellationToken.None);
         }
 
-        await using var result = await _pdfium.OpenAsync(outPath, null, CancellationToken.None);
+        await using var result = await _engine.OpenAsync(outPath, null, CancellationToken.None);
         return await result.GetTextObjectAtAsync(0, 0, ProbeX, ProbeY, CancellationToken.None);
     }
 
@@ -65,7 +64,7 @@ public sealed class TextRestyleTests : IAsyncLifetime
         var source = Path.Combine(dir, "probe.pdf");
         File.WriteAllBytes(source, PdfFixture.Build(
             new PdfFixture.PageSpec(612, 792, Text: "ORIGINALTEXT")));
-        await using (var doc = await _pdfium.OpenAsync(source, null, CancellationToken.None))
+        await using (var doc = await _engine.OpenAsync(source, null, CancellationToken.None))
             before = await doc.GetTextObjectAtAsync(0, 0, ProbeX, ProbeY, CancellationToken.None);
 
         var after = await RestyleAsync(dir, found => new TextObjectReplacement(

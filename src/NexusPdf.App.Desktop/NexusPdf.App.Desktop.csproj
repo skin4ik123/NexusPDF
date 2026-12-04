@@ -44,6 +44,10 @@
     <!-- Прямая ссылка нужна ради нативных x64-библиотек: пакет Tesseract
          копирует их через build/-targets, которые не текут транзитивно. -->
     <PackageReference Include="Tesseract" Version="5.2.0" />
+    <!-- Только нативная pdfium.dll для обработчика эскизов Проводника
+         (NexusPdf.ShellThumbnail ищет её рядом с собой). Сама программа
+         работает с PDF через MuPDF. -->
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="157.0.8100" IncludeAssets="native;build;buildTransitive" />
   </ItemGroup>
 
   <ItemGroup>
@@ -56,7 +60,6 @@
     <ProjectReference Include="..\NexusPdf.Domain\NexusPdf.Domain.csproj" />
     <ProjectReference Include="..\NexusPdf.Infrastructure\NexusPdf.Infrastructure.csproj" />
     <ProjectReference Include="..\NexusPdf.Pdf.Abstractions\NexusPdf.Pdf.Abstractions.csproj" />
-    <ProjectReference Include="..\NexusPdf.Pdf.Pdfium\NexusPdf.Pdf.Pdfium.csproj" />
     <ProjectReference Include="..\NexusPdf.Pdf.Qpdf\NexusPdf.Pdf.Qpdf.csproj" />
     <ProjectReference Include="..\NexusPdf.Ocr.Paddle\NexusPdf.Ocr.Paddle.csproj" />
     <ProjectReference Include="..\NexusPdf.Ux\NexusPdf.Ux.csproj" />

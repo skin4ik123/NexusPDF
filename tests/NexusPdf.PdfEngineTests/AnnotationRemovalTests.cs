@@ -1,22 +1,21 @@
 using NexusPdf.Application;
 using NexusPdf.Domain;
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
 /// <summary>Удаление существующих аннотаций файла: пометка в сессии → компоновка без них.</summary>
 public sealed class AnnotationRemovalTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     /// <summary>Файл с двумя НАСТОЯЩИМИ аннотациями-заметками (запечёнными нашим же движком).</summary>
     private async Task<string> BuildAnnotatedAsync(string dir)
@@ -24,9 +23,9 @@ public sealed class AnnotationRemovalTests : IAsyncLifetime
         var basePath = Path.Combine(dir, "base.pdf");
         File.WriteAllBytes(basePath, PdfFixture.Build(new PdfFixture.PageSpec(612, 792)));
         var annotated = Path.Combine(dir, "annotated.pdf");
-        await using (var source = await _pdfium.OpenAsync(basePath, null, CancellationToken.None))
+        await using (var source = await _engine.OpenAsync(basePath, null, CancellationToken.None))
         {
-            await _pdfium.ComposeAsync(
+            await _engine.ComposeAsync(
                 new[]
                 {
                     new ComposedPage(source, 0, 0, new PageOverlay[]
@@ -47,7 +46,7 @@ public sealed class AnnotationRemovalTests : IAsyncLifetime
         Directory.CreateDirectory(dir);
         var path = await BuildAnnotatedAsync(dir);
 
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             var annotations = await document.PrimaryHandle.GetAnnotationsAsync(0, CancellationToken.None);
@@ -64,9 +63,9 @@ public sealed class AnnotationRemovalTests : IAsyncLifetime
             Assert.Single(document.Session.Model.Pages[0].RemovedAnnotationList);
 
             var saved = Path.Combine(dir, "without-first.pdf");
-            await new SaveService(_pdfium).SaveCopyAsync(document, saved, CancellationToken.None);
+            await new SaveService(_engine).SaveCopyAsync(document, saved, CancellationToken.None);
 
-            await using var reopened = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+            await using var reopened = await _engine.OpenAsync(saved, null, CancellationToken.None);
             var remaining = await reopened.GetAnnotationsAsync(0, CancellationToken.None);
             var note = Assert.Single(remaining);
             Assert.Equal("Вторая заметка", note.Contents);
@@ -89,7 +88,7 @@ public sealed class AnnotationRemovalTests : IAsyncLifetime
         var path = Path.Combine(dir, "acrobat-note.pdf");
         File.WriteAllBytes(path, System.Text.Encoding.Latin1.GetBytes(raw));
 
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             var annotations = await document.PrimaryHandle.GetAnnotationsAsync(0, CancellationToken.None);
@@ -98,12 +97,12 @@ public sealed class AnnotationRemovalTests : IAsyncLifetime
 
             document.Session.Apply(new RemoveExistingAnnotationOperation(0, note.AnnotIndex));
             var saved = Path.Combine(dir, "no-note.pdf");
-            await new SaveService(_pdfium).SaveCopyAsync(document, saved, CancellationToken.None);
+            await new SaveService(_engine).SaveCopyAsync(document, saved, CancellationToken.None);
 
             // Ни заметки, ни попапа в /Annots страницы. (Мёртвый объект-сирота
             // в файле допустим — SaveAsCopy копирует таблицу объектов целиком;
             // важно, что из массива аннотаций страницы вычищены ОБА.)
-            await using var reopened = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+            await using var reopened = await _engine.OpenAsync(saved, null, CancellationToken.None);
             Assert.Empty(await reopened.GetAnnotationsAsync(0, CancellationToken.None));
             var bytes = System.Text.Encoding.Latin1.GetString(await File.ReadAllBytesAsync(saved));
             var annots = System.Text.RegularExpressions.Regex.Match(bytes, @"/Annots\s*\[([^\]]*)\]");
@@ -119,7 +118,7 @@ public sealed class AnnotationRemovalTests : IAsyncLifetime
         Directory.CreateDirectory(dir);
         var path = await BuildAnnotatedAsync(dir);
 
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             // Дубль страницы: копия 1 теряет первую заметку, копия 2 сохраняет обе.
@@ -130,9 +129,9 @@ public sealed class AnnotationRemovalTests : IAsyncLifetime
             document.Session.Apply(new RemoveExistingAnnotationOperation(0, first.AnnotIndex));
 
             var saved = Path.Combine(dir, "dup.pdf");
-            await new SaveService(_pdfium).SaveCopyAsync(document, saved, CancellationToken.None);
+            await new SaveService(_engine).SaveCopyAsync(document, saved, CancellationToken.None);
 
-            await using var reopened = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+            await using var reopened = await _engine.OpenAsync(saved, null, CancellationToken.None);
             Assert.Equal(2, reopened.Info.PageCount);
             var pageOne = await reopened.GetAnnotationsAsync(0, CancellationToken.None);
             var pageTwo = await reopened.GetAnnotationsAsync(1, CancellationToken.None);
@@ -149,7 +148,7 @@ public sealed class AnnotationRemovalTests : IAsyncLifetime
         Directory.CreateDirectory(dir);
         var path = await BuildAnnotatedAsync(dir);
 
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             var annotations = await document.PrimaryHandle.GetAnnotationsAsync(0, CancellationToken.None);
@@ -157,9 +156,9 @@ public sealed class AnnotationRemovalTests : IAsyncLifetime
                 document.Session.Apply(new RemoveExistingAnnotationOperation(0, annotation.AnnotIndex));
 
             var saved = Path.Combine(dir, "clean.pdf");
-            await new SaveService(_pdfium).SaveCopyAsync(document, saved, CancellationToken.None);
+            await new SaveService(_engine).SaveCopyAsync(document, saved, CancellationToken.None);
 
-            await using var reopened = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+            await using var reopened = await _engine.OpenAsync(saved, null, CancellationToken.None);
             Assert.Empty(await reopened.GetAnnotationsAsync(0, CancellationToken.None));
         }
     }

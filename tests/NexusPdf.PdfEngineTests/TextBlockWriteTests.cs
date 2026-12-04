@@ -5,7 +5,6 @@ using NexusPdf.Application;
 using NexusPdf.Domain;
 using NexusPdf.Pdf.Abstractions;
 using NexusPdf.Pdf.Abstractions.TextBlocks;
-using NexusPdf.Pdf.Pdfium;
 using NexusPdf.Signing;
 using NexusPdf.TestSupport;
 
@@ -21,7 +20,7 @@ public sealed class TextBlockWriteTests : IAsyncLifetime
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", "tb-write-" + Guid.NewGuid().ToString("N"));
     private FontCatalog _fonts = null!;
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
@@ -32,13 +31,13 @@ public sealed class TextBlockWriteTests : IAsyncLifetime
         File.WriteAllBytes(Path.Combine(fontDir, "pair.ttc"), TinyFontBuilder.BuildCollection(
             TinyFontBuilder.Build(new TinyFontSpec("Pair One")), TinyFontBuilder.Build(new TinyFontSpec("Pair Two"))));
         _fonts = FontCatalog.Scan([TestFontPaths.Directory, fontDir]);
-        _pdfium = TestEngine.Create(_fonts);
+        _engine = TestEngine.Create(_fonts);
         return Task.CompletedTask;
     }
 
     public async Task DisposeAsync()
     {
-        await _pdfium.DisposeAsync();
+        await _engine.DisposeAsync();
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
     }
 
@@ -62,8 +61,8 @@ public sealed class TextBlockWriteTests : IAsyncLifetime
     private async Task<string> ComposeAsync(string source, params PageOverlay[][] overlaysByPage)
     {
         var target = Path.Combine(_dir, "out-" + Guid.NewGuid().ToString("N") + ".pdf");
-        await using var doc = await _pdfium.OpenAsync(source, null, CancellationToken.None);
-        await _pdfium.ComposeAsync(
+        await using var doc = await _engine.OpenAsync(source, null, CancellationToken.None);
+        await _engine.ComposeAsync(
             overlaysByPage.Select((overlays, i) => new ComposedPage(doc, i, 0, overlays)).ToList(),
             target, CancellationToken.None);
         return target;
@@ -87,13 +86,13 @@ public sealed class TextBlockWriteTests : IAsyncLifetime
     {
         var path = Source();
         var saved = Path.Combine(_dir, "saved.pdf");
-        await using (var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None))
+        await using (var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None))
         {
             document.Session.Apply(new AddOverlayOperation(0, Block(40, 40, 0, "First paragraph", "Second one")));
-            await new SaveService(_pdfium).SaveAsAsync(document, saved, keepBackup: false, CancellationToken.None);
+            await new SaveService(_engine).SaveAsAsync(document, saved, keepBackup: false, CancellationToken.None);
         }
 
-        await using var reopened = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+        await using var reopened = await _engine.OpenAsync(saved, null, CancellationToken.None);
         var text = await reopened.GetPageTextAsync(0, CancellationToken.None);
         Assert.Contains("First paragraph", text);
         Assert.Contains("Second one", text);
@@ -106,7 +105,7 @@ public sealed class TextBlockWriteTests : IAsyncLifetime
         var layout = TextBlockLayout.Compute(block, _fonts);
         var saved = await ComposeAsync(Source(), [block]);
 
-        await using var doc = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(saved, null, CancellationToken.None);
         foreach (var piece in layout.Lines.SelectMany(l => l.Pieces).Where(p => p.Text.Trim().Length > 0))
         {
             var (x, y) = InkCentre(piece);
@@ -139,7 +138,7 @@ public sealed class TextBlockWriteTests : IAsyncLifetime
         var (lx, ly) = InkCentre(piece);
         var (x, y) = ToDisplayed(block, layout, lx, ly);
 
-        await using var doc = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(saved, null, CancellationToken.None);
         var found = await doc.GetTextObjectAtAsync(0, 0, x, y, CancellationToken.None);
 
         Assert.NotNull(found);
@@ -155,7 +154,7 @@ public sealed class TextBlockWriteTests : IAsyncLifetime
         var layout = TextBlockLayout.Compute(block, _fonts);
         var saved = await ComposeAsync(Source(), [block]);
 
-        await using var doc = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(saved, null, CancellationToken.None);
         Assert.Contains("aЖb", (await doc.GetPageTextAsync(0, CancellationToken.None)).Replace(" ", ""));
 
         var pieces = layout.Lines[0].Pieces;
@@ -183,7 +182,7 @@ public sealed class TextBlockWriteTests : IAsyncLifetime
         var under = layout.Decorations.MaxBy(d => d.YPt)!;
         var strike = layout.Decorations.MinBy(d => d.YPt)!;
 
-        await using var doc = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(saved, null, CancellationToken.None);
         var render = await doc.RenderPageAsync(0, 400, 300, 0, CancellationToken.None);
         byte Pixel(double x, double y) => render.Bgra[(long)(int)y * render.Stride + (int)x * 4];
 
@@ -215,20 +214,20 @@ public sealed class TextBlockWriteTests : IAsyncLifetime
         Assert.True(Assert.Single(await PdfSignatureInspector.InspectAsync(signed, CancellationToken.None)).IsCryptoValid);
 
         var edited = Path.Combine(_dir, "signed-edited.pdf");
-        await using (var document = await OpenedDocument.OpenAsync(_pdfium, signed, null, CancellationToken.None))
+        await using (var document = await OpenedDocument.OpenAsync(_engine, signed, null, CancellationToken.None))
         {
             document.Session.Apply(new AddOverlayOperation(0, Block(60, 300, 0, "Added after signing")));
-            var result = await new SaveService(_pdfium).SaveAsAsync(document, edited, keepBackup: false, CancellationToken.None);
+            var result = await new SaveService(_engine).SaveAsAsync(document, edited, keepBackup: false, CancellationToken.None);
             Assert.True(result.SignaturesPreserved);
         }
 
-        // Дописывание PDFium повторяет словарь подписи в своём разделе, и
+        // Дописанный раздел может повторять словарь подписи, и тогда
         // проверка видит его дважды (так и с обычной надписью) — важно, что
         // подписанные байты целы и каждая находка проверяется.
         var signatures = await PdfSignatureInspector.InspectAsync(edited, CancellationToken.None);
         Assert.NotEmpty(signatures);
         Assert.All(signatures, s => Assert.True(s.IsCryptoValid, s.Error));
-        await using var reopened = await _pdfium.OpenAsync(edited, null, CancellationToken.None);
+        await using var reopened = await _engine.OpenAsync(edited, null, CancellationToken.None);
         Assert.Contains("Added after signing", await reopened.GetPageTextAsync(0, CancellationToken.None));
     }
 
@@ -240,7 +239,7 @@ public sealed class TextBlockWriteTests : IAsyncLifetime
         var overlay = new TextOverlay("Pair text", 40, 40, 20, 0xFF000000, 0, "Pair Two", false, false);
         var saved = await ComposeAsync(Source(), [overlay]);
 
-        await using var doc = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(saved, null, CancellationToken.None);
         var found = await doc.GetTextObjectAtAsync(0, 0, 50, 50, CancellationToken.None);
         Assert.NotNull(found);
         Assert.Equal("Pair text", found!.Text);
@@ -255,7 +254,7 @@ public sealed class TextBlockWriteTests : IAsyncLifetime
         var overlay = new TextOverlay("Привет", 40, 40, 20, 0xFF000000, 0, "Latin500", false, false);
         var saved = await ComposeAsync(Source(), [overlay]);
 
-        await using var doc = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(saved, null, CancellationToken.None);
         var found = await doc.GetTextObjectAtAsync(0, 0, 50, 50, CancellationToken.None);
         Assert.NotNull(found);
         Assert.Equal("Привет", found!.Text);
@@ -263,7 +262,7 @@ public sealed class TextBlockWriteTests : IAsyncLifetime
 
         // Латиница тем же шрифтом им и пишется.
         var latin = await ComposeAsync(Source(), [new TextOverlay("Hello", 40, 40, 20, 0xFF000000, 0, "Latin500", false, false)]);
-        await using var latinDoc = await _pdfium.OpenAsync(latin, null, CancellationToken.None);
+        await using var latinDoc = await _engine.OpenAsync(latin, null, CancellationToken.None);
         Assert.Contains("Latin500", (await latinDoc.GetTextObjectAtAsync(0, 0, 50, 50, CancellationToken.None))!.FontName);
     }
 
@@ -299,7 +298,7 @@ public sealed class TextBlockWriteTests : IAsyncLifetime
         // Свой блок на скане не делает скан текстовой страницей: распознавание
         // его не пропускает, а дубль не возникает, потому что блок не попадает
         // в распознаваемую картинку (OcrOwnTextTests).
-        await using var document = await OpenedDocument.OpenAsync(_pdfium, Source(), null, CancellationToken.None);
+        await using var document = await OpenedDocument.OpenAsync(_engine, Source(), null, CancellationToken.None);
         document.Session.Apply(new AddOverlayOperation(0, block));
         Assert.False(await new OcrService(null!).PageAlreadyHasTextAsync(document, 0, CancellationToken.None));
     }

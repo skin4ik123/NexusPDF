@@ -52,9 +52,6 @@ public sealed partial class MuPdfRenderEngine : IPdfRenderEngine
             }
         }, ct);
 
-    internal static NotSupportedException Pending(string what) =>
-        new($"MuPDF: «{what}» ещё не перенесено.");
-
     public Task<ScanEnhanceStats> EnhanceScansAsync(
         string sourcePath, string? password, string targetPath,
         ScanEnhanceOptions options, IProgress<int>? progress, CancellationToken ct) =>

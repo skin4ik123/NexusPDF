@@ -21,7 +21,6 @@ using NexusPdf.Export;
 using NexusPdf.Infrastructure;
 using NexusPdf.Pdf.Abstractions;
 using NexusPdf.Pdf.Abstractions.TextBlocks;
-using NexusPdf.Pdf.Pdfium;
 using NexusPdf.Printing;
 using NexusPdf.Ux;
 
@@ -84,7 +83,7 @@ internal static class Program
     private static async Task AuditAsync()
     {
         var settings = new AppSettings { Language = "ru", Theme = "light", SingleInstance = false };
-        _services = new AppServices(new PdfiumRenderEngine(), settings,
+        _services = new AppServices(new NexusPdf.Pdf.MuPdf.Engine.MuPdfRenderEngine(), settings,
             new JsonSettingsStore(Path.Combine(_output, "settings.json")));
         _main = WindowManager.OpenWindow(_services, null);
         await Task.Delay(350);
@@ -957,7 +956,7 @@ internal static class Program
             "A form page is described as fields rather than a scan");
         await WaitForReaderAsync();
         Capture(_main, "main-filled-form");
-        // PDFium commits the edit buffer when focus leaves the field. Check
+        // The form session commits the edit buffer when focus leaves the field. Check
         // committed values without interrupting the actual Tab/Shift+Tab flow.
         var typedFields = await form.Document.PrimaryHandle.GetFormFieldValuesAsync(0, CancellationToken.None);
         Results.Add(new { Kind = "form-values", Fields = typedFields.Select(field => new { field.Name, field.Value }).ToArray() });

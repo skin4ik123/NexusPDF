@@ -1,6 +1,5 @@
 using NexusPdf.Pdf.Abstractions;
 using NexusPdf.Pdf.MuPdf;
-using NexusPdf.Pdf.Pdfium;
 using Mu = MuPDF.NET;
 
 namespace NexusPdf.PdfEngineTests;
@@ -14,10 +13,10 @@ namespace NexusPdf.PdfEngineTests;
 public sealed class MuPdfScanCompressionTests : IAsyncLifetime
 {
     private readonly MuPdfCompressionEngine _mupdf = new();
-    private readonly IPdfRenderEngine _pdfium = TestEngine.Create();
+    private readonly IPdfRenderEngine _engine = TestEngine.Create();
 
     public Task InitializeAsync() => Task.CompletedTask;
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private const float A4Width = 595, A4Height = 842;
 
@@ -148,8 +147,8 @@ public sealed class MuPdfScanCompressionTests : IAsyncLifetime
     private async Task<double> MeanDifference(string a, string b, int page = 0)
     {
         var (w, h) = (413, 585);
-        await using var da = await _pdfium.OpenAsync(a, null, CancellationToken.None);
-        await using var db = await _pdfium.OpenAsync(b, null, CancellationToken.None);
+        await using var da = await _engine.OpenAsync(a, null, CancellationToken.None);
+        await using var db = await _engine.OpenAsync(b, null, CancellationToken.None);
         var ra = await da.RenderPageAsync(page, w, h, 0, CancellationToken.None);
         var rb = await db.RenderPageAsync(page, w, h, 0, CancellationToken.None);
         double sum = 0;
@@ -171,8 +170,8 @@ public sealed class MuPdfScanCompressionTests : IAsyncLifetime
     private async Task<double> InkMismatch(string a, string b)
     {
         var (w, h) = (827, 1170);
-        await using var da = await _pdfium.OpenAsync(a, null, CancellationToken.None);
-        await using var db = await _pdfium.OpenAsync(b, null, CancellationToken.None);
+        await using var da = await _engine.OpenAsync(a, null, CancellationToken.None);
+        await using var db = await _engine.OpenAsync(b, null, CancellationToken.None);
         var ra = await da.RenderPageAsync(0, w, h, 0, CancellationToken.None);
         var rb = await db.RenderPageAsync(0, w, h, 0, CancellationToken.None);
         bool Ink(RenderedPageImage r, int x, int y) =>
@@ -201,7 +200,7 @@ public sealed class MuPdfScanCompressionTests : IAsyncLifetime
     private async Task<int> Blueness(string path, double fx, double fy)
     {
         var (w, h) = (827, 1170); // 100 DPI
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
         var r = await doc.RenderPageAsync(0, w, h, 0, CancellationToken.None);
         var best = int.MinValue;
         var (cx, cy) = ((int)(w * fx), (int)(h * fy));
@@ -265,7 +264,7 @@ public sealed class MuPdfScanCompressionTests : IAsyncLifetime
 
         Assert.Equal(0, result.Images?.LayeredScans ?? 0);
         Assert.Equal(0, result.Images?.BilevelScans ?? 0);
-        await using var doc = await _pdfium.OpenAsync(result.KeptOriginal ? source : target, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(result.KeptOriginal ? source : target, null, CancellationToken.None);
         var r = await doc.RenderPageAsync(0, 100, 141, 0, CancellationToken.None);
         var o = 5 * r.Stride + 5 * 4;
         Assert.True(r.Bgra[o + 2] - r.Bgra[o] > 30, "Жёлтая бумага обязана остаться жёлтой.");
@@ -307,7 +306,7 @@ public sealed class MuPdfScanCompressionTests : IAsyncLifetime
         // A4 из 1654 пикселей — это 199,99 DPI, а не «меньше 200».
         Assert.Equal(1, (result.Images?.LayeredScans ?? 0) + (result.Images?.BilevelScans ?? 0));
         Assert.Equal("200", result.Images?.TextDpi.ToString());
-        await using var doc = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(target, null, CancellationToken.None);
         Assert.Contains("Line 07 of the form", await doc.GetPageTextAsync(0, CancellationToken.None));
     }
 
@@ -323,7 +322,7 @@ public sealed class MuPdfScanCompressionTests : IAsyncLifetime
         var result = await Compress(source, target);
 
         Assert.Equal(1, result.Recompressed);
-        await using var doc = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(target, null, CancellationToken.None);
         Assert.Equal(3, doc.Info.PageCount);
         for (var p = 0; p < 3; p++)
         {

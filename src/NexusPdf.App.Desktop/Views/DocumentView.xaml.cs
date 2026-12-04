@@ -519,7 +519,7 @@ public partial class DocumentView : UserControl
         // Режим заполнения формы: щелчок по полю уходит в поле PDF. Мимо полей
         // документ ведёт себя как при чтении — выделяется текст, работают
         // ссылки и рука, — а набранное в поле фиксируется. Раньше любой
-        // щелчок в этом режиме уходил в pdfium, и выделить текст или
+        // щелчок в этом режиме уходил в движок PDF, и выделить текст или
         // подвинуть страницу было нельзя, пока не найдёшь, как выйти.
         if (_vm.IsFormMode && _vm.PendingOverlay == null &&
             e.ChangedButton == MouseButton.Left && FindPageAt(e.OriginalSource) is { } formHit)
@@ -532,7 +532,7 @@ public partial class DocumentView : UserControl
                 var xPt = formPos.X / formScale;
                 var yPt = formPos.Y / formScale;
                 var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
-                // Пока поля страницы не прочитаны, решает pdfium: так первый
+                // Пока поля страницы не прочитаны, решает движок: так первый
                 // щелчок после включения режима не промахивается.
                 if (!formPage.FormAreasLoaded || _vm.FormFieldAt(formPage, xPt, yPt) != null)
                 {
