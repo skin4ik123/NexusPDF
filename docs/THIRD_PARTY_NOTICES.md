@@ -3,9 +3,8 @@
 NexusPDF использует следующие компоненты. Полные тексты лицензий — по ссылкам
 SPDX; при сборке установщика этот файл включается в поставку.
 
-- **PDFium** — © The PDFium Authors. Лицензии Apache-2.0 и BSD-3-Clause.
+- **PDFium** (только эскизы PDF в Проводнике Windows) — © The PDFium Authors. Лицензии Apache-2.0 и BSD-3-Clause.
 - **pdfium-binaries** (сборки) — © Benoît Blanchon, Apache-2.0.
-- **PDFiumCore** — © Dtronix, MIT.
 - **.NET Runtime / WPF** — © Microsoft, MIT.
 - **CommunityToolkit.Mvvm** — © Microsoft, MIT.
 - **Microsoft.Extensions.DependencyInjection** — © Microsoft, MIT.

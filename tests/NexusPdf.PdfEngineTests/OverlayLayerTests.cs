@@ -113,6 +113,27 @@ public sealed class OverlayLayerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Pending_Redaction_Is_Shown_Next_To_A_Highlight_Too()
+    {
+        // Маркер рисуется полной перерисовкой страницы, а не слоем; вымарка
+        // рядом с ним обязана быть видна и там.
+        var path = TempPdf(new PdfFixture.PageSpec(612, 792, Text: "SECRET"));
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
+        await using (document)
+        {
+            document.Session.Apply(new AddOverlayOperation(0, new TextMarkupDraft(TextMarkupKind.Highlight,
+                new[] { new TextMarkupRect(60, 400, 200, 20) }, 0x80FFEB3B, "", "Тест")));
+            document.Session.Apply(new AddOverlayOperation(0, new RedactionDraft(100, 100, 200, 60)));
+            Assert.False(document.CanDrawOverlaysAsLayer(0));
+
+            var image = await document.RenderLogicalPageAsync(0, 612, 792, CancellationToken.None);
+            var o = 130 * image.Stride + 200 * 4;
+            Assert.True(image.Bgra[o] < 40 && image.Bgra[o + 1] < 40 && image.Bgra[o + 2] < 40,
+                "середина вымарки должна быть чёрной");
+        }
+    }
+
+    [Fact]
     public async Task Marks_Without_Text_Do_Not_Bake_A_Copy_Of_The_Page_For_Text()
     {
         // Испечённая копия страницы для поиска и выделения раньше собиралась
