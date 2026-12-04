@@ -27,8 +27,8 @@
   </ItemGroup>
 
   <!-- Классы тестов идут друг за другом, а не параллельно: каждый класс
-       поднимает свой движок с собственным потоком pdfium, а pdfium не
-       потокобезопасен — параллельные классы изредка роняли подпись на
+       поднимает свой движок с собственным потоком, а библиотека PDF не
+       потокобезопасна — параллельные классы изредка роняли подпись на
        самопроверке. В программе движок один, там этой проблемы нет. -->
   <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
@@ -40,7 +40,6 @@
     <ProjectReference Include="..\..\src\NexusPdf.Export\NexusPdf.Export.csproj" />
     <ProjectReference Include="..\..\src\NexusPdf.Pdf.MuPdf\NexusPdf.Pdf.MuPdf.csproj" />
     <ProjectReference Include="..\..\src\NexusPdf.FormScripts\NexusPdf.FormScripts.csproj" />
-    <ProjectReference Include="..\..\src\NexusPdf.Pdf.Pdfium\NexusPdf.Pdf.Pdfium.csproj" />
     <ProjectReference Include="..\..\src\NexusPdf.Domain\NexusPdf.Domain.csproj" />
     <ProjectReference Include="..\..\src\NexusPdf.Application\NexusPdf.Application.csproj" />
     <ProjectReference Include="..\..\src\NexusPdf.Printing\NexusPdf.Printing.csproj" />

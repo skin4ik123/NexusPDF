@@ -124,8 +124,12 @@ internal sealed partial class MuPdfOverlayWriter
                     case OcrEditableTextOverlay editable:
                         AddOcrEditableLayer(editable, extraAngle);
                         break;
+                    case RedactionDraft:
+                        // Вымарка применяется растеризацией при сохранении
+                        // (RedactionBaker); на экране её показывает ForDisplay.
+                        break;
                     default:
-                        throw MuPdfRenderEngine.Pending("правка «" + overlay.GetType().Name + "»");
+                        throw new PdfEngineException("Неизвестный вид правки: «" + overlay.GetType().Name + "».");
                 }
             }
             MuPdfContent.Append(_doc, _page, _content.ToString());

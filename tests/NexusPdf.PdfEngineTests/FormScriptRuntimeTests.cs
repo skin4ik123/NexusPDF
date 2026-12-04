@@ -4,7 +4,7 @@ using NexusPdf.Pdf.Abstractions;
 namespace NexusPdf.PdfEngineTests;
 
 /// <summary>
-/// Песочница скриптов форм сама по себе, без PDFium: что она отвечает на
+/// Песочница скриптов форм сама по себе, без движка PDF: что она отвечает на
 /// события и что не выпускает наружу.
 /// </summary>
 public sealed class FormScriptRuntimeTests

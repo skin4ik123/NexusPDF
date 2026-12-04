@@ -4,7 +4,6 @@ using NexusPdf.Application;
 using NexusPdf.Domain;
 using NexusPdf.Pdf.Abstractions;
 using NexusPdf.Pdf.Abstractions.TextBlocks;
-using NexusPdf.Pdf.Pdfium;
 using NexusPdf.Signing;
 using NexusPdf.TestSupport;
 
@@ -20,7 +19,7 @@ public sealed class ParagraphReplacementTests : IAsyncLifetime
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", "paragraph-" + Guid.NewGuid().ToString("N"));
     private FontCatalog _fonts = null!;
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     private const string ThreeParagraphs =
         "BT /F1 12 Tf 72 700 Td (First paragraph line one) Tj ET " +
@@ -34,13 +33,13 @@ public sealed class ParagraphReplacementTests : IAsyncLifetime
     {
         Directory.CreateDirectory(_dir);
         _fonts = FontCatalog.Scan([TestFontPaths.Directory]);
-        _pdfium = TestEngine.Create(_fonts);
+        _engine = TestEngine.Create(_fonts);
         return Task.CompletedTask;
     }
 
     public async Task DisposeAsync()
     {
-        await _pdfium.DisposeAsync();
+        await _engine.DisposeAsync();
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
     }
 
@@ -53,7 +52,7 @@ public sealed class ParagraphReplacementTests : IAsyncLifetime
 
     private async Task<IReadOnlyList<DetectedParagraph>> ParagraphsAsync(string path)
     {
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
         var layout = await doc.GetPageTextLayoutAsync(0, 0, CancellationToken.None);
         return ParagraphBuilder.Build(layout, FormTargetIndex.Build(layout, 11), _fonts);
     }
@@ -84,20 +83,20 @@ public sealed class ParagraphReplacementTests : IAsyncLifetime
     private async Task<string> ComposeAsync(string source, params PageOverlay[] overlays)
     {
         var target = Path.Combine(_dir, "out-" + Guid.NewGuid().ToString("N") + ".pdf");
-        await using var doc = await _pdfium.OpenAsync(source, null, CancellationToken.None);
-        await _pdfium.ComposeAsync([new ComposedPage(doc, 0, 0, overlays)], target, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(source, null, CancellationToken.None);
+        await _engine.ComposeAsync([new ComposedPage(doc, 0, 0, overlays)], target, CancellationToken.None);
         return target;
     }
 
     private async Task<string> PageTextAsync(string path)
     {
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
         return await doc.GetPageTextAsync(0, CancellationToken.None);
     }
 
     private async Task<PageTextLayout> LayoutAsync(string path)
     {
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
         return await doc.GetPageTextLayoutAsync(0, 0, CancellationToken.None);
     }
 
@@ -119,7 +118,7 @@ public sealed class ParagraphReplacementTests : IAsyncLifetime
         Assert.Contains("Replaced middle text", text);
         Assert.DoesNotContain("Middle paragraph", text);
         Assert.DoesNotContain("second line", text);
-        await using var doc = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(saved, null, CancellationToken.None);
         var stored = Assert.Single(await doc.GetTextBlocksAsync(0, 0, CancellationToken.None));
         Assert.True(stored.Intact);
         Assert.Equal("Replaced middle text", stored.Block!.Paragraphs[0].Text);
@@ -165,10 +164,10 @@ public sealed class ParagraphReplacementTests : IAsyncLifetime
         var middle = await MiddleAsync(signed);
         var result = Path.Combine(_dir, "signed-out.pdf");
 
-        await using (var document = await OpenedDocument.OpenAsync(_pdfium, signed, null, CancellationToken.None))
+        await using (var document = await OpenedDocument.OpenAsync(_engine, signed, null, CancellationToken.None))
         {
             document.Session.Apply(new AddOverlayOperation(0, Replace(middle, "Appended text")));
-            var save = await new SaveService(_pdfium).SaveAsAsync(document, result, keepBackup: false, CancellationToken.None);
+            var save = await new SaveService(_engine).SaveAsAsync(document, result, keepBackup: false, CancellationToken.None);
             Assert.True(save.SignaturesPreserved);
         }
 
@@ -184,15 +183,15 @@ public sealed class ParagraphReplacementTests : IAsyncLifetime
         var middle = await MiddleAsync(source);
         var result = Path.Combine(_dir, "erased.pdf");
 
-        await using (var document = await OpenedDocument.OpenAsync(_pdfium, source, null, CancellationToken.None))
+        await using (var document = await OpenedDocument.OpenAsync(_engine, source, null, CancellationToken.None))
         {
             document.Session.Apply(new AddOverlayOperation(0, Replace(middle, null)));
             document.Session.Apply(new AddOverlayOperation(0, new RegionEraseDraft(400, 700, 100, 40, 0xFFFFFFFF)));
-            await new SaveService(_pdfium).SaveAsAsync(document, result, keepBackup: false, CancellationToken.None);
+            await new SaveService(_engine).SaveAsAsync(document, result, keepBackup: false, CancellationToken.None);
         }
 
         // Там, где был абзац, — бумага (y 152…172 сверху — строки 640 и 626 от низа).
-        await using var doc = await _pdfium.OpenAsync(result, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(result, null, CancellationToken.None);
         var render = await doc.RenderPageAsync(0, 612, 792, 0, CancellationToken.None);
         var inked = 0;
         for (var y = 145; y < 172; y++)
@@ -224,11 +223,11 @@ public sealed class ParagraphReplacementTests : IAsyncLifetime
         var middle = await MiddleAsync(source);
         var result = Path.Combine(_dir, "redacted.pdf");
 
-        await using (var document = await OpenedDocument.OpenAsync(_pdfium, source, null, CancellationToken.None))
+        await using (var document = await OpenedDocument.OpenAsync(_engine, source, null, CancellationToken.None))
         {
             document.Session.Apply(new AddOverlayOperation(0, Replace(middle, "Hidden secret words")));
             document.Session.Apply(new AddOverlayOperation(0, new RedactionDraft(60, 140, 300, 40)));
-            await new SaveService(_pdfium).SaveAsAsync(document, result, keepBackup: false, CancellationToken.None);
+            await new SaveService(_engine).SaveAsAsync(document, result, keepBackup: false, CancellationToken.None);
         }
 
         Assert.DoesNotContain("Hidden", Flat(await PageTextAsync(result)));
@@ -244,12 +243,12 @@ public sealed class ParagraphReplacementTests : IAsyncLifetime
                 [new TextParagraph([new TextRun(text, style)])], Guid.NewGuid()), _fonts, style).Block;
         var result = Path.Combine(_dir, "redacted-block.pdf");
 
-        await using (var document = await OpenedDocument.OpenAsync(_pdfium, source, null, CancellationToken.None))
+        await using (var document = await OpenedDocument.OpenAsync(_engine, source, null, CancellationToken.None))
         {
             document.Session.Apply(new AddOverlayOperation(0, Block("Underneath secret", 300)));
             document.Session.Apply(new AddOverlayOperation(0, new RedactionDraft(80, 290, 300, 40)));
             document.Session.Apply(new AddOverlayOperation(0, Block("Written on top", 300)));
-            await new SaveService(_pdfium).SaveAsAsync(document, result, keepBackup: false, CancellationToken.None);
+            await new SaveService(_engine).SaveAsAsync(document, result, keepBackup: false, CancellationToken.None);
         }
 
         var text = Flat(await PageTextAsync(result));
@@ -264,12 +263,12 @@ public sealed class ParagraphReplacementTests : IAsyncLifetime
         var source = Source("BT /F1 12 Tf 72 700 Td (Page text) Tj ET");
         var result = Path.Combine(_dir, "redacted-far.pdf");
 
-        await using (var document = await OpenedDocument.OpenAsync(_pdfium, source, null, CancellationToken.None))
+        await using (var document = await OpenedDocument.OpenAsync(_engine, source, null, CancellationToken.None))
         {
             document.Session.Apply(new AddOverlayOperation(0,
                 new TextOverlay("Far away words", 400, 700, 12, 0xFF000000, 0, "Liberation Sans", false, false)));
             document.Session.Apply(new AddOverlayOperation(0, new RedactionDraft(60, 60, 100, 40)));
-            await new SaveService(_pdfium).SaveAsAsync(document, result, keepBackup: false, CancellationToken.None);
+            await new SaveService(_engine).SaveAsAsync(document, result, keepBackup: false, CancellationToken.None);
         }
 
         Assert.DoesNotContain("Far away", Flat(await PageTextAsync(result)));
@@ -314,11 +313,11 @@ public sealed class ParagraphReplacementTests : IAsyncLifetime
         var middle = await MiddleAsync(source);
         var result = Path.Combine(_dir, "redacted-then-edited.pdf");
 
-        await using (var document = await OpenedDocument.OpenAsync(_pdfium, source, null, CancellationToken.None))
+        await using (var document = await OpenedDocument.OpenAsync(_engine, source, null, CancellationToken.None))
         {
             document.Session.Apply(new AddOverlayOperation(0, new RedactionDraft(60, 140, 300, 40)));
             document.Session.Apply(new AddOverlayOperation(0, Replace(middle, "Middle paragraph with secret")));
-            await new SaveService(_pdfium).SaveAsAsync(document, result, keepBackup: false, CancellationToken.None);
+            await new SaveService(_engine).SaveAsAsync(document, result, keepBackup: false, CancellationToken.None);
         }
 
         Assert.DoesNotContain("secret", Flat(await PageTextAsync(result)));

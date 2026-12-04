@@ -1,7 +1,6 @@
 using NexusPdf.Application;
 using NexusPdf.Domain;
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -11,15 +10,15 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class ImageObjectEditTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static byte[] Solid(int w, int h, byte b, byte g, byte r)
     {
@@ -38,9 +37,9 @@ public sealed class ImageObjectEditTests : IAsyncLifetime
         File.WriteAllBytes(basePath, PdfFixture.Build(
             new PdfFixture.PageSpec(612, 792, Text: "TEXTSTAYSTEXT")));
         var withImage = Path.Combine(dir, "with-image.pdf");
-        await using (var source = await _pdfium.OpenAsync(basePath, null, CancellationToken.None))
+        await using (var source = await _engine.OpenAsync(basePath, null, CancellationToken.None))
         {
-            await _pdfium.ComposeAsync(
+            await _engine.ComposeAsync(
                 new[]
                 {
                     new ComposedPage(source, 0, 0, new PageOverlay[]
@@ -60,7 +59,7 @@ public sealed class ImageObjectEditTests : IAsyncLifetime
         Directory.CreateDirectory(dir);
         var path = await BuildPageWithImageAsync(dir);
 
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             // Клик в центр картинки: (100..300, 100..200) в отображаемых пунктах.
@@ -85,9 +84,9 @@ public sealed class ImageObjectEditTests : IAsyncLifetime
                 new ImageObjectReplacement(found.ObjectIndex, Solid(40, 20, 0xFF, 0, 0), 40, 20)));
 
             var saved = Path.Combine(dir, "image-edited.pdf");
-            await new SaveService(_pdfium).SaveCopyAsync(document, saved, CancellationToken.None);
+            await new SaveService(_engine).SaveCopyAsync(document, saved, CancellationToken.None);
 
-            await using var reopened = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+            await using var reopened = await _engine.OpenAsync(saved, null, CancellationToken.None);
 
             // 1) ТЕКСТ СТРАНИЦЫ ОСТАЛСЯ ТЕКСТОМ — страница не растрирована.
             Assert.Contains("TEXTSTAYSTEXT",
@@ -117,7 +116,7 @@ public sealed class ImageObjectEditTests : IAsyncLifetime
         var dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = await BuildPageWithImageAsync(dir);
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             var found = await document.PrimaryHandle.GetImageObjectAtAsync(
@@ -130,8 +129,8 @@ public sealed class ImageObjectEditTests : IAsyncLifetime
             Assert.Empty(document.Session.Model.Pages[0].OverlayList);
 
             var saved = Path.Combine(dir, "undo.pdf");
-            await new SaveService(_pdfium).SaveCopyAsync(document, saved, CancellationToken.None);
-            await using var reopened = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+            await new SaveService(_engine).SaveCopyAsync(document, saved, CancellationToken.None);
+            await using var reopened = await _engine.OpenAsync(saved, null, CancellationToken.None);
             var after = await reopened.GetImageObjectAtAsync(0, 0, 200, 150, CancellationToken.None);
             Assert.NotNull(after);
             Assert.True(after!.Bgra[2] > 200, "После отмены изображение снова красное");

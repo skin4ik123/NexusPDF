@@ -1,4 +1,3 @@
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -8,15 +7,15 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class TextSelectionAndLinkTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     [Fact]
     public async Task Char_Index_At_Point_Hits_Real_Glyph()
@@ -25,7 +24,7 @@ public sealed class TextSelectionAndLinkTests : IAsyncLifetime
         // значит в отображаемых координатах базовая линия ≈ y = 792-72 = 720.
         var path = PdfFixture.WriteToTemp("hit.pdf",
             new PdfFixture.PageSpec(612, 792, Text: "ABCDEFGH"));
-        await using var handle = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var handle = await _engine.OpenAsync(path, null, CancellationToken.None);
         var text = await handle.GetPageTextAsync(0, CancellationToken.None);
         Assert.Contains("ABCDEFGH", text);
 
@@ -64,7 +63,7 @@ public sealed class TextSelectionAndLinkTests : IAsyncLifetime
         var path = Path.Combine(dir, "links.pdf");
         await File.WriteAllBytesAsync(path, System.Text.Encoding.Latin1.GetBytes(raw));
 
-        await using var handle = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var handle = await _engine.OpenAsync(path, null, CancellationToken.None);
         Assert.Equal(2, handle.Info.PageCount);
 
         // Центр веб-ссылки: PDF y=620 → отображаемое y = 792-620 = 172.

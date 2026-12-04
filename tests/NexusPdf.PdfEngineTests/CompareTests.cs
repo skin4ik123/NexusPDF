@@ -1,20 +1,19 @@
 using NexusPdf.Application;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
 /// <summary>Визуальное сравнение документов, метаданные и детект заявленного PDF/A.</summary>
 public sealed class CompareTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string TempDir()
     {
@@ -35,7 +34,7 @@ public sealed class CompareTests : IAsyncLifetime
         File.WriteAllBytes(a, bytes);
         File.WriteAllBytes(b, bytes);
 
-        await using var session = await CompareSession.OpenAsync(_pdfium, a, null, b, null, CancellationToken.None);
+        await using var session = await CompareSession.OpenAsync(_engine, a, null, b, null, CancellationToken.None);
         var summary = await session.AnalyzeAsync(null, CancellationToken.None);
         Assert.Equal(0, summary.DifferentPages);
         Assert.All(summary.Pages, p => Assert.False(p.IsDifferent));
@@ -55,7 +54,7 @@ public sealed class CompareTests : IAsyncLifetime
             new PdfFixture.PageSpec(612, 792, Text: "Same page"),
             new PdfFixture.PageSpec(500, 500, Text: "Extra page")));
 
-        await using var session = await CompareSession.OpenAsync(_pdfium, a, null, b, null, CancellationToken.None);
+        await using var session = await CompareSession.OpenAsync(_engine, a, null, b, null, CancellationToken.None);
         var summary = await session.AnalyzeAsync(null, CancellationToken.None);
 
         Assert.Equal(3, summary.Pages.Count);
@@ -84,7 +83,7 @@ public sealed class CompareTests : IAsyncLifetime
         File.WriteAllBytes(b, PdfFixture.Build(
             new PdfFixture.PageSpec(612, 792, Text: "Total amount is 9999 dollars")));
 
-        await using var session = await CompareSession.OpenAsync(_pdfium, a, null, b, null, CancellationToken.None);
+        await using var session = await CompareSession.OpenAsync(_engine, a, null, b, null, CancellationToken.None);
         var fragments = await session.GetPageTextDiffAsync(0, CancellationToken.None);
 
         Assert.Contains(fragments, f => f.Kind == TextDiffKind.Removed && f.Text == "1000");
@@ -93,7 +92,7 @@ public sealed class CompareTests : IAsyncLifetime
         Assert.DoesNotContain(fragments, f => f.Kind != TextDiffKind.Same && f.Text.Contains("dollars"));
 
         // Идентичные тексты — пустой diff.
-        await using var same = await CompareSession.OpenAsync(_pdfium, a, null, a, null, CancellationToken.None);
+        await using var same = await CompareSession.OpenAsync(_engine, a, null, a, null, CancellationToken.None);
         Assert.Empty(await same.GetPageTextDiffAsync(0, CancellationToken.None));
     }
 
@@ -101,7 +100,7 @@ public sealed class CompareTests : IAsyncLifetime
     public async Task Metadata_Is_Read_From_Document()
     {
         var path = PdfFixture.WriteToTemp("meta.pdf", new PdfFixture.PageSpec(612, 792));
-        await using var handle = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var handle = await _engine.OpenAsync(path, null, CancellationToken.None);
         var meta = await handle.GetMetadataAsync(CancellationToken.None);
         Assert.Equal("1.4", meta.PdfVersion); // фикстура пишет %PDF-1.4
     }

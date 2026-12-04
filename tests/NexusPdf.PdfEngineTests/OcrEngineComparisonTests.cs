@@ -2,7 +2,6 @@
 using NexusPdf.Application;
 using NexusPdf.Ocr;
 using NexusPdf.Ocr.Paddle;
-using NexusPdf.Pdf.Pdfium;
 using Xunit.Abstractions;
 
 namespace NexusPdf.PdfEngineTests;
@@ -16,17 +15,17 @@ namespace NexusPdf.PdfEngineTests;
 public sealed class OcrEngineComparisonTests : IAsyncLifetime
 {
     private readonly ITestOutputHelper _output;
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public OcrEngineComparisonTests(ITestOutputHelper output) => _output = output;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private const string ScanPath = @"C:\Users\yurch\Desktop\For Send\Scan_121139.pdf";
     private const double TargetDpi = 300.0;
@@ -50,7 +49,7 @@ public sealed class OcrEngineComparisonTests : IAsyncLifetime
             return;
         }
 
-        await using var doc = await _pdfium.OpenAsync(ScanPath, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(ScanPath, null, CancellationToken.None);
         var size = doc.Info.Pages[0];
         var scale = TargetDpi / 72.0;
         var width = (int)Math.Round(size.WidthPoints * scale);

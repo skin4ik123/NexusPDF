@@ -3,7 +3,6 @@ using System.Xml.Linq;
 using NexusPdf.Application;
 using NexusPdf.Pdf.Abstractions;
 using NexusPdf.Pdf.MuPdf;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -196,17 +195,16 @@ public sealed class XfaFormTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Without_An_Xfa_Writer_A_Hybrid_Form_Is_Only_Shown()
+    public async Task A_Plain_Engine_Fills_Hybrid_And_Acro_Forms()
     {
-        // Движок без записи XFA-данных не даёт заполнять гибрид: изменения
-        // не дошли бы до Adobe Reader. Обычный AcroForm заполняется как раньше.
-        // MuPDF пишет пакет XFA сам — у него «голой» сборки без записи нет.
+        // Пакет XFA гибридной формы движок пишет сам: и гибрид, и обычный
+        // AcroForm заполняются без дополнительных модулей записи.
         await using var bare = TestEngine.Create();
         var hybrid = PdfFixture.WriteRichHybridToTemp("bare.pdf");
         await using (var doc = await bare.OpenAsync(hybrid, null, CancellationToken.None))
         {
-            Assert.Equal(!TestEngine.IsPdfium, await doc.InitFormsAsync(CancellationToken.None));
-            Assert.Equal(TestEngine.IsPdfium ? PdfFormFieldKind.Unknown : PdfFormFieldKind.Text,
+            Assert.True(await doc.InitFormsAsync(CancellationToken.None));
+            Assert.Equal(PdfFormFieldKind.Text,
                 await doc.FormClickAsync(0, 0, Name.X, Name.Y, CancellationToken.None));
         }
         var acro = PdfFixture.WriteXfaFormToTemp("bare-acro.pdf", PdfFixture.XfaKind.None, Value);
@@ -266,7 +264,7 @@ public sealed class XfaFormTests : IAsyncLifetime
     {
         var path = PdfFixture.WriteRichHybridToTemp("untouched.pdf");
         var target = Path.Combine(Path.GetDirectoryName(path)!, "untouched-saved.pdf");
-        var before = MuPdfXfaPacketWriter.ReadPacket(path, null, "datasets");
+        var before = XfaPackets.Read(path, null, "datasets");
         await using (var doc = await _engine.OpenAsync(path, null, CancellationToken.None))
         {
             Assert.True(await doc.InitFormsAsync(CancellationToken.None));
@@ -274,7 +272,7 @@ public sealed class XfaFormTests : IAsyncLifetime
             await doc.FormKillFocusAsync(CancellationToken.None);
             await doc.SaveCurrentAsync(target, CancellationToken.None);
         }
-        Assert.Equal(before, MuPdfXfaPacketWriter.ReadPacket(target, null, "datasets"));
+        Assert.Equal(before, XfaPackets.Read(target, null, "datasets"));
     }
 
     [Fact]
@@ -381,7 +379,7 @@ public sealed class XfaFormTests : IAsyncLifetime
     /// <summary>Запись данных XFA (первый элемент под xfa:data) сохранённого файла.</summary>
     private static XElement ReadData(string path, string? password)
     {
-        var bytes = MuPdfXfaPacketWriter.ReadPacket(path, password, "datasets");
+        var bytes = XfaPackets.Read(path, password, "datasets");
         Assert.NotNull(bytes);
         var datasets = XDocument.Parse(Encoding.UTF8.GetString(bytes!));
         var data = datasets.Root!.Elements().Single(e => e.Name.LocalName == "data");

@@ -1,5 +1,4 @@
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 using NexusPdf.Pdf.Qpdf;
 
 namespace NexusPdf.PdfEngineTests;
@@ -11,15 +10,15 @@ namespace NexusPdf.PdfEngineTests;
 public sealed class QpdfEngineTests : IAsyncLifetime
 {
     private readonly QpdfEngine _qpdf = new();
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     [Fact]
     public async Task Check_Passes_On_Valid_File()
@@ -47,7 +46,7 @@ public sealed class QpdfEngineTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Encrypt_Requires_Password_In_Pdfium_And_Opens_With_It()
+    public async Task Encrypt_Requires_Password_In_The_Engine_And_Opens_With_It()
     {
         if (!_qpdf.IsAvailable) return;
         var source = PdfFixture.WriteToTemp("secret.pdf",
@@ -57,9 +56,9 @@ public sealed class QpdfEngineTests : IAsyncLifetime
         await _qpdf.EncryptAsync(source, target, "hunter2", null, CancellationToken.None);
 
         await Assert.ThrowsAsync<PdfPasswordRequiredException>(
-            () => _pdfium.OpenAsync(target, null, CancellationToken.None));
+            () => _engine.OpenAsync(target, null, CancellationToken.None));
 
-        await using var doc = await _pdfium.OpenAsync(target, "hunter2", CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(target, "hunter2", CancellationToken.None);
         Assert.Equal(1, doc.Info.PageCount);
         Assert.Contains("top secret", await doc.GetPageTextAsync(0, CancellationToken.None));
     }
@@ -75,7 +74,7 @@ public sealed class QpdfEngineTests : IAsyncLifetime
         await _qpdf.EncryptAsync(source, encrypted, "pw", null, CancellationToken.None);
         await _qpdf.DecryptAsync(encrypted, decrypted, "pw", CancellationToken.None);
 
-        await using var doc = await _pdfium.OpenAsync(decrypted, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(decrypted, null, CancellationToken.None);
         Assert.Equal(1, doc.Info.PageCount);
     }
 
@@ -90,17 +89,17 @@ public sealed class QpdfEngineTests : IAsyncLifetime
 
         // Открыт с паролем, без правок → прямое сохранение (шифрование сохраняется).
         var document = await NexusPdf.Application.OpenedDocument.OpenAsync(
-            _pdfium, encrypted, "pw123", CancellationToken.None);
+            _engine, encrypted, "pw123", CancellationToken.None);
         await using (document)
         {
             Assert.True(NexusPdf.Application.SaveService.CanSaveDirect(document));
             var target = Path.Combine(Path.GetDirectoryName(source)!, "locked-out.pdf");
-            await new NexusPdf.Application.SaveService(_pdfium)
+            await new NexusPdf.Application.SaveService(_engine)
                 .SaveAsAsync(document, target, keepBackup: false, CancellationToken.None);
 
             await Assert.ThrowsAsync<PdfPasswordRequiredException>(
-                () => _pdfium.OpenAsync(target, null, CancellationToken.None));
-            await using var reopened = await _pdfium.OpenAsync(target, "pw123", CancellationToken.None);
+                () => _engine.OpenAsync(target, null, CancellationToken.None));
+            await using var reopened = await _engine.OpenAsync(target, "pw123", CancellationToken.None);
             Assert.Contains("secret data", await reopened.GetPageTextAsync(0, CancellationToken.None));
         }
     }
@@ -116,7 +115,7 @@ public sealed class QpdfEngineTests : IAsyncLifetime
 
         await _qpdf.OptimizeAsync(source, target, linearize: true, CancellationToken.None);
 
-        await using var doc = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(target, null, CancellationToken.None);
         Assert.Equal(2, doc.Info.PageCount);
         Assert.Contains("Page two", await doc.GetPageTextAsync(1, CancellationToken.None));
         var check = await _qpdf.ValidateAsync(target, null, CancellationToken.None);

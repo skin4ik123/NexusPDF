@@ -1,6 +1,5 @@
 using System.IO;
 using NexusPdf.App.Desktop.Services;
-using NexusPdf.Pdf.Pdfium;
 
 internal static class Program
 {
@@ -41,7 +40,7 @@ internal static class Program
 
     private sealed class EngineLifetime : IDisposable
     {
-        public PdfiumRenderEngine Value { get; } = new();
+        public NexusPdf.Pdf.MuPdf.Engine.MuPdfRenderEngine Value { get; } = new();
         public void Dispose() => Value.DisposeAsync().AsTask().GetAwaiter().GetResult();
     }
 }

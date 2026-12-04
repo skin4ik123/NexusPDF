@@ -1,7 +1,6 @@
 using System.Text;
 using NexusPdf.Pdf.Abstractions;
 using NexusPdf.Pdf.MuPdf;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -14,10 +13,10 @@ namespace NexusPdf.PdfEngineTests;
 public sealed class MuPdfImageRecompressTests : IAsyncLifetime
 {
     private readonly MuPdfCompressionEngine _mupdf = new();
-    private readonly IPdfRenderEngine _pdfium = TestEngine.Create();
+    private readonly IPdfRenderEngine _engine = TestEngine.Create();
 
     public Task InitializeAsync() => Task.CompletedTask;
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string NewDir()
     {
@@ -162,7 +161,7 @@ public sealed class MuPdfImageRecompressTests : IAsyncLifetime
 
     private async Task<RenderedPageImage> Render(string path, int page, int width, int height)
     {
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
         return await doc.RenderPageAsync(page, width, height, 0, CancellationToken.None);
     }
 
@@ -171,7 +170,7 @@ public sealed class MuPdfImageRecompressTests : IAsyncLifetime
     {
         var dir = NewDir();
         var source = Path.Combine(dir, "noisy300.pdf");
-        await _pdfium.CreateImageDocumentAsync(new[] { NoisyPage(1200, 1600, 300) }, source, CancellationToken.None);
+        await _engine.CreateImageDocumentAsync(new[] { NoisyPage(1200, 1600, 300) }, source, CancellationToken.None);
         var before = new FileInfo(source).Length;
         var target = Path.Combine(dir, "compressed.pdf");
 
@@ -256,13 +255,13 @@ public sealed class MuPdfImageRecompressTests : IAsyncLifetime
         // Одно изображение на двух страницах: крупное (300 DPI) и мелкое.
         var spec = NoisyPage(1200, 1200, 300);
         var source = Path.Combine(dir, "shared.pdf");
-        await _pdfium.CreateImageDocumentAsync(
+        await _engine.CreateImageDocumentAsync(
             new[] { spec, spec with { WidthPoints = 72, HeightPoints = 72 } }, source, CancellationToken.None);
         var target = Path.Combine(dir, "shared-out.pdf");
 
         var result = await Compress(source, target, 150);
 
-        await using var reopened = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var reopened = await _engine.OpenAsync(target, null, CancellationToken.None);
         Assert.Equal(2, reopened.Info.PageCount);
         // pdfium мог записать картинку дважды; тогда каждая решается по своему показу.
         var jpegs = FindJpegs(File.ReadAllBytes(target));
@@ -306,7 +305,7 @@ public sealed class MuPdfImageRecompressTests : IAsyncLifetime
     {
         var dir = NewDir();
         var source = Path.Combine(dir, "noisy96.pdf");
-        await _pdfium.CreateImageDocumentAsync(new[] { NoisyPage(24, 24, 96) }, source, CancellationToken.None);
+        await _engine.CreateImageDocumentAsync(new[] { NoisyPage(24, 24, 96) }, source, CancellationToken.None);
         var target = Path.Combine(dir, "untouched.pdf");
 
         var result = await Compress(source, target, 150);
@@ -323,7 +322,7 @@ public sealed class MuPdfImageRecompressTests : IAsyncLifetime
     {
         var dir = NewDir();
         var source = Path.Combine(dir, "heavy96.pdf");
-        await _pdfium.CreateImageDocumentAsync(new[] { NoisyPage(400, 500, 96) }, source, CancellationToken.None);
+        await _engine.CreateImageDocumentAsync(new[] { NoisyPage(400, 500, 96) }, source, CancellationToken.None);
         var before = new FileInfo(source).Length;
         var target = Path.Combine(dir, "recoded.pdf");
 

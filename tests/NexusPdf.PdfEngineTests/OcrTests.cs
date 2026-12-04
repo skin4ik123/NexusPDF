@@ -1,7 +1,6 @@
 using NexusPdf.Application;
 using NexusPdf.Ocr;
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -12,12 +11,12 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class OcrTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
     private TesseractOcrEngine _ocr = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         _ocr = new TesseractOcrEngine();
         return Task.CompletedTask;
     }
@@ -25,7 +24,7 @@ public sealed class OcrTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         _ocr.Dispose();
-        await _pdfium.DisposeAsync();
+        await _engine.DisposeAsync();
     }
 
     /// <summary>
@@ -51,25 +50,25 @@ public sealed class OcrTests : IAsyncLifetime
             new PdfFixture.PageSpec(612, 792, Text: "INVOICE 12345")));
 
         var styledPath = Path.Combine(dir, "text-styled.pdf");
-        await using (var source = await _pdfium.OpenAsync(sourcePath, null, CancellationToken.None))
+        await using (var source = await _engine.OpenAsync(sourcePath, null, CancellationToken.None))
         {
             var overlay = new TextOverlay("ДОГОВОР АРЕНДЫ", 72, 300, 36, 0xFF000000, 0);
-            await _pdfium.ComposeAsync(
+            await _engine.ComposeAsync(
                 new[] { new ComposedPage(source, 0, 0, new PageOverlay[] { overlay }) },
                 styledPath, CancellationToken.None);
         }
 
         var scanPath = Path.Combine(dir, "scan.pdf");
-        await using (var styled = await _pdfium.OpenAsync(styledPath, null, CancellationToken.None))
+        await using (var styled = await _engine.OpenAsync(styledPath, null, CancellationToken.None))
         {
             var image = await styled.RenderPageAsync(0, 2448, 3168, 0, CancellationToken.None);
             var blankPath = Path.Combine(dir, "blank.pdf");
             File.WriteAllBytes(blankPath, PdfFixture.Build(
                 new PdfFixture.PageSpec(612, 792, Text: " ")));
-            await using var blank = await _pdfium.OpenAsync(blankPath, null, CancellationToken.None);
+            await using var blank = await _engine.OpenAsync(blankPath, null, CancellationToken.None);
             var pageImage = new ImageOverlay(
                 image.Bgra, image.PixelWidth, image.PixelHeight, 0, 0, 612, 792);
-            await _pdfium.ComposeAsync(
+            await _engine.ComposeAsync(
                 new[] { new ComposedPage(blank, 0, 0, new PageOverlay[] { pageImage }) },
                 scanPath, CancellationToken.None);
         }
@@ -84,7 +83,7 @@ public sealed class OcrTests : IAsyncLifetime
         Directory.CreateDirectory(dir);
         var scanPath = await BuildScanAsync(dir);
 
-        var document = await OpenedDocument.OpenAsync(_pdfium, scanPath, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, scanPath, null, CancellationToken.None);
         await using (document)
         {
             // У скана нет текстового слоя.
@@ -100,9 +99,9 @@ public sealed class OcrTests : IAsyncLifetime
             Assert.InRange(result.MeanConfidence, 35, 100);
 
             var savedPath = Path.Combine(dir, "scan-ocr.pdf");
-            await new SaveService(_pdfium).SaveCopyAsync(document, savedPath, CancellationToken.None);
+            await new SaveService(_engine).SaveCopyAsync(document, savedPath, CancellationToken.None);
 
-            await using var reopened = await _pdfium.OpenAsync(savedPath, null, CancellationToken.None);
+            await using var reopened = await _engine.OpenAsync(savedPath, null, CancellationToken.None);
             var text = (await reopened.GetPageTextAsync(0, CancellationToken.None)).ToUpperInvariant();
             Assert.Contains("INVOICE", text);
             Assert.Contains("ДОГОВОР", text);
@@ -117,7 +116,7 @@ public sealed class OcrTests : IAsyncLifetime
             // вертикали с настоящим текстом исходника (ловит регрессии
             // «слой в 2 раза мельче» и «съехал на четверть высоты»).
             var styledPath = Path.Combine(dir, "text-styled.pdf");
-            await using var styled = await _pdfium.OpenAsync(styledPath, null, CancellationToken.None);
+            await using var styled = await _engine.OpenAsync(styledPath, null, CancellationToken.None);
             var realRect = await FindWordRectAsync(styled, "INVOICE");
             var ocrRect = await FindWordRectAsync(reopened, "INVOICE");
             var realHeight = realRect.Top - realRect.Bottom;
@@ -148,7 +147,7 @@ public sealed class OcrTests : IAsyncLifetime
         RequireOcr();
         var path = PdfFixture.WriteToTemp("has-text.pdf",
             new PdfFixture.PageSpec(612, 792, Text: "Regular text page"));
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             var service = new OcrService(_ocr);
@@ -167,7 +166,7 @@ public sealed class OcrTests : IAsyncLifetime
         // получила бы невидимый дубль поверх собственного текста.
         var path = PdfFixture.WriteToTemp("short-text.pdf",
             new PdfFixture.PageSpec(612, 792, Text: "A1"));
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             var service = new OcrService(_ocr);
@@ -190,15 +189,15 @@ public sealed class OcrTests : IAsyncLifetime
         var white = new byte[400 * 518 * 4];
         Array.Fill(white, (byte)0xFF);
         var scanPath = Path.Combine(dir, "white-scan.pdf");
-        await using (var blank = await _pdfium.OpenAsync(blankPath, null, CancellationToken.None))
+        await using (var blank = await _engine.OpenAsync(blankPath, null, CancellationToken.None))
         {
-            await _pdfium.ComposeAsync(
+            await _engine.ComposeAsync(
                 new[] { new ComposedPage(blank, 0, 0, new PageOverlay[]
                     { new ImageOverlay(white, 400, 518, 0, 0, 612, 792) }) },
                 scanPath, CancellationToken.None);
         }
 
-        var document = await OpenedDocument.OpenAsync(_pdfium, scanPath, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, scanPath, null, CancellationToken.None);
         await using (document)
         {
             var service = new OcrService(_ocr);
@@ -217,7 +216,7 @@ public sealed class OcrTests : IAsyncLifetime
         var dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var scanPath = await BuildScanAsync(dir);
-        var document = await OpenedDocument.OpenAsync(_pdfium, scanPath, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, scanPath, null, CancellationToken.None);
         await using (document)
         {
             var service = new OcrService(_ocr);

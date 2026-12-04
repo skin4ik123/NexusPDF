@@ -1,6 +1,5 @@
 ﻿using System.Diagnostics;
 using NexusPdf.Ocr.Paddle;
-using NexusPdf.Pdf.Pdfium;
 using Xunit.Abstractions;
 
 namespace NexusPdf.PdfEngineTests;
@@ -60,8 +59,8 @@ public sealed class AllLanguagePacksTests
             return;
         }
 
-        await using var pdfium = TestEngine.Create();
-        await using var doc = await pdfium.OpenAsync(ScanPath, null, CancellationToken.None);
+        await using var pdf = TestEngine.Create();
+        await using var doc = await pdf.OpenAsync(ScanPath, null, CancellationToken.None);
         var size = doc.Info.Pages[0];
         // Половинный масштаб: цель — проверить работоспособность всех пакетов,
         // а не качество; полный размер на 16 моделях занял бы минуты.

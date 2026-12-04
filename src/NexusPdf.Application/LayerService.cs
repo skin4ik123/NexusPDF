@@ -8,10 +8,9 @@ namespace NexusPdf.Application;
 public sealed record PdfLayer(string Reference, string Name, bool IsVisible);
 
 /// <summary>
-/// Необязательные группы содержимого (слои, OCG). У pdfium публичного API для
-/// них нет, поэтому список читается из структуры документа через qpdf, а
-/// переключение видимости пишется в конфигурацию по умолчанию
-/// /OCProperties /D: pdfium её при отрисовке учитывает — это проверено
+/// Необязательные группы содержимого (слои, OCG). Список читается из
+/// структуры документа через qpdf, а переключение видимости пишется в
+/// конфигурацию по умолчанию /OCProperties /D: движок её при отрисовке учитывает — это проверено
 /// тестом LayerProbeTests, и вся функция держится на этом факте.
 /// </summary>
 public sealed class LayerService

@@ -1,5 +1,4 @@
 using NexusPdf.Application;
-using NexusPdf.Pdf.Pdfium;
 using NexusPdf.Printing;
 using Xunit.Abstractions;
 
@@ -14,20 +13,20 @@ namespace NexusPdf.PdfEngineTests;
 public sealed class PrintOutputTests : IAsyncLifetime
 {
     private readonly ITestOutputHelper _output;
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
     private string _dir = "";
 
     public PrintOutputTests(ITestOutputHelper output) => _output = output;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         _dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_dir);
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static readonly SizePt A4 = new(595.28, 841.89);
     private static readonly PaperSizeOption A4Paper = new("A4", A4);
@@ -78,7 +77,7 @@ public sealed class PrintOutputTests : IAsyncLifetime
             _output.WriteLine($"  [{issue.Level}] {issue.Message}");
 
         var target = Path.Combine(_dir, name + ".pdf");
-        var result = await new PrintToFileService(_pdfium)
+        var result = await new PrintToFileService(_engine)
             .SaveAsync(document, plan, target, dpi, null, CancellationToken.None);
 
         _output.WriteLine($"{name}: листов {result.SheetsWritten}, фактический DPI {result.EffectiveDpi:F0}");
@@ -88,13 +87,13 @@ public sealed class PrintOutputTests : IAsyncLifetime
     [Fact]
     public async Task Single_Page_Per_Sheet_Writes_One_Sheet_Per_Page()
     {
-        var document = await OpenedDocument.OpenAsync(_pdfium, MakeDocument(3), null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, MakeDocument(3), null, CancellationToken.None);
         await using (document)
         {
             var result = await RunAsync(document, new LayoutSettings(), "single");
             Assert.Equal(3, result.SheetsWritten);
 
-            await using var check = await _pdfium.OpenAsync(result.Path, null, CancellationToken.None);
+            await using var check = await _engine.OpenAsync(result.Path, null, CancellationToken.None);
             Assert.Equal(3, check.Info.PageCount);
             // Физический размер листа обязан остаться A4, а не превратиться в размер растра.
             Assert.Equal(A4.WidthPt, check.Info.Pages[0].WidthPoints, 0);
@@ -108,7 +107,7 @@ public sealed class PrintOutputTests : IAsyncLifetime
         // Сырые растры листов больше не копятся в памяти до конца: при малом
         // бюджете каждый лист уходит во временную часть, а итоговый файл
         // собирается из частей — с тем же числом листов в том же размере.
-        var document = await OpenedDocument.OpenAsync(_pdfium, MakeDocument(5), null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, MakeDocument(5), null, CancellationToken.None);
         await using (document)
         {
             var pages = Enumerable.Range(0, 5)
@@ -122,11 +121,11 @@ public sealed class PrintOutputTests : IAsyncLifetime
                 Sheets = new PrintLayoutEngine().BuildSheets(pages, new LayoutSettings(), A4Paper, Caps()),
             };
             var target = Path.Combine(_dir, "parts.pdf");
-            var result = await new PrintToFileService(_pdfium, batchBudgetBytes: 1)
+            var result = await new PrintToFileService(_engine, batchBudgetBytes: 1)
                 .SaveAsync(document, plan, target, 72, null, CancellationToken.None);
 
             Assert.Equal(5, result.SheetsWritten);
-            await using var check = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+            await using var check = await _engine.OpenAsync(target, null, CancellationToken.None);
             Assert.Equal(5, check.Info.PageCount);
             Assert.All(check.Info.Pages, p => Assert.Equal(A4.HeightPt, p.HeightPoints, 0));
             Assert.Empty(Directory.GetDirectories(Path.GetTempPath(), "NexusPDF-layout-*")
@@ -137,7 +136,7 @@ public sealed class PrintOutputTests : IAsyncLifetime
     [Fact]
     public async Task Four_Up_Puts_Four_Pages_On_One_Sheet()
     {
-        var document = await OpenedDocument.OpenAsync(_pdfium, MakeDocument(8), null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, MakeDocument(8), null, CancellationToken.None);
         await using (document)
         {
             var result = await RunAsync(document, new LayoutSettings
@@ -153,7 +152,7 @@ public sealed class PrintOutputTests : IAsyncLifetime
     [Fact]
     public async Task Booklet_Of_Six_Pages_Rounds_Up_To_Two_Sheets()
     {
-        var document = await OpenedDocument.OpenAsync(_pdfium, MakeDocument(6), null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, MakeDocument(6), null, CancellationToken.None);
         await using (document)
         {
             var result = await RunAsync(document, new LayoutSettings
@@ -174,7 +173,7 @@ public sealed class PrintOutputTests : IAsyncLifetime
         File.WriteAllBytes(path, PdfFixture.Build(
             new PdfFixture.PageSpec(1190, 1684, Text: "POSTER")));
 
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             var result = await RunAsync(document, new LayoutSettings
@@ -194,7 +193,7 @@ public sealed class PrintOutputTests : IAsyncLifetime
     {
         // Прямая проверка обещания: содержимое лежит внутри печатаемой области,
         // а непечатаемые поля остаются чистыми.
-        var document = await OpenedDocument.OpenAsync(_pdfium, MakeDocument(1), null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, MakeDocument(1), null, CancellationToken.None);
         await using (document)
         {
             var pages = new[] { new SourcePage("doc", 0, A4) };

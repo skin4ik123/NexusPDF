@@ -8,7 +8,7 @@ public sealed record FontFaceRef(string Path, int FaceIndex);
 /// <summary>Одно начертание установленного шрифта и всё, что о нём нужно знать списку шрифтов.</summary>
 /// <param name="HasCyrillic">Есть все буквы русского алфавита.</param>
 /// <param name="Embeddable">Автор шрифта разрешает встраивать его в документы.</param>
-/// <param name="Supported">Контуры TrueType: такой шрифт PDFium встраивает.</param>
+/// <param name="Supported">Контуры TrueType: такой шрифт встраивается в PDF.</param>
 public sealed record FontFaceInfo(
     FontFaceRef Ref, string Family, string Subfamily, bool Bold, bool Italic,
     int Weight, bool HasCyrillic, bool Embeddable, bool Supported, long FileSize,

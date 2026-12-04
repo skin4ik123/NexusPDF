@@ -12,7 +12,7 @@ namespace NexusPdf.Pdf.MuPdf.Engine;
 /// <param name="Value">Значение поля (/V): текст, выбранный пункт списка, имя состояния флажка.</param>
 /// <param name="CheckedControl">Номер отмеченного виджета флажка или переключателя; -1 — ничего не отмечено.</param>
 /// <param name="CheckedExport">Имя «включённого» состояния отмеченного виджета (экспортное значение).</param>
-internal sealed record XfaFieldValue(string FieldName, string Value, int CheckedControl = -1, string CheckedExport = "");
+public sealed record XfaFieldValue(string FieldName, string Value, int CheckedControl = -1, string CheckedExport = "");
 
 /// <summary>
 /// Привязка полей гибридной формы (AcroForm + XFA) к пакету XFA datasets.
@@ -33,7 +33,7 @@ internal sealed record XfaFieldValue(string FieldName, string Value, int Checked
 /// поле мастер-страницы, непонятный dataRef), не заполняется: значение
 /// осталось бы только в AcroForm, и Adobe Reader его бы не показал.
 /// </summary>
-internal sealed class XfaDataBinding
+public sealed class XfaDataBinding
 {
     private const string DataNamespace = "http://www.xfa.org/schema/xfa-data/1.0/";
     private const string XhtmlNamespace = "http://www.w3.org/1999/xhtml";

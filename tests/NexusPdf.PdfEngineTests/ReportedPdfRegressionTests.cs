@@ -2,7 +2,6 @@ using System.Text;
 using NexusPdf.Application;
 using NexusPdf.Pdf.Abstractions;
 using NexusPdf.Pdf.MuPdf;
-using NexusPdf.Pdf.Pdfium;
 using NexusPdf.Pdf.Qpdf;
 
 namespace NexusPdf.PdfEngineTests;
@@ -11,11 +10,11 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
 {
     private readonly Xunit.Abstractions.ITestOutputHelper _output;
     public ReportedPdfRegressionTests(Xunit.Abstractions.ITestOutputHelper output) => _output = output;
-    private readonly IPdfRenderEngine _pdfium = TestEngine.Create();
+    private readonly IPdfRenderEngine _engine = TestEngine.Create();
     private readonly MuPdfCompressionEngine _mupdf = new();
     private readonly QpdfEngine _qpdf = new();
     public Task InitializeAsync() => Task.CompletedTask;
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string NewDir()
     {
@@ -80,7 +79,7 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
             new PdfCompressionRequest(150, 35, false, false), CancellationToken.None);
         Assert.True(result.Recompressed > 0, "The selected JPEG quality was ignored.");
         Assert.True(result.BytesAfter < result.BytesBefore * 0.85);
-        await using var reopened = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var reopened = await _engine.OpenAsync(target, null, CancellationToken.None);
         AssertVisible(await reopened.RenderPageAsync(0, 120, 120, 0, CancellationToken.None));
     }
 
@@ -114,7 +113,7 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
             if (pass == 0) Assert.Equal(1, result.Recompressed);
             Assert.True(File.ReadAllBytes(target).AsSpan().IndexOf(smallJpeg) >= 0,
                 "Inspection discarded the stream of an image that did not need recompression.");
-            await using var reopened = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+            await using var reopened = await _engine.OpenAsync(target, null, CancellationToken.None);
             var image = await reopened.RenderPageAsync(0, 240, 120, 0, CancellationToken.None);
             foreach (var x in new[] { 60, 180 })
             {
@@ -136,9 +135,9 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
         var dir = NewDir();
         var source = Path.Combine(dir, "source.pdf");
         var spec = new ImagePageSpec(Pixels(600, 800), 600, 800, 300, 400);
-        await _pdfium.CreateImageDocumentAsync(new[] { spec }, source, CancellationToken.None);
-        await using var document = await OpenedDocument.OpenAsync(_pdfium, source, null, CancellationToken.None);
-        var tools = new DocumentToolsService(_pdfium, _qpdf, _qpdf, _mupdf);
+        await _engine.CreateImageDocumentAsync(new[] { spec }, source, CancellationToken.None);
+        await using var document = await OpenedDocument.OpenAsync(_engine, source, null, CancellationToken.None);
+        var tools = new DocumentToolsService(_engine, _qpdf, _qpdf, _mupdf);
         var plan = new ProcessingPlan(
             clean ? new ScanEnhanceOptions(Deskew: false, Despeckle: false, LevelBackground: true) : null,
             compress ? new PdfCompressionRequest(150, 60, false, false) : null,
@@ -152,8 +151,8 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
         document.Session.Undo();
         AssertVisible(await document.RenderLogicalPageAsync(0, 120, 160, CancellationToken.None));
         var saved = Path.Combine(dir, "saved.pdf");
-        await new SaveService(_pdfium).SaveCopyAsync(document, saved, CancellationToken.None);
-        await using var reopened = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+        await new SaveService(_engine).SaveCopyAsync(document, saved, CancellationToken.None);
+        await using var reopened = await _engine.OpenAsync(saved, null, CancellationToken.None);
         AssertVisible(await reopened.RenderPageAsync(0, 120, 160, 0, CancellationToken.None));
     }
 
@@ -233,14 +232,14 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
         if (overlay)
         {
             var blank = PdfFixture.WriteToTemp("blank.pdf", new PdfFixture.PageSpec(600, 800, Text: ""));
-            await using var document = await _pdfium.OpenAsync(blank, null, CancellationToken.None);
+            await using var document = await _engine.OpenAsync(blank, null, CancellationToken.None);
             var picture = new ImageOverlay(pixels, 600, 800, 0, 0, 600, 800, jpeg);
-            await _pdfium.ComposeAsync(new[] { new ComposedPage(document, 0, 0,
+            await _engine.ComposeAsync(new[] { new ComposedPage(document, 0, 0,
                 new PageOverlay[] { picture }) }, target, CancellationToken.None);
         }
         else
         {
-            await _pdfium.CreateImageDocumentAsync(new[] {
+            await _engine.CreateImageDocumentAsync(new[] {
                 new ImagePageSpec(pixels, 600, 800, 600, 800, jpeg)
             }, target, CancellationToken.None);
         }
@@ -250,7 +249,7 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
                 @"/Filter[^>\n\r]{0,100}").Select(match => match.Value)));
         Assert.True(new FileInfo(target).Length <= jpeg.Length + 4096,
             $"Import inflated a {jpeg.Length}-byte JPEG to {new FileInfo(target).Length} bytes.");
-        await using var reopened = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var reopened = await _engine.OpenAsync(target, null, CancellationToken.None);
         AssertVisible(await reopened.RenderPageAsync(0, 120, 160, 0, CancellationToken.None));
     }
 
@@ -260,7 +259,7 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
         var dir = NewDir();
         var source = Path.Combine(dir, "opaque.pdf");
         var target = Path.Combine(dir, "compressed.pdf");
-        await _pdfium.CreateImageDocumentAsync(new[] {
+        await _engine.CreateImageDocumentAsync(new[] {
             new ImagePageSpec(Pixels(600, 800), 600, 800, 300, 400)
         }, source, CancellationToken.None);
         var result = await _mupdf.CompressAsync(source, target,
@@ -279,10 +278,10 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
         for (var y = 0; y < 200; y++)
         for (var x = 0; x < 100; x++)
             pixels[(y * 200 + x) * 4 + 3] = 0;
-        await _pdfium.CreateImageDocumentAsync(new[] {
+        await _engine.CreateImageDocumentAsync(new[] {
             new ImagePageSpec(pixels, 200, 200, 200, 200)
         }, source, CancellationToken.None);
-        await using var document = await _pdfium.OpenAsync(source, null, CancellationToken.None);
+        await using var document = await _engine.OpenAsync(source, null, CancellationToken.None);
         var image = await document.RenderPageAsync(0, 200, 200, 0, CancellationToken.None);
         var o = (100 * image.Stride) + 20 * 4;
         Assert.True(image.Bgra[o] >= 250 && image.Bgra[o + 1] >= 250 && image.Bgra[o + 2] >= 250);
@@ -304,16 +303,16 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
             pixels[o] = pixels[o + 1] = pixels[o + 2] = 210;
             pixels[o + 3] = x < width / 2 ? (byte)0 : (byte)255;
         }
-        await _pdfium.CreateImageDocumentAsync(new[] {
+        await _engine.CreateImageDocumentAsync(new[] {
             new ImagePageSpec(pixels, width, height, width, height)
         }, source, CancellationToken.None);
-        await using var original = await _pdfium.OpenAsync(source, null, CancellationToken.None);
+        await using var original = await _engine.OpenAsync(source, null, CancellationToken.None);
         var before = await original.RenderPageAsync(0, width, height, 0, CancellationToken.None);
-        var result = await _pdfium.EnhanceScansAsync(source, null, target,
+        var result = await _engine.EnhanceScansAsync(source, null, target,
             new ScanEnhanceOptions(Deskew: false, Despeckle: false, LevelBackground: true),
             null, CancellationToken.None);
         Assert.Equal(0, result.ImagesCleaned);
-        await using var cleaned = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var cleaned = await _engine.OpenAsync(target, null, CancellationToken.None);
         var after = await cleaned.RenderPageAsync(0, width, height, 0, CancellationToken.None);
         Assert.Equal(before.Bgra, after.Bgra);
     }
@@ -336,11 +335,11 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
             pixels[o] = pixels[o + 1] = pixels[o + 2] = 190;
         }
         var source = Path.Combine(dir, "pencil.pdf");
-        await _pdfium.CreateImageDocumentAsync(new[] {
+        await _engine.CreateImageDocumentAsync(new[] {
             new ImagePageSpec(pixels, width, height, width, height)
         }, source, CancellationToken.None);
-        await using var document = await OpenedDocument.OpenAsync(_pdfium, source, null, CancellationToken.None);
-        var tools = new DocumentToolsService(_pdfium, _qpdf, _qpdf, _mupdf);
+        await using var document = await OpenedDocument.OpenAsync(_engine, source, null, CancellationToken.None);
+        var tools = new DocumentToolsService(_engine, _qpdf, _qpdf, _mupdf);
         var plan = new ProcessingPlan(
             new ScanEnhanceOptions(Deskew: false, Despeckle: false,
                 LevelBackground: true, BackgroundStrength: 100),
@@ -361,8 +360,8 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
     {
         var source = PdfFixture.WriteTableToTemp("table.pdf");
         var dir = Path.GetDirectoryName(source)!;
-        await using var document = await OpenedDocument.OpenAsync(_pdfium, source, null, CancellationToken.None);
-        var tools = new DocumentToolsService(_pdfium, _qpdf, _qpdf, _mupdf);
+        await using var document = await OpenedDocument.OpenAsync(_engine, source, null, CancellationToken.None);
+        var tools = new DocumentToolsService(_engine, _qpdf, _qpdf, _mupdf);
         var plan = new ProcessingPlan(Compress: new PdfCompressionRequest(150, 75, false, true),
             OptimizeStructure: true);
         for (var pass = 0; pass < 3; pass++)
@@ -412,7 +411,7 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
         var source = Path.Combine(dir, "legacy-mask.pdf");
         var target = Path.Combine(dir, "compressed.pdf");
         File.WriteAllBytes(source, Encoding.Latin1.GetBytes(pdf));
-        await using (var originalHandle = await _pdfium.OpenAsync(source, null, CancellationToken.None))
+        await using (var originalHandle = await _engine.OpenAsync(source, null, CancellationToken.None))
         {
             var originalImage = await originalHandle.RenderPageAsync(0, 120, 120, 0, CancellationToken.None);
             _output.WriteLine($"Source mask image right centre: {originalImage.Bgra[60 * originalImage.Stride + 90 * 4]}");
@@ -421,7 +420,7 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
         var result = await _mupdf.CompressAsync(source, target,
             new PdfCompressionRequest(150, 35, false, false), CancellationToken.None);
         Assert.Equal(transparent ? 0 : 1, result.Recompressed);
-        await using var reopened = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var reopened = await _engine.OpenAsync(target, null, CancellationToken.None);
         var image = await reopened.RenderPageAsync(0, 120, 120, 0, CancellationToken.None);
         var rightCentre = 60 * image.Stride + 90 * 4;
         _output.WriteLine($"Legacy mask transparent={transparent}, kept={result.KeptOriginal}, right RGB={image.Bgra[rightCentre + 2]},{image.Bgra[rightCentre + 1]},{image.Bgra[rightCentre]}");
@@ -441,10 +440,10 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
         var target = Path.Combine(dir, "whitened.pdf");
         var pixels = Pixels(600, 800);
         var jpeg = Jpeg(pixels, 600, 800, 10);
-        await _pdfium.CreateImageDocumentAsync(new[] {
+        await _engine.CreateImageDocumentAsync(new[] {
             new ImagePageSpec(pixels, 600, 800, 600, 800, jpeg)
         }, source, CancellationToken.None);
-        var result = await _pdfium.EnhanceScansAsync(source, null, target,
+        var result = await _engine.EnhanceScansAsync(source, null, target,
             new ScanEnhanceOptions(Deskew: false, Despeckle: false, LevelBackground: true),
             null, CancellationToken.None);
         Assert.Equal(0, result.ImagesCleaned);
@@ -456,13 +455,13 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
     {
         var dir = NewDir();
         var source = Path.Combine(dir, "source.pdf");
-        await _pdfium.CreateImageDocumentAsync(new[] {
+        await _engine.CreateImageDocumentAsync(new[] {
             new ImagePageSpec(Pixels(600, 800), 600, 800, 300, 400)
         }, source, CancellationToken.None);
-        await using var document = await OpenedDocument.OpenAsync(_pdfium, source, null, CancellationToken.None);
+        await using var document = await OpenedDocument.OpenAsync(_engine, source, null, CancellationToken.None);
         // Без MuPDF «только структура» всё равно работает (qpdf), а сжатие
         // картинок честно отказывает вместо прежнего запасного пути.
-        var tools = new DocumentToolsService(_pdfium, _qpdf, _qpdf);
+        var tools = new DocumentToolsService(_engine, _qpdf, _qpdf);
         await tools.ProcessInPlaceAsync(document,
             new ProcessingPlan(Compress: new PdfCompressionRequest(100, 35, true, false), OptimizeStructure: true),
             dir, null, CancellationToken.None);
@@ -494,13 +493,13 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
     {
         var dir = NewDir();
         var source = Path.Combine(dir, "source.pdf");
-        await _pdfium.CreateImageDocumentAsync(new[] {
+        await _engine.CreateImageDocumentAsync(new[] {
             new ImagePageSpec(Pixels(200, 200), 200, 200, 200, 200)
         }, source, CancellationToken.None);
         var original = File.ReadAllBytes(source);
-        await using var document = await OpenedDocument.OpenAsync(_pdfium, source, null, CancellationToken.None);
+        await using var document = await OpenedDocument.OpenAsync(_engine, source, null, CancellationToken.None);
         var originalModel = document.Session.Model;
-        var tools = new DocumentToolsService(_pdfium, _qpdf, _qpdf, new FailingCompression());
+        var tools = new DocumentToolsService(_engine, _qpdf, _qpdf, new FailingCompression());
         await Assert.ThrowsAsync<PdfEngineException>(() => tools.ProcessInPlaceAsync(document,
             new ProcessingPlan(Compress: new PdfCompressionRequest(100, 35, false, false)), dir,
             null, CancellationToken.None));

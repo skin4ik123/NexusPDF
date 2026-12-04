@@ -1,7 +1,6 @@
 using System.Text;
 using NexusPdf.Pdf.Abstractions;
 using NexusPdf.Pdf.Abstractions.TextBlocks;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -12,19 +11,19 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class PageTextLayoutTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", "layout-" + Guid.NewGuid().ToString("N"));
 
     public Task InitializeAsync()
     {
         Directory.CreateDirectory(_dir);
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
     public async Task DisposeAsync()
     {
-        await _pdfium.DisposeAsync();
+        await _engine.DisposeAsync();
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
     }
 
@@ -32,7 +31,7 @@ public sealed class PageTextLayoutTests : IAsyncLifetime
     {
         var path = Path.Combine(_dir, Guid.NewGuid().ToString("N") + ".pdf");
         await File.WriteAllBytesAsync(path, pdf);
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
         return await doc.GetPageTextLayoutAsync(0, extraQuarterTurns, CancellationToken.None);
     }
 

@@ -6,7 +6,6 @@ using NexusPdf.Application;
 using NexusPdf.Domain;
 using NexusPdf.Pdf.Abstractions;
 using NexusPdf.Pdf.Abstractions.TextBlocks;
-using NexusPdf.Pdf.Pdfium;
 using NexusPdf.Signing;
 using NexusPdf.TestSupport;
 
@@ -22,7 +21,7 @@ public sealed class TextBlockReadTests : IAsyncLifetime
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", "tb-read-" + Guid.NewGuid().ToString("N"));
     private string _goneDir = null!;
     private FontCatalog _fonts = null!;
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
@@ -31,13 +30,13 @@ public sealed class TextBlockReadTests : IAsyncLifetime
         Directory.CreateDirectory(_goneDir);
         File.WriteAllBytes(Path.Combine(_goneDir, "gone.ttf"), TinyFontBuilder.Build(new TinyFontSpec("Gone")));
         _fonts = FontCatalog.Scan([TestFontPaths.Directory, _goneDir]);
-        _pdfium = TestEngine.Create(_fonts);
+        _engine = TestEngine.Create(_fonts);
         return Task.CompletedTask;
     }
 
     public async Task DisposeAsync()
     {
-        await _pdfium.DisposeAsync();
+        await _engine.DisposeAsync();
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
     }
 
@@ -58,20 +57,20 @@ public sealed class TextBlockReadTests : IAsyncLifetime
     private async Task<string> ComposeAsync(string source, params PageOverlay[] overlays)
     {
         var target = Path.Combine(_dir, "out-" + Guid.NewGuid().ToString("N") + ".pdf");
-        await using var doc = await _pdfium.OpenAsync(source, null, CancellationToken.None);
-        await _pdfium.ComposeAsync([new ComposedPage(doc, 0, 0, overlays)], target, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(source, null, CancellationToken.None);
+        await _engine.ComposeAsync([new ComposedPage(doc, 0, 0, overlays)], target, CancellationToken.None);
         return target;
     }
 
     private async Task<IReadOnlyList<StoredTextBlock>> BlocksAsync(string path, IPdfRenderEngine? engine = null)
     {
-        await using var doc = await (engine ?? _pdfium).OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await (engine ?? _engine).OpenAsync(path, null, CancellationToken.None);
         return await doc.GetTextBlocksAsync(0, 0, CancellationToken.None);
     }
 
     private async Task<string> PageTextAsync(string path)
     {
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
         return await doc.GetPageTextAsync(0, CancellationToken.None);
     }
 
@@ -152,11 +151,11 @@ public sealed class TextBlockReadTests : IAsyncLifetime
 
         // Полная перезапись через сохранение документа с другой правкой.
         var full = Path.Combine(_dir, "full.pdf");
-        await using (var document = await OpenedDocument.OpenAsync(_pdfium, first, null, CancellationToken.None))
+        await using (var document = await OpenedDocument.OpenAsync(_engine, first, null, CancellationToken.None))
         {
             document.Session.Apply(new AddOverlayOperation(0,
                 new TextOverlay("Stamp", 40, 250, 12, 0xFF000000, 0, "Liberation Sans", false, false)));
-            await new SaveService(_pdfium).SaveAsAsync(document, full, keepBackup: false, CancellationToken.None);
+            await new SaveService(_engine).SaveAsAsync(document, full, keepBackup: false, CancellationToken.None);
         }
         AssertSameBlock(block, Assert.Single(await BlocksAsync(full)).Block);
 
@@ -168,20 +167,20 @@ public sealed class TextBlockReadTests : IAsyncLifetime
         using (var certificate = MakeSelfSigned())
             PdfIncrementalSigner.Sign(source, signed, certificate, "", "");
         var once = Path.Combine(_dir, "appended-once.pdf");
-        await using (var document = await OpenedDocument.OpenAsync(_pdfium, signed, null, CancellationToken.None))
+        await using (var document = await OpenedDocument.OpenAsync(_engine, signed, null, CancellationToken.None))
         {
             document.Session.Apply(new AddOverlayOperation(0, block));
-            var result = await new SaveService(_pdfium).SaveAsAsync(document, once, keepBackup: false, CancellationToken.None);
+            var result = await new SaveService(_engine).SaveAsAsync(document, once, keepBackup: false, CancellationToken.None);
             Assert.True(result.SignaturesPreserved);
         }
         AssertSameBlock(block, Assert.Single(await BlocksAsync(once)).Block);
 
         var twice = Path.Combine(_dir, "appended-twice.pdf");
-        await using (var document = await OpenedDocument.OpenAsync(_pdfium, once, null, CancellationToken.None))
+        await using (var document = await OpenedDocument.OpenAsync(_engine, once, null, CancellationToken.None))
         {
             document.Session.Apply(new AddOverlayOperation(0,
                 new TextOverlay("Second", 40, 270, 12, 0xFF000000, 0, "Liberation Sans", false, false)));
-            var result = await new SaveService(_pdfium).SaveAsAsync(document, twice, keepBackup: false, CancellationToken.None);
+            var result = await new SaveService(_engine).SaveAsAsync(document, twice, keepBackup: false, CancellationToken.None);
             Assert.True(result.SignaturesPreserved);
         }
         var stored = Assert.Single(await BlocksAsync(twice));
@@ -229,7 +228,7 @@ public sealed class TextBlockReadTests : IAsyncLifetime
 
         // Правка строкой меняет текст объекта на месте — как сделала бы чужая программа.
         PdfTextObject target;
-        await using (var doc = await _pdfium.OpenAsync(saved, null, CancellationToken.None))
+        await using (var doc = await _engine.OpenAsync(saved, null, CancellationToken.None))
             target = (await doc.GetTextObjectAtAsync(0, 0, block.XPt + 10, block.YPt + 10, CancellationToken.None))!;
         Assert.NotNull(target);
         var foreign = await ComposeAsync(saved, new TextObjectReplacement(target.ObjectPath, "Foreign"));
@@ -247,10 +246,10 @@ public sealed class TextBlockReadTests : IAsyncLifetime
         var saved = await ComposeAsync(Source(), block);
         var erased = Path.Combine(_dir, "erased.pdf");
 
-        await using (var document = await OpenedDocument.OpenAsync(_pdfium, saved, null, CancellationToken.None))
+        await using (var document = await OpenedDocument.OpenAsync(_engine, saved, null, CancellationToken.None))
         {
             document.Session.Apply(new AddOverlayOperation(0, new RegionEraseDraft(30, 40, 200, 40, 0xFFFFFFFF)));
-            await new SaveService(_pdfium).SaveAsAsync(document, erased, keepBackup: false, CancellationToken.None);
+            await new SaveService(_engine).SaveAsAsync(document, erased, keepBackup: false, CancellationToken.None);
         }
 
         Assert.Empty(await BlocksAsync(erased));
@@ -267,19 +266,19 @@ public sealed class TextBlockReadTests : IAsyncLifetime
         var block = Block(paragraphs: ["Old block words"]);
         var saved = await ComposeAsync(Source(), block);
         var result = Path.Combine(_dir, "erase-edit.pdf");
-        await using (var document = await OpenedDocument.OpenAsync(_pdfium, saved, null, CancellationToken.None))
+        await using (var document = await OpenedDocument.OpenAsync(_engine, saved, null, CancellationToken.None))
         {
             var edited = deleted ? null : Block(paragraphs: ["Edited text"]) with { BlockId = block.BlockId };
             document.Session.Apply(new AddOverlayOperation(0, new TextBlockReplacement(block.BlockId, edited)));
             document.Session.Apply(new AddOverlayOperation(0, new RegionEraseDraft(300, 250, 40, 20, 0xFFFFFFFF)));
-            await new SaveService(_pdfium).SaveAsAsync(document, result, keepBackup: false, CancellationToken.None);
+            await new SaveService(_engine).SaveAsAsync(document, result, keepBackup: false, CancellationToken.None);
         }
 
         var text = await PageTextAsync(result);
         Assert.DoesNotContain("Old block", text);
         Assert.Equal(deleted ? 0 : 1, CountOf(text, "Edited text"));
         // Растр без старого блока: там, где он был, — бумага.
-        await using var doc = await _pdfium.OpenAsync(result, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(result, null, CancellationToken.None);
         var render = await doc.RenderPageAsync(0, 400, 300, 0, CancellationToken.None);
         var inked = 0;
         for (var y = 52; y < 72; y++)
@@ -360,7 +359,7 @@ public sealed class TextBlockReadTests : IAsyncLifetime
         var path = Path.Combine(_dir, "shared.pdf");
         File.WriteAllBytes(path, PdfFixture.Build(new PdfFixture.PageSpec(400, 300, RawContent: raw, ExtraResources: properties)));
 
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
         var before = GC.GetTotalAllocatedBytes(precise: true);
         var stored = Assert.Single(await doc.GetTextBlocksAsync(0, 0, CancellationToken.None));
         var allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
@@ -395,7 +394,7 @@ public sealed class TextBlockReadTests : IAsyncLifetime
             [new TextParagraph([new TextRun("mono", new TextStyle("Liberation Mono", 12))])], Guid.NewGuid());
         var saved = await ComposeAsync(Source("Hello"), Block(paragraphs: ["sans"]), mono);
 
-        await using var doc = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(saved, null, CancellationToken.None);
         var names = await doc.GetDocumentFontNamesAsync(10, CancellationToken.None);
 
         Assert.Contains(names, n => n.Contains("Helvetica", StringComparison.Ordinal));

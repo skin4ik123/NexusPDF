@@ -6,7 +6,6 @@ using NexusPdf.Application;
 using NexusPdf.Export;
 using NexusPdf.Ocr;
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 using NexusPdf.Pdf.Qpdf;
 
 namespace NexusPdf.Cli;
@@ -31,10 +30,7 @@ public static class Program
         // сбоя пакетной обработки упирался в отсутствие любых следов.
         Serilog.Log.Logger = NexusPdf.Infrastructure.LoggingSetup.Create("nexuspdfcli-");
 
-        var engine = new PdfiumRenderEngine(new NexusPdf.Pdf.MuPdf.MuPdfXfaPacketWriter())
-        {
-            RevisionWriter = new NexusPdf.Pdf.MuPdf.MuPdfRevisionWriter(),
-        };
+        var engine = new NexusPdf.Pdf.MuPdf.Engine.MuPdfRenderEngine();
         try
         {
             return await RunAsync(engine, args[0].ToLowerInvariant(), args.Skip(1).ToArray());
@@ -158,7 +154,7 @@ public static class Program
         }
     }
 
-    private static async Task<int> RunAsync(PdfiumRenderEngine engine, string verb, string[] rest)
+    private static async Task<int> RunAsync(IPdfRenderEngine engine, string verb, string[] rest)
     {
         var ct = CancellationToken.None;
         var (positional, options) = ParseArgs(rest);
@@ -559,7 +555,7 @@ public static class Program
     // ----- Вспомогательные -----
 
     private static async Task<OpenedDocument> OpenAsync(
-        PdfiumRenderEngine engine, string path, Dictionary<string, string> options, CancellationToken ct)
+        IPdfRenderEngine engine, string path, Dictionary<string, string> options, CancellationToken ct)
     {
         try
         {

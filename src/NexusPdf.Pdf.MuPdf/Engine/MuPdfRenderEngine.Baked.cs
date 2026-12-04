@@ -32,8 +32,10 @@ public sealed partial class MuPdfRenderEngine
     public Task<RenderedPageImage> RenderPageWithOverlaysAsync(
         IPdfDocumentHandle source, int sourcePageIndex, int extraQuarterTurns,
         IReadOnlyList<PageOverlay> overlays, int pixelWidth, int pixelHeight, CancellationToken ct) =>
+        // Вымарка и стирание видны так, какими станут в файле, — как и в слое правок.
         _thread.InvokeAsync(() =>
-            RenderBaked(Own(source), sourcePageIndex, extraQuarterTurns, overlays, pixelWidth, pixelHeight, blank: false), ct);
+            RenderBaked(Own(source), sourcePageIndex, extraQuarterTurns,
+                overlays.Select(OverlayLayers.ForDisplay).ToList(), pixelWidth, pixelHeight, blank: false), ct);
 
     /// <summary>
     /// Правки на ПУСТОЙ странице той же геометрии (рамки и поворот) на

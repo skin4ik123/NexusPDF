@@ -4,7 +4,6 @@ using NexusPdf.Application;
 using NexusPdf.Domain;
 using NexusPdf.Pdf.Abstractions;
 using NexusPdf.Pdf.MuPdf;
-using NexusPdf.Pdf.Pdfium;
 using MuDocument = MuPDF.NET.Document;
 
 namespace NexusPdf.PdfEngineTests;

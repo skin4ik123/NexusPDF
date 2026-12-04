@@ -121,8 +121,8 @@ public sealed class QpdfEngine : IPdfStructureEngine, IPdfSecurityEngine, IPdfVa
             "Снятие защиты", ct);
 
     /// <summary>
-    /// Структура документа в JSON qpdf (версия 2). Нужна там, где у pdfium нет
-    /// публичного API — например для слоёв: /OCProperties читается только так.
+    /// Структура документа в JSON qpdf (версия 2). Через неё читаются
+    /// слои (/OCProperties).
     /// </summary>
     public async Task<string> DescribeJsonAsync(string filePath, string? password, CancellationToken ct)
     {

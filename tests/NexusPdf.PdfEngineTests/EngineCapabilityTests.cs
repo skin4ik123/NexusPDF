@@ -1,15 +1,14 @@
 ﻿using NexusPdf.Application;
 using NexusPdf.Domain;
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
 /// <summary>
-/// Интеграционные проверки реального PDFium: это одновременно и «engine spike»
-/// из ТЗ — фиксация фактических возможностей движка исполняемыми тестами.
+/// Интеграционные проверки реального движка PDF: фиксация его фактических
+/// возможностей исполняемыми тестами.
 /// </summary>
-public sealed class PdfiumEngineTests : IAsyncLifetime
+public sealed class EngineCapabilityTests : IAsyncLifetime
 {
     private IPdfRenderEngine _engine = null!;
 

@@ -1,6 +1,5 @@
 using NexusPdf.Application;
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -15,15 +14,15 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class RegionEraseTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string NewDir()
     {
@@ -48,7 +47,7 @@ public sealed class RegionEraseTests : IAsyncLifetime
         var source = WriteSource(dir);
 
         await using var document = await OpenedDocument.OpenAsync(
-            _pdfium, source, null, CancellationToken.None);
+            _engine, source, null, CancellationToken.None);
 
         // Строка фикстуры стоит в (72, 72) снизу, то есть ~703 сверху.
         var erase = new RegionEraseDraft(60, 690, 300, 40, 0xFFFFFFFF);
@@ -66,13 +65,13 @@ public sealed class RegionEraseTests : IAsyncLifetime
 
         var outPath = Path.Combine(dir, "erased.pdf");
         await using (var baked = await RedactionBaker.BakeAsync(
-            _pdfium, document, composition, CancellationToken.None))
+            _engine, document, composition, CancellationToken.None))
         {
             Assert.Equal(1, baked.RedactedPages);
-            await _pdfium.ComposeAsync(baked.Composition, outPath, CancellationToken.None);
+            await _engine.ComposeAsync(baked.Composition, outPath, CancellationToken.None);
         }
 
-        await using var result = await _pdfium.OpenAsync(outPath, null, CancellationToken.None);
+        await using var result = await _engine.OpenAsync(outPath, null, CancellationToken.None);
         var text = await result.GetPageTextAsync(0, CancellationToken.None);
 
         // Старых букв в файле быть не должно — ни видимых, ни копируемых.
@@ -88,7 +87,7 @@ public sealed class RegionEraseTests : IAsyncLifetime
         var source = WriteSource(dir);
 
         await using var document = await OpenedDocument.OpenAsync(
-            _pdfium, source, null, CancellationToken.None);
+            _engine, source, null, CancellationToken.None);
 
         var composition = new[]
         {

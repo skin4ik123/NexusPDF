@@ -1,5 +1,4 @@
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -14,15 +13,15 @@ public sealed class TextMarkupTests : IAsyncLifetime
     private const int SubtypeUnderline = 10;
     private const int SubtypeStrikeOut = 12;
 
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string NewDir()
     {
@@ -37,8 +36,8 @@ public sealed class TextMarkupTests : IAsyncLifetime
         File.WriteAllBytes(source, PdfFixture.Build(new PdfFixture.PageSpec(612, 792, Text: text)));
         var target = Path.Combine(dir, "markup.pdf");
 
-        await using var handle = await _pdfium.OpenAsync(source, null, CancellationToken.None);
-        await _pdfium.ComposeAsync(
+        await using var handle = await _engine.OpenAsync(source, null, CancellationToken.None);
+        await _engine.ComposeAsync(
             new[] { new ComposedPage(handle, 0, 0, new[] { overlay }) },
             target, CancellationToken.None);
         return target;
@@ -74,7 +73,7 @@ public sealed class TextMarkupTests : IAsyncLifetime
             new[] { new TextMarkupRect(100, 300, 220, 14) },
             0x66FDE047, "", "Тест"));
 
-        await using var result = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var result = await _engine.OpenAsync(target, null, CancellationToken.None);
 
         // Подтип обязан быть именно текстовой разметкой: прямоугольник поверх
         // строки другие программы не покажут в списке комментариев и не дадут
@@ -97,7 +96,7 @@ public sealed class TextMarkupTests : IAsyncLifetime
             new[] { new TextMarkupRect(100, 300, 400, 16) },
             0x66FDE047, "", "Тест"), text: "");
 
-        await using var result = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var result = await _engine.OpenAsync(target, null, CancellationToken.None);
         var image = await result.RenderPageAsync(0, 612, 792, 0, CancellationToken.None);
 
         var onMarkup = PaintedFraction(image, 302, 314);
@@ -120,7 +119,7 @@ public sealed class TextMarkupTests : IAsyncLifetime
             },
             0x66FDE047, "", "Тест"), text: "");
 
-        await using var result = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var result = await _engine.OpenAsync(target, null, CancellationToken.None);
         var annotations = await result.GetAnnotationsAsync(0, CancellationToken.None);
 
         // Одно выделение — одна аннотация, а не три отдельных комментария.
@@ -144,9 +143,9 @@ public sealed class TextMarkupTests : IAsyncLifetime
         File.WriteAllBytes(source, PdfFixture.Build(new PdfFixture.PageSpec(612, 792, Text: "")));
         var target = Path.Combine(dir, "rotated-markup.pdf");
 
-        await using (var handle = await _pdfium.OpenAsync(source, null, CancellationToken.None))
+        await using (var handle = await _engine.OpenAsync(source, null, CancellationToken.None))
         {
-            await _pdfium.ComposeAsync(
+            await _engine.ComposeAsync(
                 new[]
                 {
                     new ComposedPage(handle, 0, 1, new PageOverlay[]
@@ -161,7 +160,7 @@ public sealed class TextMarkupTests : IAsyncLifetime
                 target, CancellationToken.None);
         }
 
-        await using var result = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var result = await _engine.OpenAsync(target, null, CancellationToken.None);
         Assert.Equal(792, result.Info.Pages[0].WidthPoints, 1);
 
         // Горизонтальная полоса обязана стать вертикальной вместе со страницей.
@@ -190,7 +189,7 @@ public sealed class TextMarkupTests : IAsyncLifetime
         var target = await ComposeAsync(dir, new TextMarkupDraft(
             TextMarkupKind.Underline, Array.Empty<TextMarkupRect>(), 0xFF2563EB, "", ""));
 
-        await using var result = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var result = await _engine.OpenAsync(target, null, CancellationToken.None);
         Assert.Equal(1, result.Info.PageCount);
         Assert.DoesNotContain(
             await result.GetAnnotationsAsync(0, CancellationToken.None),

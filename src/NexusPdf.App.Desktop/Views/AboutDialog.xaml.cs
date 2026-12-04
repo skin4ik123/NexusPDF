@@ -18,12 +18,12 @@ public partial class AboutDialog : Window
         VersionText.Text = Loc.F("AboutVersion", ReadVersion());
         EnginesText.Text = string.Join(Environment.NewLine, new[]
         {
+            // MuPDF в списке первым: это движок всей работы с PDF, и он
+            // распространяется под AGPL-3.0 — такую лицензию получатель копии
+            // должен видеть, а не искать.
             Loc.Get("AboutEngineRender"),
             Loc.Get("AboutEngineStructure"),
-            // MuPDF в списке обязателен: он занимает 74 МБ поставки, выполняет
-            // всё сжатие и распространяется под AGPL-3.0, а такую лицензию
-            // получатель копии должен видеть, а не искать.
-            Loc.Get("AboutEngineCompress"),
+            Loc.Get("AboutEngineThumbnails"),
             Loc.F("AboutEngineOcr", ocrEngine),
             Loc.Get("AboutEngineOffice"),
         });

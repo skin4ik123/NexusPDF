@@ -153,7 +153,7 @@ public sealed class OverlayPreview
                     {
                         // Подчёркивание — тонкая полоса у нижнего края строки,
                         // зачёркивание — по её середине, ровно как их рисует
-                        // pdfium при запекании.
+                        // движок при запекании.
                         TextMarkupKind.Underline =>
                             (rect.YPt + rect.HeightPt - MarkupLineThickness(rect), MarkupLineThickness(rect)),
                         TextMarkupKind.StrikeOut =>

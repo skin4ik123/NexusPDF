@@ -1,7 +1,6 @@
 using NexusPdf.Application;
 using NexusPdf.Domain;
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -13,10 +12,10 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class CrossDocumentPagesTests : IAsyncLifetime
 {
-    private readonly IPdfRenderEngine _pdfium = TestEngine.Create();
+    private readonly IPdfRenderEngine _engine = TestEngine.Create();
 
     public Task InitializeAsync() => Task.CompletedTask;
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string NewDir()
     {
@@ -42,7 +41,7 @@ public sealed class CrossDocumentPagesTests : IAsyncLifetime
             specs.Add(new ImagePageSpec(bgra, 200, 280, 595, 842));
         }
         var path = Path.Combine(dir, name);
-        await _pdfium.CreateImageDocumentAsync(specs, path, CancellationToken.None);
+        await _engine.CreateImageDocumentAsync(specs, path, CancellationToken.None);
         return path;
     }
 
@@ -53,11 +52,11 @@ public sealed class CrossDocumentPagesTests : IAsyncLifetime
         var targetPath = await MakeDocumentAsync(dir, "target.pdf", 3, 40);
         var sourcePath = await MakeDocumentAsync(dir, "source.pdf", 4, 200);
 
-        await using var target = await OpenedDocument.OpenAsync(_pdfium, targetPath, null, CancellationToken.None);
-        await using var source = await OpenedDocument.OpenAsync(_pdfium, sourcePath, null, CancellationToken.None);
+        await using var target = await OpenedDocument.OpenAsync(_engine, targetPath, null, CancellationToken.None);
+        await using var source = await OpenedDocument.OpenAsync(_engine, sourcePath, null, CancellationToken.None);
 
         var inserted = await target.InsertPagesFromAsync(
-            _pdfium, source, new[] { 1, 2 }, target.Session.Model.Pages.Count, CancellationToken.None);
+            _engine, source, new[] { 1, 2 }, target.Session.Model.Pages.Count, CancellationToken.None);
 
         Assert.Equal(2, inserted);
         Assert.Equal(5, target.Session.Model.Pages.Count);
@@ -82,11 +81,11 @@ public sealed class CrossDocumentPagesTests : IAsyncLifetime
         var targetPath = await MakeDocumentAsync(dir, "приёмник.pdf", 4, 40);
         var sourcePath = await MakeDocumentAsync(dir, "источник.pdf", 3, 200);
 
-        await using var target = await OpenedDocument.OpenAsync(_pdfium, targetPath, null, CancellationToken.None);
-        await using var source = await OpenedDocument.OpenAsync(_pdfium, sourcePath, null, CancellationToken.None);
+        await using var target = await OpenedDocument.OpenAsync(_engine, targetPath, null, CancellationToken.None);
+        await using var source = await OpenedDocument.OpenAsync(_engine, sourcePath, null, CancellationToken.None);
 
         var own = target.Session.Model.Pages[0].SourceId;
-        await target.InsertPagesFromAsync(_pdfium, source, new[] { 0, 2 }, 2, CancellationToken.None);
+        await target.InsertPagesFromAsync(_engine, source, new[] { 0, 2 }, 2, CancellationToken.None);
 
         var pages = target.Session.Model.Pages;
         Assert.Equal(6, pages.Count);
@@ -119,11 +118,11 @@ public sealed class CrossDocumentPagesTests : IAsyncLifetime
         var targetPath = await MakeDocumentAsync(dir, "т.pdf", 2, 40);
         var sourcePath = await MakeDocumentAsync(dir, "и.pdf", 2, 200);
 
-        await using var target = await OpenedDocument.OpenAsync(_pdfium, targetPath, null, CancellationToken.None);
-        await using var source = await OpenedDocument.OpenAsync(_pdfium, sourcePath, null, CancellationToken.None);
+        await using var target = await OpenedDocument.OpenAsync(_engine, targetPath, null, CancellationToken.None);
+        await using var source = await OpenedDocument.OpenAsync(_engine, sourcePath, null, CancellationToken.None);
 
         var own = target.Session.Model.Pages[0].SourceId;
-        await target.InsertPagesFromAsync(_pdfium, source, new[] { 1 }, 0, CancellationToken.None);
+        await target.InsertPagesFromAsync(_engine, source, new[] { 1 }, 0, CancellationToken.None);
 
         Assert.Equal(3, target.Session.Model.Pages.Count);
         Assert.NotEqual(own, target.Session.Model.Pages[0].SourceId);
@@ -138,11 +137,11 @@ public sealed class CrossDocumentPagesTests : IAsyncLifetime
         var targetPath = await MakeDocumentAsync(dir, "t.pdf", 1, 40);
         var sourcePath = await MakeDocumentAsync(dir, "s.pdf", 2, 200);
 
-        await using var target = await OpenedDocument.OpenAsync(_pdfium, targetPath, null, CancellationToken.None);
-        await using var source = await OpenedDocument.OpenAsync(_pdfium, sourcePath, null, CancellationToken.None);
+        await using var target = await OpenedDocument.OpenAsync(_engine, targetPath, null, CancellationToken.None);
+        await using var source = await OpenedDocument.OpenAsync(_engine, sourcePath, null, CancellationToken.None);
 
         source.Session.Apply(new RotatePagesOperation(new[] { 0 }, 1));
-        await target.InsertPagesFromAsync(_pdfium, source, new[] { 0 }, 1, CancellationToken.None);
+        await target.InsertPagesFromAsync(_engine, source, new[] { 0 }, 1, CancellationToken.None);
 
         Assert.Equal(1, target.Session.Model.Pages[1].RotationOffset);
     }
@@ -154,11 +153,11 @@ public sealed class CrossDocumentPagesTests : IAsyncLifetime
         var targetPath = await MakeDocumentAsync(dir, "one.pdf", 2, 40);
         var sourcePath = await MakeDocumentAsync(dir, "two.pdf", 3, 200);
 
-        await using var target = await OpenedDocument.OpenAsync(_pdfium, targetPath, null, CancellationToken.None);
-        await using var source = await OpenedDocument.OpenAsync(_pdfium, sourcePath, null, CancellationToken.None);
+        await using var target = await OpenedDocument.OpenAsync(_engine, targetPath, null, CancellationToken.None);
+        await using var source = await OpenedDocument.OpenAsync(_engine, sourcePath, null, CancellationToken.None);
 
-        await target.InsertPagesFromAsync(_pdfium, source, new[] { 0 }, 2, CancellationToken.None);
-        await target.InsertPagesFromAsync(_pdfium, source, new[] { 1 }, 3, CancellationToken.None);
+        await target.InsertPagesFromAsync(_engine, source, new[] { 0 }, 2, CancellationToken.None);
+        await target.InsertPagesFromAsync(_engine, source, new[] { 1 }, 3, CancellationToken.None);
 
         // Второй перенос из того же файла обязан переиспользовать источник.
         Assert.Equal(2, target.Session.Model.Sources.Count);
@@ -173,15 +172,15 @@ public sealed class CrossDocumentPagesTests : IAsyncLifetime
         var sourcePath = await MakeDocumentAsync(dir, "extra.pdf", 2, 200);
         var savedPath = Path.Combine(dir, "saved.pdf");
 
-        await using (var target = await OpenedDocument.OpenAsync(_pdfium, targetPath, null, CancellationToken.None))
-        await using (var source = await OpenedDocument.OpenAsync(_pdfium, sourcePath, null, CancellationToken.None))
+        await using (var target = await OpenedDocument.OpenAsync(_engine, targetPath, null, CancellationToken.None))
+        await using (var source = await OpenedDocument.OpenAsync(_engine, sourcePath, null, CancellationToken.None))
         {
             await target.InsertPagesFromAsync(
-                _pdfium, source, new[] { 0, 1 }, target.Session.Model.Pages.Count, CancellationToken.None);
-            await new SaveService(_pdfium).SaveAsAsync(target, savedPath, keepBackup: false, CancellationToken.None);
+                _engine, source, new[] { 0, 1 }, target.Session.Model.Pages.Count, CancellationToken.None);
+            await new SaveService(_engine).SaveAsAsync(target, savedPath, keepBackup: false, CancellationToken.None);
         }
 
-        await using var reopened = await _pdfium.OpenAsync(savedPath, null, CancellationToken.None);
+        await using var reopened = await _engine.OpenAsync(savedPath, null, CancellationToken.None);
         Assert.Equal(4, reopened.Info.PageCount);
         var render = await reopened.RenderPageAsync(3, 100, 140, 0, CancellationToken.None);
         // Последняя страница пришла из ЧУЖОГО документа — её оттенок другой.
@@ -193,9 +192,9 @@ public sealed class CrossDocumentPagesTests : IAsyncLifetime
     {
         var dir = NewDir();
         var path = await MakeDocumentAsync(dir, "self.pdf", 2, 40);
-        await using var doc = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        await using var doc = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            doc.InsertPagesFromAsync(_pdfium, doc, new[] { 0 }, 1, CancellationToken.None));
+            doc.InsertPagesFromAsync(_engine, doc, new[] { 0 }, 1, CancellationToken.None));
     }
 }

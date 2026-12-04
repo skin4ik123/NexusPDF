@@ -1,7 +1,6 @@
 using NexusPdf.Application;
 using NexusPdf.Domain;
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -11,15 +10,15 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class RedactionTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     [Fact]
     public async Task Redacted_Text_Is_Physically_Absent_From_Saved_File()
@@ -27,7 +26,7 @@ public sealed class RedactionTests : IAsyncLifetime
         // Фикстура: текст на 72,72 от низа (24pt) — вымарка накрывает его.
         var path = PdfFixture.WriteToTemp("secret.pdf",
             new PdfFixture.PageSpec(612, 792, Text: "TOPSECRET42 visible"));
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             // Текст на странице есть до вымарки.
@@ -39,10 +38,10 @@ public sealed class RedactionTests : IAsyncLifetime
                 new RedactionDraft(0, 792 - 260, 612, 260)));
 
             var saved = Path.Combine(Path.GetDirectoryName(path)!, "redacted.pdf");
-            await new SaveService(_pdfium).SaveCopyAsync(document, saved, CancellationToken.None);
+            await new SaveService(_engine).SaveCopyAsync(document, saved, CancellationToken.None);
 
             // 1) Текста нет в текстовом слое (страница растеризована целиком).
-            await using var reopened = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+            await using var reopened = await _engine.OpenAsync(saved, null, CancellationToken.None);
             var text = await reopened.GetPageTextAsync(0, CancellationToken.None);
             Assert.DoesNotContain("TOPSECRET42", text);
             Assert.DoesNotContain("visible", text);
@@ -71,16 +70,16 @@ public sealed class RedactionTests : IAsyncLifetime
         var path = PdfFixture.WriteToTemp("partial.pdf",
             new PdfFixture.PageSpec(612, 792, Text: "Secret page"),
             new PdfFixture.PageSpec(612, 792, Text: "Public page"));
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             document.Session.Apply(new AddOverlayOperation(0,
                 new RedactionDraft(0, 0, 612, 792))); // вся первая страница
 
             var saved = Path.Combine(Path.GetDirectoryName(path)!, "partial-redacted.pdf");
-            await new SaveService(_pdfium).SaveCopyAsync(document, saved, CancellationToken.None);
+            await new SaveService(_engine).SaveCopyAsync(document, saved, CancellationToken.None);
 
-            await using var reopened = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+            await using var reopened = await _engine.OpenAsync(saved, null, CancellationToken.None);
             Assert.Equal(2, reopened.Info.PageCount);
             Assert.DoesNotContain("Secret",
                 await reopened.GetPageTextAsync(0, CancellationToken.None));
@@ -97,7 +96,7 @@ public sealed class RedactionTests : IAsyncLifetime
         // вымаркой — оно НЕ должно вернуться невидимым текстом поверх чёрного.
         var path = PdfFixture.WriteToTemp("ocrleak.pdf",
             new PdfFixture.PageSpec(612, 792, Text: " "));
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             document.Session.Apply(new AddOverlayOperation(0, new OcrTextLayerOverlay(new[]
@@ -109,9 +108,9 @@ public sealed class RedactionTests : IAsyncLifetime
                 new RedactionDraft(30, 380, 200, 60))); // накрывает HIDDENWORD
 
             var saved = Path.Combine(Path.GetDirectoryName(path)!, "ocrleak-redacted.pdf");
-            await new SaveService(_pdfium).SaveCopyAsync(document, saved, CancellationToken.None);
+            await new SaveService(_engine).SaveCopyAsync(document, saved, CancellationToken.None);
 
-            await using var reopened = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+            await using var reopened = await _engine.OpenAsync(saved, null, CancellationToken.None);
             var text = await reopened.GetPageTextAsync(0, CancellationToken.None);
             Assert.Contains("PUBLICWORD", text);       // слова вне вымарки живы
             Assert.DoesNotContain("HIDDENWORD", text); // под вымаркой — уничтожено
@@ -124,7 +123,7 @@ public sealed class RedactionTests : IAsyncLifetime
     public async Task Redaction_Draft_Is_Undoable_Before_Save()
     {
         var path = PdfFixture.WriteToTemp("undo.pdf", new PdfFixture.PageSpec(612, 792));
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             document.Session.Apply(new AddOverlayOperation(0, new RedactionDraft(10, 10, 100, 50)));

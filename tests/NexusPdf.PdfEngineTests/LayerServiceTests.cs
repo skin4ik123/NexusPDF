@@ -1,5 +1,4 @@
 using NexusPdf.Application;
-using NexusPdf.Pdf.Pdfium;
 using NexusPdf.Pdf.Qpdf;
 
 namespace NexusPdf.PdfEngineTests;
@@ -11,19 +10,19 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class LayerServiceTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
     private LayerService _layers = null!;
     private QpdfEngine _qpdf = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         _qpdf = new QpdfEngine();
         _layers = new LayerService(_qpdf);
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static double DarkFraction(
         NexusPdf.Pdf.Abstractions.RenderedPageImage image, int rowFrom, int rowTo)
@@ -45,7 +44,7 @@ public sealed class LayerServiceTests : IAsyncLifetime
 
     private async Task<(double One, double Two)> InkAsync(string path)
     {
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
         var image = await doc.RenderPageAsync(0, 612, 792, 0, CancellationToken.None);
         return (DarkFraction(image, 66, 94), DarkFraction(image, 166, 194));
     }

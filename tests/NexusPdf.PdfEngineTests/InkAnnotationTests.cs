@@ -1,5 +1,4 @@
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -8,15 +7,15 @@ public sealed class InkAnnotationTests : IAsyncLifetime
 {
     private const int SubtypeInk = 15;
 
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static IReadOnlyList<IReadOnlyList<InkPoint>> HorizontalStroke(
         double y, double fromX, double toX)
@@ -72,9 +71,9 @@ public sealed class InkAnnotationTests : IAsyncLifetime
         File.WriteAllBytes(source, PdfFixture.Build(new PdfFixture.PageSpec(612, 792, Text: "KEEPTHISTEXT")));
         var target = Path.Combine(dir, "ink.pdf");
 
-        await using (var handle = await _pdfium.OpenAsync(source, null, CancellationToken.None))
+        await using (var handle = await _engine.OpenAsync(source, null, CancellationToken.None))
         {
-            await _pdfium.ComposeAsync(
+            await _engine.ComposeAsync(
                 new[]
                 {
                     new ComposedPage(handle, 0, 0, new PageOverlay[]
@@ -87,14 +86,14 @@ public sealed class InkAnnotationTests : IAsyncLifetime
                 target, CancellationToken.None);
         }
 
-        await using var result = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var result = await _engine.OpenAsync(target, null, CancellationToken.None);
 
         // 1. Это именно аннотация — содержимое страницы не тронуто.
         var annotations = await result.GetAnnotationsAsync(0, CancellationToken.None);
         Assert.Contains(annotations, a => a.Subtype == SubtypeInk);
         Assert.Contains("KEEPTHISTEXT", await result.GetPageTextAsync(0, CancellationToken.None));
 
-        // 2. Линия действительно нарисована: у PDFium появляется внешний вид.
+        // 2. Линия действительно нарисована: у аннотации появляется внешний вид.
         var image = await result.RenderPageAsync(0, 612, 792, 0, CancellationToken.None);
         var onLine = DarkFraction(image, 296, 304);
         var elsewhere = DarkFraction(image, 380, 420);
@@ -117,12 +116,12 @@ public sealed class InkAnnotationTests : IAsyncLifetime
         File.WriteAllBytes(source, PdfFixture.Build(new PdfFixture.PageSpec(612, 792, Text: "")));
         var target = Path.Combine(dir, "rotated-ink.pdf");
 
-        await using (var handle = await _pdfium.OpenAsync(source, null, CancellationToken.None))
+        await using (var handle = await _engine.OpenAsync(source, null, CancellationToken.None))
         {
             // Нарисовано БЕЗ поворота (PlacedRotation = 0), а страница
             // сохраняется повёрнутой на четверть: линия обязана поехать вместе
             // со страницей, а не остаться в старом месте.
-            await _pdfium.ComposeAsync(
+            await _engine.ComposeAsync(
                 new[]
                 {
                     new ComposedPage(handle, 0, 1, new PageOverlay[]
@@ -135,7 +134,7 @@ public sealed class InkAnnotationTests : IAsyncLifetime
                 target, CancellationToken.None);
         }
 
-        await using var result = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var result = await _engine.OpenAsync(target, null, CancellationToken.None);
         // Повёрнутая страница: 792 × 612.
         Assert.Equal(792, result.Info.Pages[0].WidthPoints, 1);
         var image = await result.RenderPageAsync(0, 792, 612, 0, CancellationToken.None);
@@ -161,9 +160,9 @@ public sealed class InkAnnotationTests : IAsyncLifetime
         File.WriteAllBytes(source, PdfFixture.Build(new PdfFixture.PageSpec(300, 300)));
         var target = Path.Combine(dir, "empty-ink.pdf");
 
-        await using (var handle = await _pdfium.OpenAsync(source, null, CancellationToken.None))
+        await using (var handle = await _engine.OpenAsync(source, null, CancellationToken.None))
         {
-            await _pdfium.ComposeAsync(
+            await _engine.ComposeAsync(
                 new[]
                 {
                     new ComposedPage(handle, 0, 0, new PageOverlay[]
@@ -175,7 +174,7 @@ public sealed class InkAnnotationTests : IAsyncLifetime
                 target, CancellationToken.None);
         }
 
-        await using var result = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var result = await _engine.OpenAsync(target, null, CancellationToken.None);
         Assert.Equal(1, result.Info.PageCount);
         Assert.DoesNotContain(
             await result.GetAnnotationsAsync(0, CancellationToken.None),

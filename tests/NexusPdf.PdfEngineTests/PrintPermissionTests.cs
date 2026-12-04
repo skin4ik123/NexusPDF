@@ -1,5 +1,4 @@
 using NexusPdf.Application;
-using NexusPdf.Pdf.Pdfium;
 using NexusPdf.Pdf.Qpdf;
 using NexusPdf.Printing;
 using Xunit.Abstractions;
@@ -14,20 +13,20 @@ namespace NexusPdf.PdfEngineTests;
 public sealed class PrintPermissionTests : IAsyncLifetime
 {
     private readonly ITestOutputHelper _output;
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
     private string _dir = "";
 
     public PrintPermissionTests(ITestOutputHelper output) => _output = output;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         _dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_dir);
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     [Theory]
     [InlineData(0xFFFFFFFF, true, true)]   // не защищён — можно всё
@@ -65,7 +64,7 @@ public sealed class PrintPermissionTests : IAsyncLifetime
         var path = Path.Combine(_dir, "plain.pdf");
         File.WriteAllBytes(path, PdfFixture.Build(new PdfFixture.PageSpec(595, 842, Text: "PLAIN")));
 
-        await using var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        await using var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         var flags = await document.PrimaryHandle.GetPermissionsAsync(CancellationToken.None);
         _output.WriteLine($"флаги обычного документа: 0x{flags:X8}");
 
@@ -92,7 +91,7 @@ public sealed class PrintPermissionTests : IAsyncLifetime
             CancellationToken.None, allowPrint: false);
 
         await using var document = await OpenedDocument.OpenAsync(
-            _pdfium, protectedPath, "open", CancellationToken.None);
+            _engine, protectedPath, "open", CancellationToken.None);
 
         var flags = await document.PrimaryHandle.GetPermissionsAsync(CancellationToken.None);
         var permissions = PrintPermissions.FromFlags(flags);
@@ -109,7 +108,7 @@ public sealed class PrintPermissionTests : IAsyncLifetime
         // И экспорт раскладки в файл тоже: это тот же вывод содержимого.
         var target = Path.Combine(_dir, "layout.pdf");
         var error = await Assert.ThrowsAsync<PrintToFileException>(() =>
-            new PrintToFileService(_pdfium).SaveAsync(
+            new PrintToFileService(_engine).SaveAsync(
                 document, plan with { Issues = issues }, target, 300, null, CancellationToken.None));
         Assert.Equal("PrintToFileForbidden", error.Code);
         _output.WriteLine("экспорт отклонён: " + error.Code);

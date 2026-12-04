@@ -37,7 +37,7 @@ public sealed record TinyFontSpec(
 /// <summary>
 /// Минимальный, но корректный TrueType: таблицы head, hhea, maxp, OS/2, hmtx,
 /// cmap (форматы 4 и 12), name, post, loca, glyf. У каждого глифа, кроме
-/// .notdef, контур — простой квадрат: для вёрстки важны ширины, но PDFium не
+/// .notdef, контур — простой квадрат: для вёрстки важны ширины, но движок PDF не
 /// извлекает из файла буквы с пустыми глифами.
 /// </summary>
 public static class TinyFontBuilder

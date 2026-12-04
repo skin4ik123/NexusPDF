@@ -1,4 +1,3 @@
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -8,15 +7,15 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class ActiveContentTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
+        _engine = TestEngine.Create();
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string WriteRaw(string name, string body)
     {
@@ -45,7 +44,7 @@ public sealed class ActiveContentTests : IAsyncLifetime
                   "trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n";
         var path = WriteRaw("active.pdf", raw);
 
-        await using var handle = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var handle = await _engine.OpenAsync(path, null, CancellationToken.None);
         var active = await handle.GetActiveContentAsync(CancellationToken.None);
 
         Assert.True(active.HasAny);
@@ -70,7 +69,7 @@ public sealed class ActiveContentTests : IAsyncLifetime
                   "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n";
         var path = WriteRaw("launch.pdf", raw);
 
-        await using var handle = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var handle = await _engine.OpenAsync(path, null, CancellationToken.None);
         var active = await handle.GetActiveContentAsync(CancellationToken.None);
         Assert.True(active.LaunchActionCount >= 1, "Launch-действие должно быть замечено");
         Assert.True(active.HasAny);
@@ -85,7 +84,7 @@ public sealed class ActiveContentTests : IAsyncLifetime
     public async Task Ordinary_Document_Has_No_Active_Content()
     {
         var path = PdfFixture.WriteToTemp("plain.pdf", new PdfFixture.PageSpec(612, 792));
-        await using var handle = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        await using var handle = await _engine.OpenAsync(path, null, CancellationToken.None);
         var active = await handle.GetActiveContentAsync(CancellationToken.None);
         Assert.False(active.HasAny);
         Assert.Equal(0, active.JavaScriptCount);

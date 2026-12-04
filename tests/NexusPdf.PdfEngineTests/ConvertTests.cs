@@ -1,23 +1,22 @@
 using NexusPdf.Application;
 using NexusPdf.Pdf.Abstractions;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
 /// <summary>Конвертация: экспорт растров, извлечение текста, объединение PDF, сборка из изображений.</summary>
 public sealed class ConvertTests : IAsyncLifetime
 {
-    private IPdfRenderEngine _pdfium = null!;
+    private IPdfRenderEngine _engine = null!;
     private ConvertService _convert = null!;
 
     public Task InitializeAsync()
     {
-        _pdfium = TestEngine.Create();
-        _convert = new ConvertService(_pdfium);
+        _engine = TestEngine.Create();
+        _convert = new ConvertService(_engine);
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string TempDir()
     {
@@ -32,7 +31,7 @@ public sealed class ConvertTests : IAsyncLifetime
         var path = PdfFixture.WriteToTemp("export.pdf",
             new PdfFixture.PageSpec(612, 792),
             new PdfFixture.PageSpec(612, 792, Rotate: 90));
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             var images = new List<(int PageIndex, RenderedPageImage Image)>();
@@ -64,7 +63,7 @@ public sealed class ConvertTests : IAsyncLifetime
         var path = PdfFixture.WriteToTemp("text.pdf",
             new PdfFixture.PageSpec(612, 792, Text: "Alpha page"),
             new PdfFixture.PageSpec(612, 792, Text: "Beta page"));
-        var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
             var text = await _convert.ExtractTextAsync(document, CancellationToken.None);
@@ -90,7 +89,7 @@ public sealed class ConvertTests : IAsyncLifetime
         var pages = await _convert.MergeAsync(new[] { first, second }, target, CancellationToken.None);
         Assert.Equal(3, pages);
 
-        await using var merged = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var merged = await _engine.OpenAsync(target, null, CancellationToken.None);
         Assert.Equal(3, merged.Info.PageCount);
         Assert.Contains("First doc", await merged.GetPageTextAsync(0, CancellationToken.None));
         Assert.Contains("page two", await merged.GetPageTextAsync(2, CancellationToken.None));
@@ -108,7 +107,7 @@ public sealed class ConvertTests : IAsyncLifetime
         await Assert.ThrowsAsync<PdfEngineException>(() =>
             _convert.MergeAsync(new[] { first, second }, first, CancellationToken.None));
         // Исходник не пострадал.
-        await using var check = await _pdfium.OpenAsync(first, null, CancellationToken.None);
+        await using var check = await _engine.OpenAsync(first, null, CancellationToken.None);
         Assert.Equal(1, check.Info.PageCount);
     }
 
@@ -148,7 +147,7 @@ public sealed class ConvertTests : IAsyncLifetime
             },
             target, CancellationToken.None);
 
-        await using var built = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var built = await _engine.OpenAsync(target, null, CancellationToken.None);
         Assert.Equal(2, built.Info.PageCount);
         Assert.Equal(144, built.Info.Pages[0].WidthPoints, 1);
         Assert.Equal(72, built.Info.Pages[0].HeightPoints, 1);

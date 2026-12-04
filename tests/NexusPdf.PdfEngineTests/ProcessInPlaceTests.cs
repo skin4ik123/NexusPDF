@@ -1,7 +1,6 @@
 using NexusPdf.Application;
 using NexusPdf.Pdf.Abstractions;
 using NexusPdf.Pdf.MuPdf;
-using NexusPdf.Pdf.Pdfium;
 using NexusPdf.Pdf.Qpdf;
 
 namespace NexusPdf.PdfEngineTests;
@@ -18,14 +17,14 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class ProcessInPlaceTests : IAsyncLifetime
 {
-    private readonly IPdfRenderEngine _pdfium = TestEngine.Create();
+    private readonly IPdfRenderEngine _engine = TestEngine.Create();
     private readonly QpdfEngine _qpdf = new();
     private readonly MuPdfCompressionEngine _mupdf = new();
 
     public Task InitializeAsync() => Task.CompletedTask;
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
-    private DocumentToolsService Tools => new(_pdfium, _qpdf, _qpdf, _mupdf);
+    private DocumentToolsService Tools => new(_engine, _qpdf, _qpdf, _mupdf);
 
     private static string NewDir()
     {
@@ -72,7 +71,7 @@ public sealed class ProcessInPlaceTests : IAsyncLifetime
     {
         var specs = Enumerable.Range(0, pages).Select(_ => ScanPage()).ToList();
         var path = Path.Combine(dir, name);
-        await _pdfium.CreateImageDocumentAsync(specs, path, CancellationToken.None);
+        await _engine.CreateImageDocumentAsync(specs, path, CancellationToken.None);
         return path;
     }
 
@@ -83,7 +82,7 @@ public sealed class ProcessInPlaceTests : IAsyncLifetime
         var path = await MakeScanAsync(dir, "scan.pdf");
         var onDisk = File.ReadAllBytes(path);
 
-        await using var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        await using var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         var sourceBefore = document.Session.Model.Pages[0].SourceId;
 
         var result = await Tools.ProcessInPlaceAsync(
@@ -107,7 +106,7 @@ public sealed class ProcessInPlaceTests : IAsyncLifetime
         var dir = NewDir();
         var path = await MakeScanAsync(dir, "undo.pdf");
 
-        await using var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        await using var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         var before = document.Session.Model.Pages.ToList();
 
         await Tools.ProcessInPlaceAsync(
@@ -142,7 +141,7 @@ public sealed class ProcessInPlaceTests : IAsyncLifetime
         long CleanedOnly;
         var pathA = await MakeScanAsync(dir, "a.pdf");
         var original = new FileInfo(pathA).Length;
-        await using (var a = await OpenedDocument.OpenAsync(_pdfium, pathA, null, CancellationToken.None))
+        await using (var a = await OpenedDocument.OpenAsync(_engine, pathA, null, CancellationToken.None))
         {
             var r = await Tools.ProcessInPlaceAsync(
                 a, new ProcessingPlan(enhance, null, false), dir, null, CancellationToken.None);
@@ -151,7 +150,7 @@ public sealed class ProcessInPlaceTests : IAsyncLifetime
 
         var pathB = await MakeScanAsync(dir, "b.pdf");
         long cleanedAndCompressed;
-        await using (var b = await OpenedDocument.OpenAsync(_pdfium, pathB, null, CancellationToken.None))
+        await using (var b = await OpenedDocument.OpenAsync(_engine, pathB, null, CancellationToken.None))
         {
             var r = await Tools.ProcessInPlaceAsync(
                 b, new ProcessingPlan(enhance, compress, false), dir, null, CancellationToken.None);
@@ -170,7 +169,7 @@ public sealed class ProcessInPlaceTests : IAsyncLifetime
     {
         var dir = NewDir();
         var path = await MakeScanAsync(dir, "empty.pdf", 1);
-        await using var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
+        await using var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Tools.ProcessInPlaceAsync(document, new ProcessingPlan(), dir, null, CancellationToken.None));
@@ -184,17 +183,17 @@ public sealed class ProcessInPlaceTests : IAsyncLifetime
         var path = await MakeScanAsync(dir, "save.pdf");
         var saved = Path.Combine(dir, "saved.pdf");
 
-        await using (var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None))
+        await using (var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None))
         {
             await Tools.ProcessInPlaceAsync(
                 document,
                 new ProcessingPlan(new ScanEnhanceOptions(LevelBackground: true),
                     new PdfCompressionRequest(150, 75, false, true), _qpdf.IsAvailable),
                 dir, null, CancellationToken.None);
-            await new SaveService(_pdfium).SaveAsAsync(document, saved, keepBackup: false, CancellationToken.None);
+            await new SaveService(_engine).SaveAsAsync(document, saved, keepBackup: false, CancellationToken.None);
         }
 
-        await using var reopened = await _pdfium.OpenAsync(saved, null, CancellationToken.None);
+        await using var reopened = await _engine.OpenAsync(saved, null, CancellationToken.None);
         Assert.Equal(2, reopened.Info.PageCount);
 
         // Бумага после чистки обязана быть белой, а не серо-жёлтой.

@@ -1,5 +1,4 @@
 using NexusPdf.Office;
-using NexusPdf.Pdf.Pdfium;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -15,11 +14,11 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class OfficeToPdfTests : IAsyncLifetime
 {
-    private readonly IPdfRenderEngine _pdfium = TestEngine.Create();
+    private readonly IPdfRenderEngine _engine = TestEngine.Create();
     private readonly OfficeToPdfConverter _converter = new();
 
     public Task InitializeAsync() => Task.CompletedTask;
-    public async Task DisposeAsync() => await _pdfium.DisposeAsync();
+    public async Task DisposeAsync() => await _engine.DisposeAsync();
 
     private static string NewDir()
     {
@@ -81,7 +80,7 @@ public sealed class OfficeToPdfTests : IAsyncLifetime
         Assert.True(result.KeepsLinks && result.KeepsOutline && result.KeepsTags);
         Assert.True(File.Exists(target));
 
-        await using var doc = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(target, null, CancellationToken.None);
         Assert.True(doc.Info.PageCount >= 1);
 
         // Текст настоящий, а не растр страницы.
@@ -111,7 +110,7 @@ public sealed class OfficeToPdfTests : IAsyncLifetime
         var result = await _converter.ConvertAsync(source, target, CancellationToken.None);
 
         Assert.Equal("Excel", result.Application);
-        await using var doc = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        await using var doc = await _engine.OpenAsync(target, null, CancellationToken.None);
         var text = await doc.GetPageTextAsync(0, CancellationToken.None);
         Assert.Contains("Болт", text);
     }
