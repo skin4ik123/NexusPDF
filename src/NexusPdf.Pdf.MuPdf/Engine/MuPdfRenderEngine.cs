@@ -55,8 +55,14 @@ public sealed partial class MuPdfRenderEngine : IPdfRenderEngine
     internal static NotSupportedException Pending(string what) =>
         new($"MuPDF: «{what}» ещё не перенесено.");
 
-    public Task<ScanEnhanceStats> EnhanceScansAsync(string sourcePath, string? password, string targetPath, ScanEnhanceOptions options, IProgress<int>? progress, CancellationToken ct) => throw Pending(nameof(EnhanceScansAsync));
-    public Task<IReadOnlyList<PageSkew>> MeasureSkewAsync(string sourcePath, string? password, IReadOnlyList<int>? pages, CancellationToken ct) => throw Pending(nameof(MeasureSkewAsync));
+    public Task<ScanEnhanceStats> EnhanceScansAsync(
+        string sourcePath, string? password, string targetPath,
+        ScanEnhanceOptions options, IProgress<int>? progress, CancellationToken ct) =>
+        _thread.InvokeAsync(() => MuPdfScanEnhancer.Enhance(sourcePath, password, targetPath, options, progress, ct), ct);
+
+    public Task<IReadOnlyList<PageSkew>> MeasureSkewAsync(
+        string sourcePath, string? password, IReadOnlyList<int>? pages, CancellationToken ct) =>
+        _thread.InvokeAsync(() => MuPdfScanEnhancer.MeasureSkew(sourcePath, password, pages, ct), ct);
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

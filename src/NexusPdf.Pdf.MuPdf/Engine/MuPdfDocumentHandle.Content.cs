@@ -69,7 +69,7 @@ internal sealed partial class MuPdfDocumentHandle
         return new OverlayBox(x0, y0, x1 - x0, y1 - y0);
     }
 
-    private static PdfObj PageResources(MuPdfPage page) =>
+    internal static PdfObj PageResources(MuPdfPage page) =>
         mupdf.mupdf.pdf_dict_get_inheritable(page.Object, mupdf.mupdf.pdf_new_name("Resources"));
 
     // ----- Описание страницы для правки текста -----
@@ -251,27 +251,34 @@ internal sealed partial class MuPdfDocumentHandle
         }, ct);
 
     /// <summary>Пиксели изображения объекта (с его маской прозрачности), без матрицы размещения.</summary>
-    private (byte[] Bgra, int Width, int Height)? DecodeImageObject(MuPdfPage page, MuPdfContentModel model, ContentObject obj)
+    private (byte[] Bgra, int Width, int Height)? DecodeImageObject(MuPdfPage page, MuPdfContentModel model, ContentObject obj) =>
+        DecodeImageObject(Pdf, PageResources(page), model, obj, Decode);
+
+    /// <summary>
+    /// Изображение объекта страницы (XObject или встроенное BI…EI) через
+    /// <paramref name="decode"/>; испорченное — null.
+    /// </summary>
+    internal static (byte[] Bgra, int Width, int Height)? DecodeImageObject(PdfDocument doc, PdfObj resources,
+        MuPdfContentModel model, ContentObject obj, Func<fz_image, (byte[] Bgra, int Width, int Height)?> decode)
     {
         try
         {
             if (obj.XObject is { } xobject)
             {
-                using var image = mupdf.mupdf.pdf_load_image(Pdf, xobject);
-                return Decode(image.m_internal);
+                using var image = mupdf.mupdf.pdf_load_image(doc, xobject);
+                return decode(image.m_internal);
             }
             // Встроенное изображение: кусок потока отдельно, через устройство-сборщик.
             var content = Encoding.Latin1.GetBytes("q ")
                 .Concat(model.Data[obj.Start..obj.End]).Concat(Encoding.Latin1.GetBytes(" Q")).ToArray();
-            var resources = PageResources(page);
             using var scan = MuPdfPageScanner.Capture(
-                (device, cookie) => MuPdfContent.Run(Pdf, resources, content, device, Affine.Identity.ToFz(), "View", cookie),
+                (device, cookie) => MuPdfContent.Run(doc, resources, content, device, Affine.Identity.ToFz(), "View", cookie),
                 paths: false, images: true);
-            return scan.Images.Count > 0 ? Decode(scan.Images[0].Image) : null;
+            return scan.Images.Count > 0 ? decode(scan.Images[0].Image) : null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
-            return null; // испорченное изображение выбрать нельзя
+            return null; // испорченное изображение не декодируется
         }
     }
 
