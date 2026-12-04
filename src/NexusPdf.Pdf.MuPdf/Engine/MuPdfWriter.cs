@@ -229,10 +229,12 @@ internal static class MuPdfWriter
             var dict = mupdf.mupdf.pdf_new_dict(target, count);
             for (var i = 0; i < count; i++)
             {
-                var key = mupdf.mupdf.pdf_to_name(mupdf.mupdf.pdf_dict_get_key(value, i));
-                if (isStreamDict && key == "Length")
+                // Ключ — тем же объектом-именем: имя в PDF — байты, а не текст,
+                // и через строку имя не в UTF-8 («Да» в Windows-1251) не проходит.
+                var key = mupdf.mupdf.pdf_dict_get_key(value, i);
+                if (isStreamDict && mupdf.mupdf.pdf_to_name(key) == "Length")
                     continue; // длину пишет MuPDF по данным
-                mupdf.mupdf.pdf_dict_puts(dict, key, Literal(target, mupdf.mupdf.pdf_dict_get_val(value, i), false, depth + 1));
+                mupdf.mupdf.pdf_dict_put(dict, key, Literal(target, mupdf.mupdf.pdf_dict_get_val(value, i), false, depth + 1));
             }
             return dict;
         }
