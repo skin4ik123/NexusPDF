@@ -475,7 +475,7 @@ public sealed class FormLookTests : IAsyncLifetime
         }
 
         Assert.Null(FieldText(saved, "V"));
-        Assert.DoesNotContain(Secret, System.Text.Encoding.Latin1.GetString(await File.ReadAllBytesAsync(saved)));
+        Assert.DoesNotContain(Secret, Everything(saved));
         await using var again = await _engine.OpenAsync(saved, null, None);
         // В поле пусто — ни букв, ни звёздочек; соседнее поле сохранилось.
         Assert.Equal((0, 0), await PaperInkAsync(again, UpperY));
@@ -497,6 +497,174 @@ public sealed class FormLookTests : IAsyncLifetime
         }
 
         Assert.Null(FieldText(assembled, "V"));
-        Assert.DoesNotContain(Secret, System.Text.Encoding.Latin1.GetString(await File.ReadAllBytesAsync(assembled)));
+        Assert.DoesNotContain(Secret, Everything(assembled));
+    }
+
+    // ----- Пароль в гибридной форме (AcroForm + XFA) -----
+
+    /// <summary>
+    /// Гибридная форма с двумя полями на местах <see cref="WriteTwoFields"/>:
+    /// верхнее — пароль, нижнее — пароль или обычный текст.
+    /// </summary>
+    /// <param name="shared">Оба поля привязаны к одному узлу данных: в Adobe Reader у них всегда одно значение.</param>
+    /// <param name="stored">Значение, уже записанное в файл другой программой.</param>
+    private static string WriteHybrid(bool lowerIsSecret, bool shared, string stored = "")
+    {
+        var (upper, lower) = shared ? ("Code", "Code") : ("Pin", "Note");
+        var bind = shared ? "<bind match=\"global\"/>" : "";
+        var template =
+            "<template xmlns=\"http://www.xfa.org/schema/xfa-template/3.3/\"><subform name=\"form1\" layout=\"tb\">" +
+            "<pageSet><pageArea name=\"Page1\"><contentArea x=\"0pt\" y=\"0pt\" w=\"400pt\" h=\"200pt\"/></pageArea></pageSet>" +
+            $"<subform name=\"A\"><field name=\"{upper}\"><ui><passwordEdit/></ui>{bind}</field></subform>" +
+            $"<subform name=\"B\"><field name=\"{lower}\"><ui><{(lowerIsSecret ? "passwordEdit" : "textEdit")}/></ui>{bind}</field></subform>" +
+            "</subform></template>";
+        var data = shared ? $"<Code>{stored}</Code>" : $"<A><Pin>{stored}</Pin></A><B><Note/></B>";
+        var datasets =
+            "<xfa:datasets xmlns:xfa=\"http://www.xfa.org/schema/xfa-data/1.0/\"><xfa:data>" +
+            $"<form1>{data}</form1></xfa:data></xfa:datasets>";
+
+        string Field(string name, bool secret, string value) =>
+            $"/FT /Tx {(secret ? $"/Ff {Password} " : "")}/T ({name}) /F 4" + (value.Length > 0 ? $" /V ({value})" : "");
+        return WriteForm(
+            [
+                $"/Rect [50 130 350 160] {Field(UpperName(shared), true, stored)}",
+                $"/Rect [50 40 350 70] {Field(LowerName(shared), lowerIsSecret, shared ? stored : "")}",
+            ],
+            acroForm: "/XFA [(preamble) 7 0 R (template) 8 0 R (datasets) 9 0 R (postamble) 10 0 R]",
+            extra:
+            [
+                RawPdf.Stream("", "<xdp:xdp xmlns:xdp=\"http://ns.adobe.com/xdp/\">"),
+                RawPdf.Stream("", template),
+                RawPdf.Stream("", datasets),
+                RawPdf.Stream("", "</xdp:xdp>"),
+            ]);
+    }
+
+    private static string UpperName(bool shared) => shared ? "form1[0].A[0].Code[0]" : "form1[0].A[0].Pin[0]";
+
+    private static string LowerName(bool shared) => shared ? "form1[0].B[0].Code[0]" : "form1[0].B[0].Note[0]";
+
+    /// <summary>Данные XFA сохранённого файла: значение узла <paramref name="node"/>; null — узла нет.</summary>
+    private static string? DataNode(string path, string node)
+    {
+        var packet = XfaPackets.Read(path, null, "datasets") ?? throw new InvalidOperationException("В файле нет данных XFA.");
+        var data = System.Xml.Linq.XDocument.Parse(System.Text.Encoding.UTF8.GetString(packet));
+        return data.Descendants(node).SingleOrDefault()?.Value;
+    }
+
+    /// <summary>
+    /// Всё, что лежит в файле: его байты как есть и те же объекты с
+    /// распакованными потоками — искать то, чего в файле быть не должно.
+    /// </summary>
+    private static string Everything(string path)
+    {
+        var unpacked = Beside(path, "unpacked-" + Path.GetFileName(path));
+        using (var doc = mupdf.mupdf.pdf_open_document(path))
+        using (var options = new mupdf.PdfWriteOptions())
+        {
+            mupdf.mupdf.pdf_parse_write_options(options, "decompress");
+            mupdf.mupdf.pdf_save_document(doc, unpacked, options);
+        }
+        return System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(path)) +
+               System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(unpacked));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_Typed_Password_Does_Not_Reach_The_Data_Of_A_Combined_Form(bool incremental)
+    {
+        var path = WriteHybrid(lowerIsSecret: false, shared: false);
+        var saved = Beside(path, "saved.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.Equal(3, await doc.GetFormTypeAsync(None));
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.FormClickAsync(0, 0, FieldX, UpperY, None);
+            await TypeAsync(doc, Secret);
+            await doc.FormClickAsync(0, 0, FieldX, LowerY, None);
+            await TypeAsync(doc, "open");
+            await doc.SaveCurrentAsync(saved, incremental, None);
+        }
+
+        Assert.DoesNotContain(Secret, Everything(saved));
+        Assert.Equal("", DataNode(saved, "Pin"));
+        // Обычное поле рядом записано — и полем, и в данные.
+        Assert.Equal("open", DataNode(saved, "Note"));
+        await using var again = await _engine.OpenAsync(saved, null, None);
+        Assert.Equal("open", await ValueAsync(again, LowerName(shared: false)));
+    }
+
+    [Fact]
+    public async Task A_Password_Kept_In_A_File_Leaves_Its_Data_Too_Once_Replaced()
+    {
+        // Файл другой программы, сохранившей пароль. Новый пароль в файл не
+        // идёт, и прежний в данных не остаётся: иначе Adobe Reader показал бы
+        // его как действующий, а остальные программы — пустое поле.
+        var path = WriteHybrid(lowerIsSecret: false, shared: false, stored: "Former9");
+        var saved = Beside(path, "saved.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.FormClickAsync(0, 0, FieldX, UpperY, None);
+            await TypeAsync(doc, Secret);
+            await doc.SaveCurrentAsync(saved, None);
+        }
+
+        Assert.Null(FieldText(saved, "V"));
+        Assert.Equal("", DataNode(saved, "Pin"));
+        Assert.DoesNotContain(Secret, Everything(saved));
+        Assert.DoesNotContain("Former9", Everything(saved));
+    }
+
+    [Fact]
+    public async Task A_Password_Shared_By_Two_Fields_Is_Hidden_In_Both()
+    {
+        var path = WriteHybrid(lowerIsSecret: true, shared: true);
+        var saved = Beside(path, "saved.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.FormClickAsync(0, 0, FieldX, UpperY, None);
+            await TypeAsync(doc, Secret);
+            await doc.FormKillFocusAsync(None);
+
+            // Второе поле того же узла данных получило пароль — и тоже звёздочками.
+            var (width, height) = await PaperInkAsync(doc, LowerY);
+            Assert.InRange(width, 28, 36);
+            Assert.InRange(height, 2, 5);
+            await doc.SaveCurrentAsync(saved, None);
+        }
+
+        Assert.DoesNotContain(Secret, Everything(saved));
+        Assert.Equal("", DataNode(saved, "Code"));
+        await using var again = await _engine.OpenAsync(saved, null, None);
+        Assert.Equal((0, 0), await PaperInkAsync(again, UpperY));
+        Assert.Equal((0, 0), await PaperInkAsync(again, LowerY));
+    }
+
+    [Fact]
+    public async Task A_Password_Does_Not_Spill_Into_An_Ordinary_Field_With_The_Same_Data()
+    {
+        // Пароль и обычное поле привязаны к одному узлу данных. Набранный
+        // пароль не должен встать буквами в обычное поле — ни на экране, ни в файле.
+        var path = WriteHybrid(lowerIsSecret: false, shared: true, stored: "kept");
+        var saved = Beside(path, "saved.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.FormClickAsync(0, 0, FieldX, UpperY, None);
+            await TypeAsync(doc, Secret);
+            await doc.FormKillFocusAsync(None);
+
+            Assert.Equal("kept", await ValueAsync(doc, LowerName(shared: true)));
+            await doc.SaveCurrentAsync(saved, None);
+        }
+
+        Assert.DoesNotContain(Secret, Everything(saved));
+        // Узел хранит значение обычного поля: пароль его не трогает.
+        Assert.Equal("kept", DataNode(saved, "Code"));
+        await using var again = await _engine.OpenAsync(saved, null, None);
+        Assert.Equal("kept", await ValueAsync(again, LowerName(shared: true)));
     }
 }

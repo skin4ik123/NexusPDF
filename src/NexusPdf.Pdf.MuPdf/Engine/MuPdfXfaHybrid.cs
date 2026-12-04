@@ -34,6 +34,8 @@ internal sealed class MuPdfXfaHybrid
     private readonly Dictionary<string, string[]> _peers = new(StringComparer.Ordinal);
     // Последнее согласованное значение каждого поля из общих узлов.
     private readonly Dictionary<string, FieldState> _peerLast = new(StringComparer.Ordinal);
+    // Пароли, чей узел данных делит с ними обычное поле: узел хранит значение того поля.
+    private readonly HashSet<string> _secretsBesideOpen = new(StringComparer.Ordinal);
 
     private MuPdfXfaHybrid(MuPdfFormSession session, XfaDataBinding binding, string? packetName, string? wholeXdp,
         Dictionary<string, FieldState> snapshot)
@@ -48,12 +50,21 @@ internal sealed class MuPdfXfaHybrid
             StringComparer.Ordinal);
         foreach (var group in binding.SharedFields)
         {
-            var present = group.Where(n => snapshot.ContainsKey(n) && !_locked.Contains(n)).ToArray();
-            if (present.Length < 2) continue;
-            foreach (var name in present)
+            var known = group.Where(snapshot.ContainsKey).ToArray();
+            if (known.Any(n => !snapshot[n].Secret))
+                _secretsBesideOpen.UnionWith(known.Where(n => snapshot[n].Secret));
+            // Пароль и обычное поле значениями не обмениваются, даже на одном
+            // узле данных: набранный пароль встал бы буквами в соседнее поле
+            // и с ним ушёл бы в файл.
+            foreach (var alike in known.Where(n => !_locked.Contains(n)).GroupBy(n => snapshot[n].Secret))
             {
-                _peers[name] = present;
-                _peerLast[name] = snapshot[name];
+                var present = alike.ToArray();
+                if (present.Length < 2) continue;
+                foreach (var name in present)
+                {
+                    _peers[name] = present;
+                    _peerLast[name] = snapshot[name];
+                }
             }
         }
     }
@@ -108,13 +119,19 @@ internal sealed class MuPdfXfaHybrid
     /// поле не менялось — копия не трогается. Общие поля к этому времени уже
     /// согласованы (<see cref="MuPdfFormSession.SyncAllPeers"/> — до снятия
     /// копии): в файл уходят одинаковые значения.
+    ///
+    /// Пароль в данные не идёт, как и в само поле: его узел в файле пуст —
+    /// иначе Adobe Reader показал бы то, чего в поле уже нет. Узел, который
+    /// пароль делит с обычным полем, пароль не трогает вовсе.
     /// </summary>
     public void WriteUpdate(PdfDocument copy)
     {
         var current = ReadStates(_session, null);
+        var typed = _session.TypedPasswords;
         var changed = current
-            .Where(f => !_snapshot.TryGetValue(f.Key, out var before) || !SameValue(before, f.Value))
-            .Select(f => new XfaFieldValue(f.Key, f.Value.Value, f.Value.CheckedControl, f.Value.CheckedExport))
+            .Where(f => typed.Contains(f.Key) || !_snapshot.TryGetValue(f.Key, out var before) || !SameValue(before, f.Value))
+            .Where(f => !f.Value.Secret || !_secretsBesideOpen.Contains(f.Key))
+            .Select(f => new XfaFieldValue(f.Key, f.Value.Secret ? "" : f.Value.Value, f.Value.CheckedControl, f.Value.CheckedExport))
             .ToList();
         if (changed.Count == 0)
             return;
@@ -200,7 +217,8 @@ internal sealed class MuPdfXfaHybrid
     // ----- Значения полей -----
 
     /// <summary>Состояние поля: значение и отмеченный виджет (у флажков и переключателей).</summary>
-    private readonly record struct FieldState(string Value, int CheckedControl, string CheckedExport, bool Editable);
+    /// <param name="Secret">Поле-пароль: его значение не покидает открытый документ.</param>
+    private readonly record struct FieldState(string Value, int CheckedControl, string CheckedExport, bool Editable, bool Secret);
 
     /// <param name="names">Какие поля читать; null — все.</param>
     private static Dictionary<string, FieldState> ReadStates(MuPdfFormSession session, ISet<string>? names)
@@ -214,7 +232,8 @@ internal sealed class MuPdfXfaHybrid
             if (!states.TryGetValue(name, out var state))
             {
                 state = new FieldState(MuPdfFormFields.Value(widget.Obj), -1, "",
-                    kind is not (PdfFormFieldKind.Unknown or PdfFormFieldKind.Signature or PdfFormFieldKind.PushButton));
+                    kind is not (PdfFormFieldKind.Unknown or PdfFormFieldKind.Signature or PdfFormFieldKind.PushButton),
+                    MuPdfFormFields.IsPassword(widget.Obj));
             }
             if (kind is PdfFormFieldKind.CheckBox or PdfFormFieldKind.RadioButton && MuPdfFormFields.IsChecked(widget.Obj))
             {
