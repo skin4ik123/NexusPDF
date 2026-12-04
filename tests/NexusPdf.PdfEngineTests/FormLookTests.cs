@@ -439,6 +439,29 @@ public sealed class FormLookTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_Password_Stays_Hidden_However_Often_The_Page_Is_Drawn()
+    {
+        // Звёздочки рисуются при подставленном значении, после чего набранное
+        // возвращается на место. Виды страницы обновляются перед каждым её
+        // рисованием — и поле не должно перерисоваться по набранному.
+        var path = WriteTwoFields($"/FT /Tx /Ff {Password} /T (pass) /F 4", "/FT /Tx /T (other) /F 4");
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.True(await doc.InitFormsAsync(None));
+        await doc.FormClickAsync(0, 0, FieldX, UpperY, None);
+        await TypeAsync(doc, Secret);
+        await doc.FormKillFocusAsync(None);
+
+        for (var pass = 0; pass < 3; pass++)
+        {
+            Assert.InRange(await InkWidthAsync(doc, UpperY), 28, 36);
+            var (width, height) = await PaperInkAsync(doc, UpperY);
+            Assert.InRange(width, 28, 36);
+            Assert.InRange(height, 2, 5);
+        }
+        Assert.Equal(Secret, await LiveValueAsync(doc));
+    }
+
+    [Fact]
     public async Task A_Password_Is_Edited_As_Ordinary_Text()
     {
         var path = WriteTwoFields($"/FT /Tx /Ff {Password} /T (pass) /F 4", "/FT /Tx /T (other) /F 4");
