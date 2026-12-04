@@ -1,0 +1,304 @@
+using System.Globalization;
+using NexusPdf.Pdf.Abstractions;
+using NexusPdf.Pdf.Abstractions.TextBlocks;
+
+namespace NexusPdf.Pdf.MuPdf.Engine;
+
+/// <summary>
+/// Правки существующего содержимого: замена страницы растром, снятие
+/// заменяемых абзацев и блоков, правка строки и картинки на месте. Поток
+/// правится по байтам (<see cref="MuPdfContentEditor"/>): прочие объекты
+/// страницы — их цвета, градиенты, обтравки, метки — остаются как были.
+/// </summary>
+internal sealed partial class MuPdfOverlayWriter
+{
+    private const string LineInReplacedParagraph =
+        "Строка правится отдельно, но она же входит в абзац, который заменяется блоком: " +
+        "такие правки противоречат друг другу. Отмените одну из них и сохраните снова.";
+
+    private const string ParagraphChanged =
+        "Текст страницы изменился после того, как абзац открыли для правки, — заменять его нельзя: " +
+        "запись сняла бы чужие объекты. Откройте документ заново и повторите правку.";
+
+    private const string LineNotFound = "Текст для замены не найден: содержимое страницы изменилось.";
+
+    /// <summary>
+    /// Замена страницы растром — ПЕРВОЙ: содержимое и его ресурсы уходят, на
+    /// всю рамку в её ориентации встаёт картинка, остальные правки ложатся
+    /// поверх. Аннотации, ссылки и поля живут в /Annots и не трогаются.
+    /// </summary>
+    private bool ApplyRasterReplacement(IReadOnlyList<PageOverlay> overlays)
+    {
+        if (overlays.OfType<PageRasterReplacement>().LastOrDefault() is not { } replacement)
+            return false;
+        mupdf.mupdf.pdf_dict_puts(_page, "Resources", mupdf.mupdf.pdf_new_dict(_doc, 4));
+        MuPdfContent.Replace(_doc, _page, []);
+        _fontNames.Clear();
+        _alphaStates.Clear();
+        AddImage(new ImageOverlay(replacement.Bgra, replacement.PixelWidth, replacement.PixelHeight,
+            0, 0, _width, _height), 0);
+        return true;
+    }
+
+    /// <summary>
+    /// Снятие объектов заменяемых абзацев и блоков, правка строк и картинок
+    /// на месте. Объекты адресуются номерами, какими их видел пользователь:
+    /// поток не перестраивается, поэтому номера не сдвигаются от соседних правок.
+    /// </summary>
+    private void ApplyContentEdits(IReadOnlyList<PageOverlay> overlays, bool rasterReplaced)
+    {
+        var paragraphs = overlays.OfType<TextParagraphReplacement>().ToList();
+        var blocks = overlays.OfType<TextBlockReplacement>().ToList();
+        var lines = overlays.OfType<TextObjectReplacement>().ToList();
+        var images = overlays.OfType<ImageObjectReplacement>().ToList();
+        if (paragraphs.Count + blocks.Count + lines.Count + images.Count == 0)
+            return;
+        if (rasterReplaced)
+        {
+            // На странице уже только растр: снимать нечего, а строку или
+            // картинку, которые правились отдельно, больше не найти.
+            if (lines.Count > 0)
+                throw new PdfEngineException(LineNotFound);
+            if (images.Count > 0)
+                throw new PdfEngineException("Изображение для замены не найдено: содержимое страницы изменилось.");
+            return;
+        }
+
+        using var model = MuPdfContentModel.Read(_doc, _page, descendForms: false, CancellationToken.None);
+        var editor = new MuPdfContentEditor(model);
+        var removals = new HashSet<ContentObject>(ReferenceEqualityComparer.Instance);
+        if (paragraphs.Count > 0)
+            removals.UnionWith(ParagraphObjects(model, paragraphs));
+        foreach (var block in blocks)
+            removals.UnionWith(TextBlockObjects(model, block.BlockId));
+
+        // Две правки одной строки (картинки) — действует последняя, как раньше.
+        foreach (var line in lines.GroupBy(l => string.Join(',', l.ObjectPath)).Select(g => g.Last()))
+            ReplaceTextObject(model, editor, line, removals);
+        foreach (var image in images.GroupBy(i => i.ObjectIndex).Select(g => g.Last()))
+            ReplaceImageObject(model, editor, image, removals);
+        foreach (var obj in removals)
+            editor.Remove(obj);
+        if (editor.Changed)
+            MuPdfContent.Replace(_doc, _page, editor.Build());
+    }
+
+    private static ContentObject? TopLevelObject(MuPdfContentModel model, int index) =>
+        index >= 0 && index < model.Objects.Count && model.Objects[index].Path[0] == index ? model.Objects[index] : null;
+
+    /// <summary>
+    /// Объекты заменяемых абзацев. Проверяются ВСЕ: каждый путь обязан вести к
+    /// объекту с тем же отпечатком (текст, место, кегль или рамка линии), иначе
+    /// — отказ записи с объяснением, а не тихая порча страницы. Только объекты
+    /// верхнего уровня: формы общие для страниц.
+    /// </summary>
+    private static List<ContentObject> ParagraphObjects(MuPdfContentModel model, IReadOnlyList<TextParagraphReplacement> paragraphs)
+    {
+        var found = new List<ContentObject>();
+        foreach (var reference in paragraphs.SelectMany(p => p.Objects))
+        {
+            var obj = reference.Path.Count == 1 ? TopLevelObject(model, reference.Path[0]) : null;
+            var actual = obj?.Kind switch
+            {
+                ContentObjectKind.Text => MuPdfDocumentHandle.TextFingerprint(obj),
+                ContentObjectKind.Path => MuPdfDocumentHandle.PathFingerprint(obj),
+                _ => null,
+            };
+            if (obj == null || actual == null || !string.Equals(actual, reference.Fingerprint, StringComparison.Ordinal))
+                throw new PdfEngineException(ParagraphChanged);
+            found.Add(obj);
+        }
+        return found;
+    }
+
+    /// <summary>Все объекты блока на странице (верхнего уровня — только так блок и пишется).</summary>
+    private static List<ContentObject> TextBlockObjects(MuPdfContentModel model, Guid blockId)
+    {
+        var id = blockId.ToString("N");
+        var reader = new MuPdfTextBlockMarks(model.Data);
+        var found = model.Objects.Where(obj => !reader.Exhausted && reader.Read(obj)?.Id == id).ToList();
+        // Метки дочитать не удалось — часть старых объектов могла остаться, и
+        // новая версия легла бы поверх них. Лучше отказать, чем задвоить текст.
+        if (reader.Exhausted || model.Truncated)
+            throw new PdfEngineException("Страница перегружена метками блоков: заменить блок на ней нельзя.");
+        return found;
+    }
+
+    // ----- Строка на месте -----
+
+    private void ReplaceTextObject(MuPdfContentModel model, MuPdfContentEditor editor, TextObjectReplacement replacement,
+        HashSet<ContentObject> removals)
+    {
+        // Объект внутри формы найти можно, а сохранить правку на месте —
+        // нельзя: форма общая для страниц. Падаем вслух, а не теряем правку.
+        if (replacement.ObjectPath.Count > 1)
+            throw new PdfEngineException(
+                "Эта строка лежит внутри вложенного объекта документа, и сохранить её правку нельзя.");
+        var obj = replacement.ObjectPath.Count == 1 ? TopLevelObject(model, replacement.ObjectPath[0]) : null;
+        if (obj == null)
+            throw new PdfEngineException(LineNotFound);
+        if (obj.Kind != ContentObjectKind.Text || obj.Text is not { } text)
+            throw new PdfEngineException("Объект по указанному адресу больше не является текстом.");
+        if (removals.Contains(obj))
+            throw new PdfEngineException(LineInReplacedParagraph);
+
+        if (!replacement.ChangesStyle && text.Font?.Encode(replacement.Text) is { } codes)
+        {
+            editor.Replace(obj.Start, obj.End, Reshow(model, obj, codes));
+            return;
+        }
+        // Новый шрифт: сменили оформление или в шрифте документа нет нужных
+        // букв (урезанный шрифт). Без смены оформления берётся гарнитура и
+        // начертание исходной строки — правка выглядит как можно ближе к ней.
+        var family = replacement.ChangesStyle ? replacement.FontFamily : FamilyOf(text.Font?.BaseFont ?? "");
+        var bold = replacement.ChangesStyle ? replacement.Bold : text.Font?.Bold ?? false;
+        var italic = replacement.ChangesStyle ? replacement.Italic : text.Font?.Italic ?? false;
+        editor.Replace(obj.Start, obj.End, Restyle(model, obj, replacement, family, bold, italic));
+    }
+
+    /// <summary>
+    /// Тот же шрифт, новые коды. Сдвиг после строки остаётся прежним (число в
+    /// TJ досчитывает разницу ширин): текст за ней в той же строке не съезжает.
+    /// </summary>
+    private static string Reshow(MuPdfContentModel model, ContentObject obj, byte[] codes)
+    {
+        var text = obj.Text!;
+        var vertical = text.Font!.WMode == 1;
+        var advance = 0.0;
+        foreach (var glyph in text.Font.Decode(codes))
+        {
+            var space = glyph.WordSpace ? text.Tw : 0;
+            advance += vertical
+                ? glyph.VerticalAdvance / 1000.0 * text.Size + text.Tc + space
+                : (glyph.Width / 1000.0 * text.Size + text.Tc + space) * text.Th;
+        }
+        var shift = (vertical ? text.Displacement.Ty : text.Displacement.Tx) - advance;
+        var scale = vertical ? text.Size : text.Size * text.Th;
+        var hex = "<" + Convert.ToHexString(codes) + ">";
+        var show = Math.Abs(scale) < 1e-9 || Math.Abs(shift) < 1e-6
+            ? hex + " Tj"
+            : "[" + hex + " " + Num(-shift * 1000 / scale) + "] TJ";
+        return LinePrefix(model, obj, moveLine: true) + show;
+    }
+
+    /// <summary>
+    /// Строка новым шрифтом, кеглем или цветом — на том же месте в порядке
+    /// рисования: текстовый объект закрывается, строка пишется своим q…Q с
+    /// матрицей исходной, затем объект открывается снова с прежней матрицей
+    /// строки и точкой после исходного текста.
+    /// </summary>
+    private string Restyle(MuPdfContentModel model, ContentObject obj, TextObjectReplacement replacement,
+        string family, bool bold, bool italic)
+    {
+        var text = obj.Text!;
+        var size = replacement.FontSizePt > 0 ? replacement.FontSizePt : text.Size;
+        if (!(size > 0))
+            size = 12; // у объекта без кегля хоть что-то читаемое
+        var color = replacement.ColorArgb != 0 ? replacement.ColorArgb : obj.FillArgb;
+        var font = Fonts.ForText(family, bold, italic, replacement.Text)
+                   ?? throw new PdfEngineException("Для смены шрифта нужен системный TTF (Segoe UI/Arial), но он не найден.");
+
+        // Матрица исходной строки (с CTM) — переводится в текущее пространство.
+        var (full, x, y, _) = MuPdfDocumentHandle.TextGeometry(obj);
+        var target = new Affine(full.A, full.B, full.C, full.D, x, y);
+        var ctm = obj.Ctm;
+        var local = Math.Abs(ctm.A * ctm.D - ctm.B * ctm.C) > 1e-12 ? target.Then(ctm.Invert()) : target;
+
+        var ops = new System.Text.StringBuilder();
+        ops.Append(LinePrefix(model, obj, moveLine: false))
+            .Append("ET q ").Append(Alpha((int)(color >> 24))).Append(Rgb(color)).Append(" rg BT /")
+            .Append(FontResource(font)).Append(' ').Append(Num(size))
+            .Append(" Tf 0 Tc 0 Tw 100 Tz 0 Ts 0 Tr ").Append(Matrix(local)).Append(" Tm ");
+        if (replacement.Text.Length > 0)
+            ops.Append(MuPdfEmbeddedFont.Hex(font.Glyphs(replacement.Text).Select(g => g.Glyph).ToList())).Append(" Tj ");
+        ops.Append("ET Q BT ").Append(Matrix(text.Tlm)).Append(" Tm");
+
+        // Точка после исходной строки — сдвигом от начала строки вдоль письма.
+        var vertical = text.Font?.WMode == 1;
+        var linear = new Affine(text.Tlm.A, text.Tlm.B, text.Tlm.C, text.Tlm.D, 0, 0);
+        var (lx, ly) = text.Tlm.Apply(0, 0);
+        var (ex, ey) = text.TmEnd.Apply(0, 0);
+        var det = linear.A * linear.D - linear.B * linear.C;
+        var (dx, dy) = Math.Abs(det) > 1e-12 ? linear.Invert().Apply(ex - lx, ey - ly) : (0, 0);
+        var shift = vertical ? dy : dx;
+        var scale = vertical ? text.Size : text.Size * text.Th;
+        if (Math.Abs(shift) > 1e-6)
+        {
+            if (Math.Abs(scale) > 1e-9)
+                ops.Append(" [").Append(Num(-shift * 1000 / scale)).Append("] TJ");
+            else
+                ops.Append(' ').Append(Matrix(text.TmEnd)).Append(" Tm");
+        }
+        return ops.ToString();
+    }
+
+    /// <summary>Действие ' и " до показа: перевод строки и (у ") интервалы — они переживают замену.</summary>
+    private static string LinePrefix(MuPdfContentModel model, ContentObject obj, bool moveLine)
+    {
+        if (obj.Operator is not ("'" or "\""))
+            return "";
+        var prefix = "";
+        if (obj.Operator == "\"")
+        {
+            var operation = PdfContentLexer.Operations(model.Data[obj.Start..obj.End]).First();
+            string Operand(int i) => i < operation.Operands.Length
+                ? System.Text.Encoding.Latin1.GetString(model.Data, obj.Start + operation.Operands[i].Start, operation.Operands[i].Length)
+                : "0";
+            prefix = Operand(0) + " Tw " + Operand(1) + " Tc ";
+        }
+        return moveLine ? prefix + "T* " : prefix;
+    }
+
+    /// <summary>Гарнитура по имени шрифта PDF: без метки подмножества, начертания и суффиксов PostScript.</summary>
+    internal static string FamilyOf(string baseFont)
+    {
+        var name = baseFont;
+        if (name.Length > 7 && name[6] == '+')
+            name = name[7..];
+        var cut = name.IndexOfAny([',', '-']);
+        if (cut > 0)
+            name = name[..cut];
+        foreach (var suffix in new[] { "PSMT", "PS", "MT" })
+        {
+            if (name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                name = name[..^suffix.Length];
+                break;
+            }
+        }
+        // «TimesNewRoman» → «Times New Roman».
+        var spaced = new System.Text.StringBuilder(name.Length + 4);
+        for (var i = 0; i < name.Length; i++)
+        {
+            if (i > 0 && char.IsUpper(name[i]) && char.IsLower(name[i - 1]))
+                spaced.Append(' ');
+            spaced.Append(name[i]);
+        }
+        return spaced.ToString();
+    }
+
+    // ----- Картинка на месте -----
+
+    /// <summary>
+    /// Новый растр у СУЩЕСТВУЮЩЕГО места изображения: меняется только ссылка
+    /// на картинку, матрица размещения, обтравка, прозрачность и порядок
+    /// рисования остаются. Прежний объект картинки не трогается — его могут
+    /// рисовать и другие страницы.
+    /// </summary>
+    private void ReplaceImageObject(MuPdfContentModel model, MuPdfContentEditor editor, ImageObjectReplacement replacement,
+        HashSet<ContentObject> removals)
+    {
+        var obj = TopLevelObject(model, replacement.ObjectIndex)
+                  ?? throw new PdfEngineException("Изображение для замены не найдено: содержимое страницы изменилось.");
+        if (obj.Kind != ContentObjectKind.Image)
+            throw new PdfEngineException("Объект по указанному номеру больше не является изображением.");
+        if (removals.Contains(obj))
+            throw new PdfEngineException(LineInReplacedParagraph);
+        var xobject = MuPdfImageWriter.Add(_doc, replacement.Bgra, replacement.PixelWidth, replacement.PixelHeight, null);
+        var name = MuPdfContent.AddResource(_doc, _page, "XObject", "NxIm", xobject);
+        editor.Replace(obj.Start, obj.End, "/" + name + " Do");
+    }
+
+    private static string PieceRef(int paragraph, int start) =>
+        paragraph.ToString(CultureInfo.InvariantCulture) + ":" + start.ToString(CultureInfo.InvariantCulture);
+}

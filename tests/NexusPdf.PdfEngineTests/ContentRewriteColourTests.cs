@@ -6,11 +6,11 @@ using NexusPdf.TestSupport;
 namespace NexusPdf.PdfEngineTests;
 
 /// <summary>
-/// Правка строки или абзаца перезаписывает поток содержимого страницы. PDFium
-/// умеет записать только цвета RGB и серые: фон в CMYK, ICC (так пишет Office),
-/// CalRGB или плашечном цвете после правки становился чёрным. Фон обязан
-/// остаться того же цвета; градиент, который перезапись потеряла бы, правкой
-/// не трогается вовсе.
+/// Правка строки или абзаца меняет поток содержимого страницы. Прежняя запись
+/// (PDFium) перезаписывала его целиком и умела только цвета RGB и серые: фон в
+/// CMYK, ICC (так пишет Office), CalRGB или плашечном цвете после правки
+/// становился чёрным. Фон обязан
+/// остаться того же цвета, градиент рядом с правкой — тоже.
 /// </summary>
 public sealed class ContentRewriteColourTests : IAsyncLifetime
 {
@@ -109,22 +109,37 @@ public sealed class ContentRewriteColourTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Page_With_A_Gradient_Object_Refuses_Paragraph_And_In_Place_Line_Edits()
+    public async Task Gradient_Survives_Paragraph_And_In_Place_Line_Edits()
     {
+        // Поток правится по объектам, а не перезаписывается генератором:
+        // градиент рядом с правленым текстом остаётся, и страницу с ним
+        // больше не нужно запрещать править.
         var path = Path.Combine(_dir, "gradient.pdf");
         File.WriteAllBytes(path, PdfFixture.Build(new PdfFixture.PageSpec(612, 792,
             RawContent: "q 50 600 400 120 re W n /Sh0 sh Q" + Text,
             ExtraResources: "/Shading << /Sh0 << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [50 600 450 600] " +
                             "/Function << /FunctionType 2 /Domain [0 1] /C0 [1 0.9 0.8] /C1 [0.8 0.9 1] /N 1 >> >> >>")));
-        await using var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None);
+        var gradient = await PixelAsync(path, 400, 90);
 
-        var layout = await doc.GetPageTextLayoutAsync(0, 0, CancellationToken.None);
-        var paragraph = Assert.Single(ParagraphBuilder.Build(layout, FormTargetIndex.Build(layout, 11), _fonts));
-        var line = await doc.GetTextObjectAtAsync(0, 0, 100, 108, CancellationToken.None);
+        PageTextLayout layout;
+        DetectedParagraph paragraph;
+        PdfTextObject? line;
+        await using (var doc = await _pdfium.OpenAsync(path, null, CancellationToken.None))
+        {
+            layout = await doc.GetPageTextLayoutAsync(0, 0, CancellationToken.None);
+            paragraph = Assert.Single(ParagraphBuilder.Build(layout, FormTargetIndex.Build(layout, 11), _fonts));
+            line = await doc.GetTextObjectAtAsync(0, 0, 100, 108, CancellationToken.None);
+        }
 
-        Assert.True(layout.HasGradients);
-        Assert.Equal("TextParagraphGradient", paragraph.RefusedKey);
+        Assert.False(layout.HasGradients);
+        Assert.Null(paragraph.RefusedKey);
         Assert.NotNull(line);
-        Assert.False(line!.CanEdit);
+        Assert.True(line!.CanEdit);
+
+        var editedLine = await ComposeAsync(path, new TextObjectReplacement(line.ObjectPath, "Changed line"));
+        AssertNear(gradient, await PixelAsync(editedLine, 400, 90));
+        var refs = paragraph.Objects.Select(o => new ParagraphObjectRef(o.Path, o.Fingerprint)).ToList();
+        var editedParagraph = await ComposeAsync(path, new TextParagraphReplacement(refs, paragraph.Block));
+        AssertNear(gradient, await PixelAsync(editedParagraph, 400, 90));
     }
 }

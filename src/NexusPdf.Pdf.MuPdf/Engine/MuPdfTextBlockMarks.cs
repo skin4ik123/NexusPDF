@@ -56,8 +56,10 @@ internal sealed class MuPdfTextBlockMarks(byte[] data, long budgetBytes = 64L * 
 
     private string? Value(ContentMarkedSequence sequence, string key, int maxBytes)
     {
-        var value = sequence.Property(data, key, maxBytes);
-        _budget -= 16 + (value?.Length ?? 0) * 2L;
+        // Считается каждый байт значения, даже не прочитанного из-за длины:
+        // одно огромное значение могут разделять тысячи объектов.
+        var value = sequence.Property(data, key, maxBytes, out var length);
+        _budget -= 16 + length * 2L;
         return _budget >= 0 ? value : null;
     }
 }
