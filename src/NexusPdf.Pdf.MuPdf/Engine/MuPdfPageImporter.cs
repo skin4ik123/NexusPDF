@@ -60,11 +60,13 @@ internal sealed class MuPdfPageImporter
         var count = mupdf.mupdf.pdf_dict_len(sourcePage);
         for (var i = 0; i < count; i++)
         {
-            var key = mupdf.mupdf.pdf_to_name(mupdf.mupdf.pdf_dict_get_key(sourcePage, i));
-            if (SkippedPageKeys.Contains(key))
+            // Ключи — объектами-именами: имя в PDF — байты, а не текст, и
+            // через строку имя не в UTF-8 не проходит.
+            var key = mupdf.mupdf.pdf_dict_get_key(sourcePage, i);
+            if (SkippedPageKeys.Contains(mupdf.mupdf.pdf_to_name(key)))
                 continue;
             var value = mupdf.mupdf.pdf_dict_get_val(sourcePage, i);
-            mupdf.mupdf.pdf_dict_puts(pageDict, key, Copy(source, value, local, 0));
+            mupdf.mupdf.pdf_dict_put(pageDict, key, Copy(source, value, local, 0));
         }
         foreach (var key in InheritedPageKeys)
         {
@@ -117,16 +119,17 @@ internal sealed class MuPdfPageImporter
             var count = mupdf.mupdf.pdf_dict_len(annot);
             for (var i = 0; i < count; i++)
             {
-                var key = mupdf.mupdf.pdf_to_name(mupdf.mupdf.pdf_dict_get_key(annot, i));
-                if (key == "P")
+                var key = mupdf.mupdf.pdf_dict_get_key(annot, i);
+                var name = mupdf.mupdf.pdf_to_name(key);
+                if (name == "P")
                 {
                     mupdf.mupdf.pdf_dict_puts(dict, "P", pageRef);
                     continue;
                 }
-                if (isWidget && key == "Parent")
+                if (isWidget && name == "Parent")
                     continue; // поле станет самостоятельным (см. ниже)
                 var value = mupdf.mupdf.pdf_dict_get_val(annot, i);
-                mupdf.mupdf.pdf_dict_puts(dict, key, Copy(source, value, local, 0));
+                mupdf.mupdf.pdf_dict_put(dict, key, Copy(source, value, local, 0));
             }
             if (isWidget)
                 FlattenFieldInheritance(source, annot, dict, local);
@@ -270,10 +273,9 @@ internal sealed class MuPdfPageImporter
             for (var i = 0; i < count; i++)
             {
                 var key = mupdf.mupdf.pdf_dict_get_key(value, i);
-                var name = mupdf.mupdf.pdf_to_name(key);
-                if (name == "Length")
+                if (mupdf.mupdf.pdf_to_name(key) == "Length")
                     continue; // длину потока пишет MuPDF по данным
-                mupdf.mupdf.pdf_dict_puts(dict, name, Copy(source, mupdf.mupdf.pdf_dict_get_val(value, i), local, depth + 1));
+                mupdf.mupdf.pdf_dict_put(dict, key, Copy(source, mupdf.mupdf.pdf_dict_get_val(value, i), local, depth + 1));
             }
             return dict;
         }
