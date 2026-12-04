@@ -17,6 +17,8 @@ public static class ToolsLayout
     /// <summary>Раскладка по умолчанию — она же источник разделов и «новых» команд.</summary>
     public static IReadOnlyList<ToolsGroupLayout> Default { get; } = new[]
     {
+        // Разделы те же, что в главном меню (AppMenuTree), и в том же порядке:
+        // человек ищет инструмент там же, где видел его в меню.
         new ToolsGroupLayout("MenuPages", new[]
         {
             CommandIds.ToggleOrganize, CommandIds.RotateRight, CommandIds.RotateLeft,
@@ -26,7 +28,7 @@ public static class ToolsLayout
         new ToolsGroupLayout("MenuContent", new[]
         {
             CommandIds.EditText, CommandIds.AddText, CommandIds.InsertImage,
-            CommandIds.InsertSignatureImage, CommandIds.HeaderFooter, CommandIds.Watermark,
+            CommandIds.HeaderFooter, CommandIds.Watermark,
             CommandIds.EditPageInPaint, CommandIds.EditRegionInPaint, CommandIds.EditImageInPaint,
         }),
         new ToolsGroupLayout("MenuComments", new[]
@@ -35,24 +37,25 @@ public static class ToolsLayout
             CommandIds.AddRect, CommandIds.AddEllipse,
             CommandIds.DrawPencil, CommandIds.DrawLine, CommandIds.DrawArrow,
         }),
+        new ToolsGroupLayout("MenuFillSign", new[]
+        {
+            CommandIds.ToggleFormMode, CommandIds.InsertSignatureImage,
+            CommandIds.SignWithCertificate, CommandIds.VerifySignature,
+        }),
         new ToolsGroupLayout("MenuMeasure", new[]
         {
             CommandIds.MeasureDistance, CommandIds.MeasurePerimeter, CommandIds.MeasureArea,
             CommandIds.MeasureCalibrate,
         }),
-        new ToolsGroupLayout("MenuSecurity", new[]
+        new ToolsGroupLayout("MenuSecurity", new[] { CommandIds.Redact, CommandIds.ProtectWithPassword }),
+        new ToolsGroupLayout("MenuRecognize", new[] { CommandIds.Ocr, CommandIds.OptimizeDocument }),
+        new ToolsGroupLayout("MenuExport", new[]
         {
-            CommandIds.Redact, CommandIds.ProtectWithPassword,
-            CommandIds.SignWithCertificate, CommandIds.VerifySignature,
+            CommandIds.ExportWord, CommandIds.ExportExcel, CommandIds.ExportImages, CommandIds.ExtractText,
         }),
-        new ToolsGroupLayout("MenuRecognize", new[] { CommandIds.Ocr }),
-        new ToolsGroupLayout("MenuConvert", new[]
+        new ToolsGroupLayout("MenuFiles", new[]
         {
-            CommandIds.ExportImages, CommandIds.ExportWord, CommandIds.ExportExcel,
-            CommandIds.ExtractText,
-            CommandIds.CreateFromImages,
-            CommandIds.MergePdfs, CommandIds.CompareDocuments,
-            CommandIds.OptimizeDocument,
+            CommandIds.CreateFromImages, CommandIds.MergePdfs, CommandIds.CompareDocuments,
             CommandIds.BatchProcess,
         }),
         new ToolsGroupLayout("MenuDocument", new[]
@@ -72,9 +75,14 @@ public static class ToolsLayout
     {
         var byKey = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var placed = new HashSet<string>(StringComparer.Ordinal);
+        var sections = Default.Select(g => g.TitleKey).ToHashSet(StringComparer.Ordinal);
 
         foreach (var group in saved ?? Array.Empty<ToolsGroupLayout>())
         {
+            // Раздел, которого больше нет (разделы переделали): его команды не
+            // считаются размещёнными и ниже возвращаются в свои новые разделы.
+            // Иначе они пропали бы из панели у всех с сохранённой раскладкой.
+            if (!sections.Contains(group.TitleKey)) continue;
             var list = byKey.TryGetValue(group.TitleKey, out var existing) ? existing : new List<string>();
             foreach (var id in group.Commands)
             {
@@ -101,8 +109,6 @@ public static class ToolsLayout
                 result.Add(new ToolsGroupLayout(group.TitleKey, list));
         }
 
-        // Разделы, которых нет в умолчании (переименовали ключ) — их команды
-        // уже разошлись по своим разделам выше, добавлять нечего.
         return result.Count > 0 ? result : Default;
     }
 

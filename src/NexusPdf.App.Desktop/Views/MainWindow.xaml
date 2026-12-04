@@ -592,8 +592,9 @@
                    Text="{Binding ActiveDocument.CurrentPageNumber, Mode=OneWay}"
                    KeyDown="OnPageBoxKeyDown"
                    Visibility="{Binding HasDocuments, Converter={StaticResource BoolToVis}}"/>
-          <TextBlock Text="{Binding ActiveDocument.PageOfText, FallbackValue=''}"
-                     Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+          <!-- «Стр. [ 3 ] из 12»: номер уже в поле, второй раз его не пишем. -->
+          <TextBlock Text="{Binding ActiveDocument.PageCountText, FallbackValue=''}"
+                     Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" Margin="5,0,0,0"/>
           <TextBlock Text="{Binding ActiveDocument.CurrentPageSizeText, FallbackValue=''}"
                      Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="16,0,0,0"/>
           <Button Style="{StaticResource ToolButton}" Margin="12,0,0,0"

@@ -9,7 +9,7 @@
         Closing="OnClosing">
   <StackPanel Margin="24,20">
     <StackPanel Orientation="Horizontal">
-      <TextBlock Text="&#xE8AD;" FontFamily="Segoe MDL2 Assets" FontSize="20"
+      <TextBlock Text="&#xE8AD;" FontFamily="{StaticResource IconFont}" FontSize="20"
                  Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
       <TextBlock x:Name="StepTitle" FontSize="16" FontWeight="SemiBold" Margin="10,0,0,0"
                  VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
@@ -57,7 +57,7 @@
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
       <Button x:Name="ActionButton" Style="{StaticResource PrimaryButton}" MinWidth="170"
               Click="OnAction"/>
-      <Button x:Name="CancelButton" Content="{l:Loc Cancel}" Style="{StaticResource LinkButton}"
+      <Button x:Name="CancelButton" Content="{l:Loc Cancel}" Style="{StaticResource SecondaryButton}"
               Margin="8,0,0,0" Click="OnCancel"/>
     </StackPanel>
   </StackPanel>

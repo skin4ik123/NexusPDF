@@ -520,6 +520,13 @@
           <ListBox Grid.Row="1" ItemsSource="{Binding Comments}" Background="Transparent"
                    BorderThickness="0" HorizontalContentAlignment="Stretch"
                    ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <!-- Карточки комментариев — во всю ширину, с разделителем снизу. -->
+            <ListBox.ItemContainerStyle>
+              <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Margin" Value="0"/>
+              </Style>
+            </ListBox.ItemContainerStyle>
             <ListBox.ItemTemplate>
               <DataTemplate>
                 <Border BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,0,1"
@@ -934,7 +941,7 @@
                      Background="{DynamicResource CardBg}" Foreground="{DynamicResource TextBrush}"
                      BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1"
                      KeyDown="OnToolsSearchKey"/>
-            <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+            <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="12"
                        Foreground="{DynamicResource TextSecondary}" IsHitTestVisible="False"
                        VerticalAlignment="Center" Margin="8,0,0,0"/>
             <TextBlock Text="{l:Loc ToolsSearchHint}" Foreground="{DynamicResource TextSecondary}"
@@ -977,7 +984,7 @@
                        заголовке: заголовок Expander — это ToggleButton, он
                        забирает мышь себе на нажатии, и перетаскивание с него
                        просто не начинается. Заодно видно, за что браться. -->
-                  <TextBlock Grid.Column="0" Text="&#xE784;" FontFamily="Segoe MDL2 Assets"
+                  <TextBlock Grid.Column="0" Text="&#xE784;" FontFamily="{StaticResource IconFont}"
                              FontSize="12" Padding="4,0" Margin="2,10,0,0"
                              VerticalAlignment="Top" Background="Transparent" Opacity="0.5"
                              Foreground="{DynamicResource TextSecondary}"

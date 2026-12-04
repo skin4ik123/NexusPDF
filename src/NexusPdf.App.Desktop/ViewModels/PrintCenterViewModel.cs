@@ -38,6 +38,10 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
     private readonly CancellationTokenSource _probeCts = new();
 
     private CancellationTokenSource? _previewCts;
+
+    /// <summary>Место под лист в окне, в точках экрана (до первого замера — прежние 700×900).</summary>
+    private (double Width, double Height) _previewArea = (700, 900);
+    private int _previewAreaVersion;
     private bool _suspendRecalc;
     private bool _disposed;
 
@@ -1371,7 +1375,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         try
         {
             var composed = SheetComposer.Compose(plan.Sheets[index],
-                SheetComposer.DpiForPreview(plan.Sheets[index].PaperSizePt, 700, 900));
+                SheetComposer.DpiForPreview(plan.Sheets[index].PaperSizePt, _previewArea.Width, _previewArea.Height));
             var renderer = new PrintPlanRenderer(_document.Document);
             var image = await renderer.RenderSheetAsync(composed, cts.Token, drawGuides: true);
 
@@ -1384,6 +1388,30 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
             Serilog.Log.Warning(ex, "Не удалось построить предпросмотр печати");
             PreviewImage = null;
         }
+    }
+
+    /// <summary>
+    /// Окно сообщает, сколько точек экрана занимает лист. Предпросмотр рисуется
+    /// ровно в этот размер: картинка фиксированных 700×900 на мониторе 150–200 %
+    /// растягивалась и мылила текст, а в небольшом окне сжималась так, что
+    /// мелкие буквы слипались. Перерисовка — после паузы в изменении размера,
+    /// а не на каждый шаг перетаскивания рамки окна.
+    /// </summary>
+    public void SetPreviewArea(double widthPx, double heightPx)
+    {
+        if (_disposed || !(widthPx >= 50) || !(heightPx >= 50)) return;
+        var (w, h) = _previewArea;
+        if (Math.Abs(widthPx - w) < w * 0.05 && Math.Abs(heightPx - h) < h * 0.05) return;
+        _previewArea = (widthPx, heightPx);
+        var version = ++_previewAreaVersion;
+        _ = RefreshAfterResizeAsync(version);
+    }
+
+    private async Task RefreshAfterResizeAsync(int version)
+    {
+        await Task.Delay(150);
+        if (version == _previewAreaVersion && !_disposed)
+            await RefreshPreviewAsync();
     }
 
     public void Dispose()

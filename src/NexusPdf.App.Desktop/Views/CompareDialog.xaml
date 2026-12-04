@@ -22,7 +22,7 @@
         <ColumnDefinition Width="*"/>
         <ColumnDefinition Width="Auto"/>
       </Grid.ColumnDefinitions>
-      <TextBlock Grid.Column="0" Text="&#xE9D2;" FontFamily="Segoe MDL2 Assets" FontSize="20"
+      <TextBlock Grid.Column="0" Text="&#xE9D2;" FontFamily="{StaticResource IconFont}" FontSize="20"
                  Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,0,10,0"/>
       <Button Grid.Column="1" x:Name="FirstButton" Style="{StaticResource LinkButton}"
               Content="{l:Loc ComparePickFirst}" HorizontalAlignment="Stretch"

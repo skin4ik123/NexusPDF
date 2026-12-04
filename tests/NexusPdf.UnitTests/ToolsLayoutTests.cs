@@ -109,4 +109,49 @@ public sealed class ToolsLayoutTests
         var missing = ToolsLayout.Default.SelectMany(g => g.Commands).Where(id => !Known(id)).ToList();
         Assert.Empty(missing);
     }
+
+    [Fact]
+    public void Commands_Of_A_Removed_Section_Come_Back_In_Their_New_Sections()
+    {
+        // Раздел «Преобразование» разобран на «Экспорт» и «Несколько файлов».
+        // Тот, кто раньше переставлял в нём кнопки, не должен их потерять.
+        var old = new[]
+        {
+            new ToolsGroupLayout("MenuConvert", new[] { CommandIds.MergePdfs, CommandIds.ExportWord, CommandIds.OptimizeDocument }),
+        };
+
+        var layout = ToolsLayout.Sanitize(old, Known);
+
+        Assert.DoesNotContain(layout, g => g.TitleKey == "MenuConvert");
+        Assert.Contains(CommandIds.ExportWord, layout.First(g => g.TitleKey == "MenuExport").Commands);
+        Assert.Contains(CommandIds.MergePdfs, layout.First(g => g.TitleKey == "MenuFiles").Commands);
+        Assert.Contains(CommandIds.OptimizeDocument, layout.First(g => g.TitleKey == "MenuRecognize").Commands);
+        Assert.Equal(Ids(ToolsLayout.Default).Order(), Ids(layout).Order());
+    }
+
+    [Fact]
+    public void Every_Tool_Is_Also_In_The_Main_Menu()
+    {
+        var menu = AppMenuTree.Sections.SelectMany(s => s.CommandIds).ToHashSet();
+        Assert.Empty(ToolsLayout.Default.SelectMany(g => g.Commands).Where(id => !menu.Contains(id)));
+    }
+
+    [Fact]
+    public void Tools_Sections_Are_The_Menu_Sections_In_The_Same_Order()
+    {
+        // Печать в меню живёт в «Файле», в панели — отдельным разделом в конце.
+        var tools = ToolsLayout.Default.Select(g => g.TitleKey).Where(k => k != "MenuPrint").ToList();
+        var menu = AppMenuTree.Sections.Select(s => s.TitleKey).Where(tools.Contains).ToList();
+        Assert.Equal(menu, tools);
+    }
+
+    [Fact]
+    public void Main_Menu_Has_Each_Command_Once()
+    {
+        var twice = AppMenuTree.Sections.SelectMany(s => s.CommandIds)
+            .GroupBy(id => id).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        Assert.Empty(twice);
+        Assert.All(AppMenuTree.Sections, s => Assert.True(s.CommandIds.Count > 1,
+            $"раздел {s.TitleKey} из одного пункта — это не раздел"));
+    }
 }

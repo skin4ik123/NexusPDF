@@ -7,7 +7,7 @@
         Background="{DynamicResource PanelBg}">
   <StackPanel Margin="20">
     <StackPanel Orientation="Horizontal">
-      <TextBlock Text="&#xE7BA;" FontFamily="Segoe MDL2 Assets" FontSize="22"
+      <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFont}" FontSize="22"
                  Foreground="#D97706" VerticalAlignment="Center"
                  AutomationProperties.Name="{l:Loc WarningIconName}"/>
       <TextBlock x:Name="TitleText" FontSize="16" FontWeight="SemiBold"
@@ -30,7 +30,7 @@
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
       <Button x:Name="AcceptButton" Style="{StaticResource PrimaryButton}" MinWidth="130"
               IsDefault="True" Click="OnAccept"/>
-      <Button Content="{l:Loc Cancel}" Style="{StaticResource LinkButton}" Margin="8,0,0,0"
+      <Button Content="{l:Loc Cancel}" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"
               IsCancel="True"/>
     </StackPanel>
   </StackPanel>

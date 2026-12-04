@@ -41,7 +41,7 @@
       <Button x:Name="SaveButton" Content="{l:Loc LayersSaveCopy}"
               Style="{StaticResource PrimaryButton}" MinWidth="200"
               IsDefault="True" Click="OnSave"/>
-      <Button Content="{l:Loc BatchClose}" Style="{StaticResource LinkButton}" Margin="8,0,0,0"
+      <Button Content="{l:Loc BatchClose}" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"
               IsCancel="True"/>
     </StackPanel>
   </Grid>

@@ -59,7 +59,7 @@ public static class AppMenuFactory
             item.Icon = new TextBlock
             {
                 Text = command.Glyph,
-                FontFamily = new System.Windows.Media.FontFamily("Segoe MDL2 Assets"),
+                FontFamily = IconFont.Family,
                 FontSize = 14,
             };
         if (!availability.IsAvailable)

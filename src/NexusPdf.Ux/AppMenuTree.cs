@@ -21,7 +21,7 @@ public static class AppMenuTree
         new MenuSection("MenuFile", new[]
         {
             CommandIds.Open, CommandIds.Save, CommandIds.SaveAs,
-            CommandIds.Print, CommandIds.BatchPrint,
+            CommandIds.Print, CommandIds.PrintQueue, CommandIds.BatchPrint,
             CommandIds.DocumentProperties,
             CommandIds.DetachTab, CommandIds.NewWindow, CommandIds.CloseTab,
         }),
@@ -41,8 +41,7 @@ public static class AppMenuTree
         }),
         new MenuSection("MenuContent", new[]
         {
-            CommandIds.EditText, CommandIds.AddText,
-            CommandIds.InsertImage, CommandIds.InsertSignatureImage,
+            CommandIds.EditText, CommandIds.AddText, CommandIds.InsertImage,
             CommandIds.HeaderFooter, CommandIds.Watermark,
             CommandIds.EditPageInPaint, CommandIds.EditRegionInPaint, CommandIds.EditImageInPaint,
         }),
@@ -53,6 +52,12 @@ public static class AppMenuTree
             CommandIds.DrawPencil, CommandIds.DrawLine, CommandIds.DrawArrow,
             CommandIds.ToggleCommentsPanel,
         }),
+        // Заполнить и подписать — одна задача: бланк заполняют, чтобы подписать.
+        new MenuSection("MenuFillSign", new[]
+        {
+            CommandIds.ToggleFormMode, CommandIds.InsertSignatureImage,
+            CommandIds.SignWithCertificate, CommandIds.VerifySignature,
+        }),
         new MenuSection("MenuMeasure", new[]
         {
             CommandIds.MeasureDistance, CommandIds.MeasurePerimeter, CommandIds.MeasureArea,
@@ -61,18 +66,20 @@ public static class AppMenuTree
         new MenuSection("MenuSecurity", new[]
         {
             CommandIds.Redact, CommandIds.ProtectWithPassword,
-            CommandIds.SignWithCertificate, CommandIds.VerifySignature,
         }),
+        // Что делают со сканом: распознают текст и уменьшают файл.
         new MenuSection("MenuRecognize", new[]
         {
-            CommandIds.Ocr,
+            CommandIds.Ocr, CommandIds.OptimizeDocument,
         }),
-        new MenuSection("MenuConvert", new[]
+        new MenuSection("MenuExport", new[]
         {
-            CommandIds.ExportImages, CommandIds.ExportWord, CommandIds.ExportExcel,
-            CommandIds.ExtractText,
+            CommandIds.ExportWord, CommandIds.ExportExcel, CommandIds.ExportImages, CommandIds.ExtractText,
+        }),
+        // Задачи над несколькими файлами сразу.
+        new MenuSection("MenuFiles", new[]
+        {
             CommandIds.CreateFromImages, CommandIds.MergePdfs, CommandIds.CompareDocuments,
-            CommandIds.OptimizeDocument,
             CommandIds.BatchProcess,
         }),
         new MenuSection("MenuDocument", new[]

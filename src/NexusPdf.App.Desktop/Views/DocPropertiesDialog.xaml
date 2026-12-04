@@ -8,7 +8,7 @@
         Background="{DynamicResource PanelBg}">
   <StackPanel Margin="20">
     <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-      <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="22"
+      <TextBlock Text="&#xE946;" FontFamily="{StaticResource IconFont}" FontSize="22"
                  Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
       <TextBlock x:Name="FileNameLabel" FontSize="16" FontWeight="SemiBold"
                  Foreground="{DynamicResource TextBrush}" Margin="10,0,0,0"

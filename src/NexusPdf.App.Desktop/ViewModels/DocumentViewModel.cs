@@ -104,6 +104,9 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
 
     public string PageOfText => Loc.F("PageOf", CurrentPageNumber, PageCount);
 
+    /// <summary>«из 12» — рядом с полем номера страницы в строке состояния.</summary>
+    public string PageCountText => Loc.F("PageCountOf", PageCount);
+
     public string CurrentPageSizeText =>
         Pages.Count == 0 ? "" : Pages[Math.Clamp(CurrentPageNumber - 1, 0, Pages.Count - 1)].SizeText;
 
@@ -3167,6 +3170,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         OnPropertyChanged(nameof(PageCount));
         OnPropertyChanged(nameof(AccessibleName));
         OnPropertyChanged(nameof(PageOfText));
+        OnPropertyChanged(nameof(PageCountText));
         OnPropertyChanged(nameof(CurrentPageSizeText));
         if (CurrentPageNumber > Pages.Count)
             CurrentPageNumber = Pages.Count;
