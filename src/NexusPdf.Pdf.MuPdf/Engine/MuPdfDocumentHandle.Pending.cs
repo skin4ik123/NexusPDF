@@ -23,32 +23,6 @@ internal sealed partial class MuPdfDocumentHandle
     public Task<NexusPdf.Pdf.Abstractions.TextBlocks.PageTextLayout> GetPageTextLayoutAsync(int pageIndex, int extraQuarterTurns, CancellationToken ct) => throw Pending(nameof(GetPageTextLayoutAsync));
     public Task<bool> CanFontRenderTextAsync(int pageIndex, IReadOnlyList<int> objectPath, string text, CancellationToken ct) => throw Pending(nameof(CanFontRenderTextAsync));
 
-    public Task<int> GetFormTypeAsync(CancellationToken ct) => throw Pending(nameof(GetFormTypeAsync));
-    public Task<bool> InitFormsAsync(CancellationToken ct) => throw Pending(nameof(InitFormsAsync));
-    public Task<PdfFormFieldKind> FormClickAsync(int pageIndex, int extraQuarterTurns, double xPt, double yPt, CancellationToken ct) => throw Pending(nameof(FormClickAsync));
-    public Task<IReadOnlyList<PdfFormFieldArea>> GetFormFieldAreasAsync(int pageIndex, int extraQuarterTurns, CancellationToken ct) => throw Pending(nameof(GetFormFieldAreasAsync));
-    public Task<PdfComboInfo?> GetFormComboAtAsync(int pageIndex, int extraQuarterTurns, double xPt, double yPt, CancellationToken ct) => throw Pending(nameof(GetFormComboAtAsync));
-    public Task SetFormComboSelectionAsync(int pageIndex, int extraQuarterTurns, double xPt, double yPt, int optionIndex, CancellationToken ct) => throw Pending(nameof(SetFormComboSelectionAsync));
-    public Task FormCharAsync(char character, CancellationToken ct) => throw Pending(nameof(FormCharAsync));
-    public Task FormKeyDownAsync(int virtualKeyCode, bool shift, CancellationToken ct) => throw Pending(nameof(FormKeyDownAsync));
-    // Без открытой сессии формы фиксировать нечего.
-    public Task FormKillFocusAsync(CancellationToken ct) => Run(() => { }, ct);
-    public Task FormWillSaveAsync(CancellationToken ct) => Run(() => { }, ct);
-    public Task FormEndAsync(CancellationToken ct) => Run(() => { }, ct);
-    private void CommitFormsForSave() { }
-    private void WriteFormStateForSave(PdfDocument copy) { }
-    public bool HasUnsavedFormChanges => false;
-    public long FormChangeStamp => 0;
-#pragma warning disable CS0067
-    public event EventHandler<string>? FormScriptMessage;
-#pragma warning restore CS0067
-
-
-    private void PrepareFormsForRender(MuPdfPage page) => mupdf.mupdf.pdf_update_page(page.Pdf);
-    private bool IsFocusedWidget(PdfAnnot annot) => false;
-    private void RunFocusedWidget(PdfAnnot annot, FzDevice device, FzMatrix ctm) => mupdf.mupdf.pdf_run_annot(annot, device, ctm, new FzCookie());
-    private void DrawFormDecorations(MuPdfPage page, FzPixmap pixmap, Affine ctm, RenderContent content) { }
-    private void DisposeForms() { }
     private void RunContentsWithoutTextBlocks(MuPdfPage page, FzDevice device, FzMatrix ctm, string usage) =>
         mupdf.mupdf.pdf_run_page_contents_with_usage(page.Pdf, device, ctm, usage, new FzCookie());
 }

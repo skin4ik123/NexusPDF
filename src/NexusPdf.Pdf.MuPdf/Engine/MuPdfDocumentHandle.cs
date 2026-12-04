@@ -215,11 +215,6 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
                 if (index >= 0 && hiddenAnnotations.Contains(index))
                     return;
             }
-            if (isWidget && !content.ForOutput && IsFocusedWidget(annot))
-            {
-                RunFocusedWidget(annot, device, ctm);
-                return;
-            }
             mupdf.mupdf.pdf_run_annot(annot, device, ctm, new FzCookie());
         }
     }

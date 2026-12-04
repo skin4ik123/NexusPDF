@@ -34,12 +34,26 @@ internal static class MuPdfContent
     public static PdfObj AddFlateStream(PdfDocument doc, PdfObj? dict, byte[] data)
     {
         dict ??= mupdf.mupdf.pdf_new_dict(doc, 2);
+        mupdf.mupdf.pdf_dict_puts(dict, "Filter", mupdf.mupdf.pdf_new_name("FlateDecode"));
+        using var buffer = MuPdfInterop.Buffer(Deflate(data));
+        return mupdf.mupdf.pdf_add_stream(doc, buffer, dict, 1);
+    }
+
+    /// <summary>Новое содержимое существующего потока, сжатое Flate (прежние фильтры уходят).</summary>
+    public static void UpdateFlateStream(PdfDocument doc, PdfObj stream, byte[] data)
+    {
+        mupdf.mupdf.pdf_dict_dels(stream, "DecodeParms");
+        mupdf.mupdf.pdf_dict_puts(stream, "Filter", mupdf.mupdf.pdf_new_name("FlateDecode"));
+        using var buffer = MuPdfInterop.Buffer(Deflate(data));
+        mupdf.mupdf.pdf_update_stream(doc, stream, buffer, 1);
+    }
+
+    private static byte[] Deflate(byte[] data)
+    {
         using var packed = new MemoryStream();
         using (var z = new ZLibStream(packed, CompressionLevel.Optimal, leaveOpen: true))
             z.Write(data);
-        mupdf.mupdf.pdf_dict_puts(dict, "Filter", mupdf.mupdf.pdf_new_name("FlateDecode"));
-        using var buffer = MuPdfInterop.Buffer(packed.ToArray());
-        return mupdf.mupdf.pdf_add_stream(doc, buffer, dict, 1);
+        return packed.ToArray();
     }
 
     /// <summary>
