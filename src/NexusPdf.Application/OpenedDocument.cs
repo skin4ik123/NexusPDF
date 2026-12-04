@@ -337,6 +337,19 @@ public sealed class OpenedDocument : IAsyncDisposable
     }
 
     /// <summary>
+    /// Страница на лист файла раскладки (см. <see cref="IPdfRenderEngine.CreateSheetDocumentAsync"/>):
+    /// матрица отображаемой страницы в лист и видимая часть листа, пункты.
+    /// </summary>
+    public SheetPageSpec SheetPageFor(
+        int logicalIndex, int extraQuarterTurns, PrintContentOptions options, VectorMatrix toSheet,
+        double clipX, double clipY, double clipWidth, double clipHeight)
+    {
+        var page = Session.Model.Pages[logicalIndex];
+        return new SheetPageSpec(Handles[page.SourceId], page.SourcePageIndex,
+            page.RotationOffset + extraQuarterTurns, options, toSheet, clipX, clipY, clipWidth, clipHeight);
+    }
+
+    /// <summary>
     /// Композиция с ПРИМЕНЁННЫМИ вымарками: страницы с RedactionDraft заменены
     /// растровыми. Возвращённый объект держит временный источник — освобождать
     /// (await using) ПОСЛЕ компоновки результата.

@@ -1,6 +1,7 @@
 using NexusPdf.Application;
 using NexusPdf.Printing;
 using Xunit.Abstractions;
+using MuDocument = MuPDF.NET.Document;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -185,6 +186,81 @@ public sealed class PrintOutputTests : IAsyncLifetime
 
             Assert.True(result.SheetsWritten >= 4,
                 $"плакат 2×2 листа должен дать минимум 4 листа, получено {result.SheetsWritten}");
+        }
+    }
+
+    [Fact]
+    public async Task Layout_File_Keeps_Text_As_Text()
+    {
+        // Листы ложатся в файл векторами: текст страниц остаётся текстом —
+        // ищется и копируется, а не превращается в картинку листа.
+        var document = await OpenedDocument.OpenAsync(_engine, MakeDocument(4), null, CancellationToken.None);
+        await using (document)
+        {
+            var result = await RunAsync(document, new LayoutSettings
+            {
+                Imposition = ImpositionMode.NUp,
+                NUp = new NUpSettings { Rows = 2, Columns = 1 },
+            }, "vector");
+            Assert.Equal(2, result.SheetsWritten);
+            Assert.Equal(2, result.VectorSheets);
+
+            await using var check = await _engine.OpenAsync(result.Path, null, CancellationToken.None);
+            var first = await check.GetPageTextAsync(0, CancellationToken.None);
+            var second = await check.GetPageTextAsync(1, CancellationToken.None);
+            Assert.Contains("PAGE 1", first);
+            Assert.Contains("PAGE 2", first);
+            Assert.Contains("PAGE 3", second);
+            Assert.Contains("PAGE 4", second);
+        }
+    }
+
+    [Fact]
+    public async Task Sheets_With_Transparency_Are_Saved_As_Pictures_In_Their_Place()
+    {
+        // Вторая страница полупрозрачная: её лист сохраняется картинкой (как в
+        // предпросмотре), остальные — векторами, и порядок листов не путается.
+        const string transparent = "/GS1 gs 0 0 1 rg 100 100 300 300 re f BT /F1 24 Tf 72 72 Td (PAGE 2) Tj ET";
+        var path = Path.Combine(_dir, "mixed.pdf");
+        File.WriteAllBytes(path, PdfFixture.Build(
+            new PdfFixture.PageSpec(595, 842, Text: "PAGE 1"),
+            new PdfFixture.PageSpec(595, 842, RawContent: transparent, ExtraResources: "/ExtGState << /GS1 << /ca 0.5 >> >>"),
+            new PdfFixture.PageSpec(595, 842, Text: "PAGE 3")));
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
+        await using (document)
+        {
+            var result = await RunAsync(document, new LayoutSettings(), "mixed");
+            Assert.Equal(3, result.SheetsWritten);
+            Assert.Equal(2, result.VectorSheets);
+
+            await using var check = await _engine.OpenAsync(result.Path, null, CancellationToken.None);
+            Assert.Equal(3, check.Info.PageCount);
+            Assert.Contains("PAGE 1", await check.GetPageTextAsync(0, CancellationToken.None));
+            Assert.True(string.IsNullOrWhiteSpace(await check.GetPageTextAsync(1, CancellationToken.None)),
+                "полупрозрачный лист должен быть картинкой");
+            Assert.Contains("PAGE 3", await check.GetPageTextAsync(2, CancellationToken.None));
+        }
+    }
+
+    [Fact]
+    public async Task Document_That_Forbids_Copying_Is_Saved_As_Pictures()
+    {
+        // Печать разрешена, копирование — нет: векторный файл раскладки стал бы
+        // способом вынуть текст, поэтому листы сохраняются картинками.
+        var plain = MakeDocument(1);
+        var path = Path.Combine(_dir, "nocopy.pdf");
+        using (var mu = new MuDocument(plain))
+            mu.Save(path, garbage: 1, encryption: 5, userPW: "", ownerPW: "owner", permissions: 4 | 2048);
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
+        await using (document)
+        {
+            var result = await RunAsync(document, new LayoutSettings(), "nocopy");
+            Assert.Equal(1, result.SheetsWritten);
+            Assert.Equal(0, result.VectorSheets);
+
+            await using var check = await _engine.OpenAsync(result.Path, null, CancellationToken.None);
+            Assert.True(string.IsNullOrWhiteSpace(await check.GetPageTextAsync(0, CancellationToken.None)),
+                "текст защищённого от копирования документа попал в файл раскладки");
         }
     }
 

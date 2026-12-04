@@ -18,6 +18,32 @@ internal static class TinyFont
     /// <summary>Каждая строка глифа — 5 бит, старший бит слева.</summary>
     private static readonly Dictionary<char, byte[]> Glyphs = Build();
 
+    /// <summary>
+    /// Закрашенные клетки строки — левые верхние углы квадратов со стороной
+    /// <paramref name="size"/>: та же строка, что у <see cref="Draw"/>, но для
+    /// векторного листа. Строка, не влезшая до <paramref name="maxX"/>, обрывается.
+    /// </summary>
+    public static IEnumerable<(double X, double Y)> Cells(string text, double x, double y, double size, double maxX)
+    {
+        var cursor = x;
+        foreach (var raw in text)
+        {
+            var ch = char.ToUpperInvariant(raw);
+            if (ch != ' ')
+            {
+                var glyph = Glyphs.TryGetValue(ch, out var found) ? found : Glyphs['.'];
+                for (var row = 0; row < GlyphHeight; row++)
+                for (var col = 0; col < GlyphWidth; col++)
+                {
+                    if ((glyph[row] & (1 << (GlyphWidth - 1 - col))) != 0)
+                        yield return (cursor + col * size, y + row * size);
+                }
+            }
+            cursor += (GlyphWidth + 1) * size;
+            if (cursor >= maxX) yield break;
+        }
+    }
+
     public static void Draw(
         byte[] buffer, int stride, int width, int height,
         string text, int x, int y, int pixelSize)

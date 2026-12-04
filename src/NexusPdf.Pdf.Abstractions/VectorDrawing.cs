@@ -114,3 +114,25 @@ public sealed record VectorPop : VectorOp
 {
     public static VectorPop Instance { get; } = new();
 }
+
+/// <summary>
+/// Страница документа на листе раскладки: что рисовать (как при печати) и
+/// куда — матрица отображаемой страницы (пункты, ось Y вниз) в лист и
+/// видимая часть листа.
+/// </summary>
+public sealed record SheetPageSpec(
+    IPdfDocumentHandle Source,
+    int PageIndex,
+    int ExtraQuarterTurns,
+    PrintContentOptions Options,
+    VectorMatrix ToSheet,
+    double ClipX,
+    double ClipY,
+    double ClipWidth,
+    double ClipHeight);
+
+/// <summary>
+/// Лист будущего PDF: размер в пунктах, страницы документа и запись поверх
+/// них (метки листа). Из записи берутся заливки и обводки.
+/// </summary>
+public sealed record SheetSpec(double WidthPt, double HeightPt, IReadOnlyList<SheetPageSpec> Pages, VectorDrawing? Overlay);
