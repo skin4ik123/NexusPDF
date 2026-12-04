@@ -289,6 +289,37 @@ internal sealed unsafe class MuPdfSource : IDisposable
         return new MuPdfSource(null, null, false, _buffer, document, pdf, Length, auth, this);
     }
 
+    // Все объекты файла читаются без перестройки таблицы ссылок (общее для
+    // документов над одними байтами: исход чтения зависит только от байтов).
+    private volatile bool _sound;
+
+    /// <summary>
+    /// Читает все объекты файла, пока в документе нет правок.
+    ///
+    /// MuPDF читает объекты по мере надобности. Наткнувшись на объект,
+    /// записанный в таблице ссылок с неверным адресом, он перестраивает
+    /// таблицу по содержимому файла — и теряет всё, что в документе успели
+    /// изменить: введённые значения полей, заметки, повороты страниц молча
+    /// пропадали из сохранённого файла. После этого вызова неожиданностей нет:
+    /// либо все объекты читаются как есть, либо документ уже перестроен.
+    /// Вызывается перед первой правкой документа, открытого из файла.
+    /// </summary>
+    public void Settle()
+    {
+        var root = _parent ?? this;
+        if (root._sound || mupdf.mupdf.pdf_was_repaired(Pdf) != 0)
+            return;
+        var length = mupdf.mupdf.pdf_xref_len(Pdf);
+        for (var num = 1; num < length; num++)
+        {
+            // Чтение объекта; нечитаемый — не ошибка, а повод для перестройки.
+            mupdf.mupdf.pdf_obj_num_is_stream(Pdf, num);
+            if (mupdf.mupdf.pdf_was_repaired(Pdf) != 0)
+                return;
+        }
+        root._sound = true;
+    }
+
     /// <summary>Исходные байты файла — основа для дописывания ревизии.</summary>
     public void CopyTo(Stream output)
     {

@@ -163,6 +163,7 @@ internal sealed partial class MuPdfDocumentHandle
             // Копия файла, каким он открыт: правки сессии сюда не идут, как и
             // раньше, — меняется только конфигурация слоёв.
             using var copy = Source.Reopen(Password);
+            copy.Settle();
             WriteDefaultVisibility(copy.Pdf, visibility);
             // Дописывается одна ревизия: подписи и всё остальное — байт в байт.
             MuPdfWriter.Save(copy.Pdf, targetPath, MuPdfSaveMode.Incremental, Source);

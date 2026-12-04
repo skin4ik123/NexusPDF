@@ -50,6 +50,8 @@ internal static class MuPdfWriter
         }
 
         using var copy = live.Reopen(password);
+        // Копия перестраивается (если файл того требует) до переноса правок, а не после.
+        copy.Settle();
         ReplicateChanges(live.Pdf, copy.Pdf);
         prepare?.Invoke(copy.Pdf);
         Save(copy.Pdf, targetPath, mode, live);
@@ -85,7 +87,59 @@ internal static class MuPdfWriter
         // с ней Reader сообщает, что документ изменён, и отключает форму.
         // Без неё форма открывается как обычная.
         RemoveUsageRights(doc);
+        // Объекты документа из файла к этому времени все прочитаны (MuPdfSource.Settle):
+        // просмотр ниже и сама запись читают их без риска перестройки. Если же она
+        // всё-таки случилась, правки в файл не попали — такой файл не выдаётся за готовый.
+        var repaired = mupdf.mupdf.pdf_was_repaired(doc) != 0;
+        IsolateHexFilters(doc);
         Write(doc, targetPath, mode == MuPdfSaveMode.Decrypted ? "garbage,compress,decrypt" : "garbage,compress");
+        if (!repaired && mupdf.mupdf.pdf_was_repaired(doc) != 0)
+        {
+            File.Delete(targetPath);
+            throw new PdfEngineException(
+                "Файл повреждён: при записи пришлось восстанавливать его структуру, и правки не сохранились бы.");
+        }
+    }
+
+    /// <summary>
+    /// Потокам с фильтрами [/ASCIIHexDecode …] — собственные массивы /Filter и
+    /// /DecodeParms одной длины. При сжатии MuPDF снимает шестнадцатеричный
+    /// фильтр, удаляя первый элемент прямо из массивов документа: на пустом
+    /// /DecodeParms запись обрывается («index out of bounds»), а массив, общий
+    /// для нескольких потоков (косвенная ссылка), после первого потока
+    /// описывает остальные неверно — они попадают в файл нечитаемыми.
+    /// </summary>
+    private static void IsolateHexFilters(PdfDocument doc)
+    {
+        var length = mupdf.mupdf.pdf_xref_len(doc);
+        for (var num = 1; num < length; num++)
+        {
+            if (mupdf.mupdf.pdf_obj_num_is_stream(doc, num) == 0)
+                continue;
+            var dict = mupdf.mupdf.pdf_load_object(doc, num);
+            var filters = mupdf.mupdf.pdf_dict_gets(dict, "Filter");
+            var count = mupdf.mupdf.pdf_is_array(filters) != 0 ? mupdf.mupdf.pdf_array_len(filters) : 0;
+            if (count == 0 || mupdf.mupdf.pdf_to_name(mupdf.mupdf.pdf_array_get(filters, 0)) != "ASCIIHexDecode")
+                continue;
+
+            var ownFilters = Literal(doc, mupdf.mupdf.pdf_resolve_indirect(filters), false, 0);
+
+            var parms = mupdf.mupdf.pdf_dict_gets(dict, "DecodeParms");
+            if (mupdf.mupdf.pdf_is_array(parms) != 0)
+            {
+                // Параметров нет — пустой словарь: для фильтра это одно и то же.
+                var ownParms = mupdf.mupdf.pdf_new_array(doc, count);
+                for (var i = 0; i < count; i++)
+                {
+                    var entry = mupdf.mupdf.pdf_array_get(parms, i);
+                    mupdf.mupdf.pdf_array_push(ownParms, mupdf.mupdf.pdf_is_dict(entry) != 0
+                        ? Literal(doc, entry, false, 0)
+                        : mupdf.mupdf.pdf_new_dict(doc, 0));
+                }
+                mupdf.mupdf.pdf_dict_puts(dict, "DecodeParms", ownParms);
+            }
+            mupdf.mupdf.pdf_dict_puts(dict, "Filter", ownFilters);
+        }
     }
 
     private static void Write(PdfDocument doc, string targetPath, string options)

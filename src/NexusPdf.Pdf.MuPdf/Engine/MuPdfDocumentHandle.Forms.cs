@@ -17,6 +17,9 @@ internal sealed partial class MuPdfDocumentHandle
             if (!_formsProbed)
             {
                 _formsProbed = true;
+                // Введённые значения живут в самом документе: всё, что может
+                // его перестроить, должно случиться до них.
+                Source.Settle();
                 _forms = MuPdfFormSession.Create(this);
             }
             return _forms;
