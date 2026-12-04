@@ -1,0 +1,179 @@
+using System.Text;
+using mupdf;
+using NexusPdf.Pdf.Abstractions;
+
+namespace NexusPdf.Pdf.MuPdf.Engine;
+
+/// <summary>
+/// Виды аннотаций и полей одной страницы — на устройство. Делает то же, что
+/// pdf_run_annot, но оставляет выбор за программой:
+/// <list type="bullet">
+/// <item>назначение — «View» или «Print». У pdf_run_annot оно всегда «View»,
+/// и помеченное «не показывать на экране» не попало бы и на бумагу;</item>
+/// <item>вид — тот, что показывает MuPDF, или записанный в файле. Пустому
+/// полю подписи MuPDF рисует флажок «SIGN» взамен вида из файла: на экране
+/// это подсказка, на бумаге ей не место.</item>
+/// </list>
+/// Свой вид MuPDF держит в отдельной, «локальной» таблице объектов: пока она
+/// не подключена, объект аннотации читается таким, каков он в файле.
+/// </summary>
+internal sealed class MuPdfAnnotationLooks : IDisposable
+{
+    private const int AnnotFlagInvisible = 1;
+
+    private readonly PdfDocument _doc;
+    private readonly MuPdfPage _page;
+    private readonly FzDevice _device;
+    private readonly FzMatrix _userToDevice;
+    private readonly FzDefaultColorspaces _colorspaces;
+    private readonly int _structParent;
+
+    /// <param name="pageToDevice">Из пространства страницы MuPDF — в координаты устройства.</param>
+    public MuPdfAnnotationLooks(MuPdfPage page, FzDevice device, FzMatrix pageToDevice)
+    {
+        _page = page;
+        _device = device;
+        _userToDevice = page.UserToPage.Then(Affine.From(pageToDevice)).ToFz();
+        // Документ — тот, чья страница: страница правок, рисуемая поверх,
+        // принадлежит другому документу, чем основная.
+        _doc = mupdf.mupdf.pdf_get_bound_document(page.Object);
+        _colorspaces = mupdf.mupdf.pdf_load_default_colorspaces(_doc, page.Pdf);
+        mupdf.mupdf.fz_set_default_colorspaces(device, _colorspaces);
+        var structParent = mupdf.mupdf.pdf_dict_gets(page.Object, "StructParent");
+        _structParent = mupdf.mupdf.pdf_is_int(structParent) != 0 ? mupdf.mupdf.pdf_to_int(structParent) : -1;
+    }
+
+    public void Dispose()
+    {
+        _colorspaces.Dispose();
+        _doc.Dispose();
+    }
+
+    /// <summary>Поле для подписи, ещё не подписанное.</summary>
+    public bool IsEmptySignature(PdfAnnot annot)
+    {
+        var obj = mupdf.mupdf.pdf_annot_obj(annot);
+        return MuPdfFormFields.Kind(obj) == PdfFormFieldKind.Signature &&
+               mupdf.mupdf.pdf_signature_is_signed(_doc, obj) == 0;
+    }
+
+    /// <summary>Вид аннотации, каким его показывает MuPDF.</summary>
+    public void Run(PdfAnnot annot, string usage) => Run(annot, usage, fromFile: false);
+
+    /// <summary>
+    /// Место для подписи, как его задал автор бланка: вид из файла, а если
+    /// вида нет — фон и рамка по описанию поля.
+    /// </summary>
+    public void RunSignaturePlace(PdfAnnot annot, string usage)
+    {
+        if (MuPdfInterop.IsNull(mupdf.mupdf.pdf_dict_getp(mupdf.mupdf.pdf_annot_obj(annot), "AP/N")))
+            RunDescribedFrame(annot, usage);
+        else
+            Run(annot, usage, fromFile: true);
+    }
+
+    private void Run(PdfAnnot annot, string usage, bool fromFile)
+    {
+        if (!fromFile)
+            mupdf.mupdf.pdf_annot_push_local_xref(annot);
+        try
+        {
+            var obj = mupdf.mupdf.pdf_annot_obj(annot);
+            // Виджет без имени или без вида поля — не поле: такие не рисуются.
+            if (MuPdfInterop.NameOf(obj, "Subtype") == "Widget" &&
+                (MuPdfInterop.IsNull(mupdf.mupdf.pdf_dict_get_inheritable(obj, MuPdfInterop.Name("FT"))) ||
+                 MuPdfInterop.IsNull(mupdf.mupdf.pdf_dict_get_inheritable(obj, MuPdfInterop.Name("T")))))
+                return;
+
+            using var cookie = new FzCookie();
+            // Обёртка не принимает null вместо состояния графики: «нет состояния» — пустой объект.
+            using var noState = new PdfGstate();
+            using var noFill = new PdfGstate();
+            using var noStroke = new PdfGstate();
+            var processor = mupdf.mupdf.pdf_new_run_processor(_doc, _device, _userToDevice, _structParent, usage,
+                noState, _colorspaces, cookie, noFill, noStroke);
+            try
+            {
+                // Вид без своих ресурсов берёт ресурсы страницы. Со стека их
+                // снимает сам процессор, когда освобождается: у функции
+                // снятия обёртка считает ссылки неверно и одну теряет.
+                mupdf.mupdf.pdf_processor_push_resources(processor, mupdf.mupdf.pdf_page_resources(_page.Pdf));
+                mupdf.mupdf.pdf_process_annot(processor, annot, cookie);
+                mupdf.mupdf.pdf_close_processor(processor);
+            }
+            finally
+            {
+                processor.Dispose();
+            }
+        }
+        finally
+        {
+            if (!fromFile)
+                mupdf.mupdf.pdf_annot_pop_local_xref(annot);
+        }
+    }
+
+    /// <summary>
+    /// Фон и рамка по описанию поля (/MK) — так же, как MuPDF рисует их
+    /// текстовому полю без вида. Иначе на бумаге не видно, где расписаться.
+    /// </summary>
+    private void RunDescribedFrame(PdfAnnot annot, string usage)
+    {
+        var obj = mupdf.mupdf.pdf_annot_obj(annot);
+        if ((mupdf.mupdf.pdf_annot_flags(annot) & AnnotFlagInvisible) != 0 ||
+            MuPdfInterop.RectOf(obj, "Rect") is not { } rect)
+            return;
+        double x = Math.Min(rect.X0, rect.X1), y = Math.Min(rect.Y0, rect.Y1);
+        double width = Math.Abs(rect.X1 - rect.X0), height = Math.Abs(rect.Y1 - rect.Y0);
+        if (width <= 0 || height <= 0)
+            return;
+
+        var described = mupdf.mupdf.pdf_dict_gets(obj, "MK");
+        var fill = Colour(mupdf.mupdf.pdf_dict_gets(described, "BG"), "g", "rg", "k");
+        var stroke = Colour(mupdf.mupdf.pdf_dict_gets(described, "BC"), "G", "RG", "K");
+        var line = BorderWidth(obj);
+        if (line <= 0 || line * 2 >= Math.Min(width, height))
+            stroke = null;
+        if (fill == null && stroke == null)
+            return;
+
+        var drawing = new StringBuilder("q\n");
+        if (fill != null)
+            drawing.Append(fill).Append('\n').Append(Box(x, y, width, height)).Append(" re\nf\n");
+        if (stroke != null)
+        {
+            drawing.Append(stroke).Append('\n').Append(MuPdfContent.Num(line)).Append(" w\n")
+                .Append(Box(x + line / 2, y + line / 2, width - line, height - line)).Append(" re\ns\n");
+        }
+        drawing.Append('Q');
+        using var cookie = new FzCookie();
+        MuPdfContent.Run(_doc, mupdf.mupdf.pdf_new_dict(_doc, 1), Encoding.ASCII.GetBytes(drawing.ToString()),
+            _device, _userToDevice, usage, cookie);
+
+        static string Box(double x, double y, double width, double height) =>
+            string.Join(' ', MuPdfContent.Num(x), MuPdfContent.Num(y), MuPdfContent.Num(width), MuPdfContent.Num(height));
+    }
+
+    /// <summary>Цвет из массива PDF (серый, RGB или CMYK) с оператором заливки или обводки; null — цвета нет.</summary>
+    private static string? Colour(PdfObj colour, string gray, string rgb, string cmyk)
+    {
+        if (mupdf.mupdf.pdf_is_array(colour) == 0)
+            return null;
+        var count = mupdf.mupdf.pdf_array_len(colour);
+        var name = count switch { 1 => gray, 3 => rgb, 4 => cmyk, _ => null };
+        if (name == null)
+            return null;
+        var parts = Enumerable.Range(0, count).Select(i =>
+            MuPdfContent.Num(Math.Clamp(mupdf.mupdf.pdf_to_real(mupdf.mupdf.pdf_array_get(colour, i)), 0f, 1f)));
+        return string.Join(' ', parts) + " " + name;
+    }
+
+    /// <summary>Толщина рамки аннотации: /BS /W, иначе третье число /Border, иначе 1.</summary>
+    private static double BorderWidth(PdfObj obj)
+    {
+        var width = mupdf.mupdf.pdf_dict_getp(obj, "BS/W");
+        if (mupdf.mupdf.pdf_is_number(width) == 0)
+            width = mupdf.mupdf.pdf_array_get(mupdf.mupdf.pdf_dict_gets(obj, "Border"), 2);
+        return mupdf.mupdf.pdf_is_number(width) != 0 ? mupdf.mupdf.pdf_to_real(width) : 1;
+    }
+}

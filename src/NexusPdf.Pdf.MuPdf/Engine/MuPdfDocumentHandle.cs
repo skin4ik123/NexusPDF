@@ -336,9 +336,12 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
     /// Кнопки бланка («Печать», «Очистить»), не помеченные к печати, на
     /// бумагу так не попадают.
     /// </summary>
-    private void RunAnnotations(MuPdfPage page, FzDevice device, FzMatrix ctm, RenderContent content,
+    private static void RunAnnotations(MuPdfPage page, FzDevice device, FzMatrix ctm, RenderContent content,
         ISet<int>? hiddenAnnotations)
     {
+        // Недостающие виды аннотаций дорисовываются до показа.
+        mupdf.mupdf.pdf_update_page(page.Pdf);
+        using var looks = new MuPdfAnnotationLooks(page, device, ctm);
         var annots = MuPdfPage.AnnotsArray(page.Pdf);
         for (var annot = mupdf.mupdf.pdf_first_annot(page.Pdf); annot.m_internal != null; annot = mupdf.mupdf.pdf_next_annot(annot))
             RunAnnotation(annot, isWidget: false);
@@ -373,7 +376,18 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
                 if (index >= 0 && hiddenAnnotations.Contains(index))
                     return;
             }
-            mupdf.mupdf.pdf_run_annot(annot, device, ctm, new FzCookie());
+            // «Не показывать, но печатать» идёт на бумагу как печатное: для
+            // экрана MuPDF такое не рисует вовсе.
+            var usage = content.ForOutput && (flags & AnnotFlagNoView) != 0 ? "Print" : "View";
+            if (isWidget && looks.IsEmptySignature(annot))
+            {
+                // Вид, заданный автором бланка, — везде; флажок «SIGN» поверх
+                // него — подсказка для экрана, на бумаге его нет.
+                looks.RunSignaturePlace(annot, usage);
+                if (content.ForOutput)
+                    return;
+            }
+            looks.Run(annot, usage);
         }
     }
 
