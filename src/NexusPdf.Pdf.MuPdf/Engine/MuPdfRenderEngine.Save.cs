@@ -73,6 +73,8 @@ public sealed partial class MuPdfRenderEngine
         if (pages.Count == 0)
             throw new PdfEngineException("Нечего сохранять: список страниц пуст.");
 
+        // Перестройка повреждённого файла — до правок, а не посреди записи.
+        working.Source.Settle();
         var doc = working.Pdf;
         var originalCount = mupdf.mupdf.pdf_count_pages(doc);
         var used = new bool[originalCount];

@@ -24,6 +24,7 @@ internal sealed partial class MuPdfDocumentHandle
         string targetPath, CancellationToken ct) =>
         Run(() =>
         {
+            Source.Settle();
             CommitFormsForSave();
             var fonts = new MuPdfOverlayFonts(Pdf, _engine.Fonts);
             foreach (var (pageIndex, overlays) in overlaysByPage.OrderBy(p => p.Key))

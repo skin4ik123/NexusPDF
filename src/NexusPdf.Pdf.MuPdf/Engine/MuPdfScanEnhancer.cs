@@ -38,6 +38,7 @@ internal static class MuPdfScanEnhancer
         ScanEnhanceOptions options, IProgress<int>? progress, CancellationToken ct)
     {
         using var source = Open(sourcePath, password, "Не удалось открыть документ для улучшения сканов.");
+        source.Settle();
         var doc = source.Pdf;
         var pageCount = mupdf.mupdf.pdf_count_pages(doc);
         var wanted = options.Pages is { Count: > 0 } ? new HashSet<int>(options.Pages) : null;
