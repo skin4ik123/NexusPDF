@@ -7,29 +7,18 @@ namespace NexusPdf.Pdf.MuPdf;
 
 /// <summary>
 /// Сжатие через MuPDF (Artifex): структура, шрифты и дедупликация — движком
-/// (garbage=4, SubsetFonts), а изображения — СВОИМ конвейером по одному.
+/// (garbage=4, урезание шрифтов), а изображения — СВОИМ конвейером по одному
+/// (<see cref="MuPdfImageRecompressor"/>): уменьшение по фактическому
+/// размещению, JPEG с откатом, а сканы документов на белой бумаге — чёткий
+/// 1-битный текст CCITT G4 целиком или слоями поверх лёгкого фона.
 ///
-/// Прежняя версия отдавала изображения RewriteImage самого MuPDF, и на
-/// реальных сканах он молча не уменьшал их вовсе: файл из JPEG 171 DPI при
-/// цели 100 DPI выходил с теми же 2000 пикселями ширины, только пережатыми
-/// низким качеством. Получалось худшее из двух миров — мыло без выигрыша.
-/// Теперь каждое изображение решается отдельно, и у каждого решения есть
-/// откат: замена принимается только когда новый поток ощутимо меньше старого.
+/// Результат проверяется перед выдачей: открывается, держит все страницы,
+/// текст, оглавление и ссылки, картинки на месте и страницы не пустые. Не
+/// прошёл — пользователь получает исходник, а не испорченный файл.
 ///
-/// Правила конвейера:
-///  - плотность считается по ФАКТИЧЕСКОМУ размещению на страницах, а не по
-///    заголовку изображения: скан «2000 пикселей на всю A4» — это 171 DPI;
-///  - заметно плотнее цели — уменьшение до цели и кодирование в JPEG;
-///  - JPEG в цели тоже проверяется с выбранным качеством, но принимается
-///    только существенное уменьшение, без бесполезного повторного кодирования;
-///  - несжатые и Flate-изображения в цели — пробуем JPEG без уменьшения;
-///  - 1-битные, CCITT, JBIG2, JPX и изображения с прозрачностью (SMask) не
-///    трогаются вовсе;
-///  - замена засчитывается, только если новый поток меньше старого минимум
-///    на 15 %.
-///
-/// Лицензия MuPDF — AGPL-3.0 (см. docs/LICENSES.md). Нативная библиотека не
-/// потокобезопасна для одновременных документов: все вызовы под семафором.
+/// Лицензия MuPDF — AGPL-3.0 (см. docs/DEPENDENCY_AND_LICENSE_MATRIX.md).
+/// Нативная библиотека не потокобезопасна для одновременных документов: все
+/// вызовы под семафором.
 /// </summary>
 public sealed class MuPdfCompressionEngine : IPdfCompressionEngine
 {
@@ -42,12 +31,6 @@ public sealed class MuPdfCompressionEngine : IPdfCompressionEngine
     /// полпроцента не стоит пересобранного документа.
     /// </summary>
     private const double WorthwhileFileRatio = 0.985;
-
-    /// <summary>Замена одного изображения должна экономить хотя бы 15 % его потока.</summary>
-    private const double WorthwhileImageRatio = 0.85;
-
-    /// <summary>Плотность выше цели на треть — уменьшаем; меньше — не выдумываем пиксели.</summary>
-    private const double DownsampleTrigger = 1.30;
 
     public bool IsAvailable => _probe.Value == null;
 
@@ -90,8 +73,7 @@ public sealed class MuPdfCompressionEngine : IPdfCompressionEngine
     {
         var before = new FileInfo(sourcePath).Length;
         var work = targetPath + ".mupdf";
-        var recompressed = 0;
-        var skipped = 0;
+        var images = new MuPdfImageRecompressor.Outcome();
         var expectedPages = 0;
         try
         {
@@ -104,21 +86,16 @@ public sealed class MuPdfCompressionEngine : IPdfCompressionEngine
 
                 expectedPages = doc.PageCount;
                 if (!request.StructureOnly)
-                    (recompressed, skipped) = RecompressImages(doc, sourcePath, request, ct);
+                {
+                    // Декодирование трогает кэши MuPDF: читаем из отдельной копии,
+                    // сохраняемый документ видит только принятые замены.
+                    using var inspection = new Document(sourcePath);
+                    images = MuPdfImageRecompressor.Run(doc, inspection, request, ct);
+                }
 
                 ct.ThrowIfCancellationRequested();
                 if (request.SubsetFonts)
-                {
-                    try
-                    {
-                        doc.SubsetFonts();
-                    }
-                    catch (Exception)
-                    {
-                        // Урезание шрифтов — приятный бонус, а не обязанность:
-                        // на экзотических шрифтах оно может не получиться.
-                    }
-                }
+                    SubsetFonts(doc);
 
                 ct.ThrowIfCancellationRequested();
                 // garbage=4 — единственный доступный нам способ выбросить
@@ -128,26 +105,26 @@ public sealed class MuPdfCompressionEngine : IPdfCompressionEngine
                     useObjstms: 1, preserveMetadata: 1);
             }
 
-            // Пересобранный документ обязан открываться и держать все страницы:
-            // молча отдать битый файл — хуже, чем не сжать вовсе.
-            using (var check = new Document(work))
+            // Пересобранный документ обязан быть тем же документом: молча
+            // отдать битый файл — хуже, чем не сжать вовсе.
+            if (!OutputLooksRight(sourcePath, work, expectedPages, images.Pages))
             {
-                if (check.PageCount != expectedPages || check.PageCount <= 0)
-                    throw new PdfEngineException("Пересобранный документ не читается.");
+                File.Copy(sourcePath, targetPath, overwrite: true);
+                return new PdfCompressionResult(before, before, 0, images.Replaced + images.Kept, KeptOriginal: true);
             }
 
             var after = new FileInfo(work).Length;
             if (after >= before * WorthwhileFileRatio)
             {
                 // Файл не стал меньше — отдаём исходник как есть. Пересобранный
-                // документ без выигрыша в размере это только риск и потеря
-                // качества.
+                // документ без выигрыша в размере это только риск и потеря качества.
                 File.Copy(sourcePath, targetPath, overwrite: true);
-                return new PdfCompressionResult(before, before, 0, recompressed + skipped, KeptOriginal: true);
+                return new PdfCompressionResult(before, before, 0, images.Replaced + images.Kept, KeptOriginal: true);
             }
 
             File.Move(work, targetPath, overwrite: true);
-            return new PdfCompressionResult(before, after, recompressed, skipped, KeptOriginal: false);
+            return new PdfCompressionResult(before, after, images.Replaced, images.Kept, KeptOriginal: false,
+                images.Report());
         }
         finally
         {
@@ -155,185 +132,55 @@ public sealed class MuPdfCompressionEngine : IPdfCompressionEngine
         }
     }
 
-    // ----- Пер-картиночный конвейер -----
-
-    private static (int Recompressed, int Skipped) RecompressImages(
-        Document doc, string sourcePath, PdfCompressionRequest request, CancellationToken ct)
-    {
-        // MuPDF.NET extraction may consume buffers in the native image cache.
-        // Inspect a separate document; only accepted replacements touch the one saved.
-        using var inspection = new Document(sourcePath);
-        var recompressed = 0;
-        var skipped = 0;
-
-        // Одна картинка может стоять на многих страницах: решение принимается
-        // один раз по САМОМУ ПЛОТНОМУ размещению, иначе уменьшенная под обложку
-        // копия расползётся там, где её печатают крупно.
-        var plan = new Dictionary<int, ImagePlacement>();
-        for (var pageIndex = 0; pageIndex < doc.PageCount; pageIndex++)
-        {
-            ct.ThrowIfCancellationRequested();
-            var page = inspection[pageIndex];
-            foreach (var entry in inspection.GetPageImages(pageIndex, false))
-            {
-                if (entry.Xref <= 0) continue;
-                if (!plan.TryGetValue(entry.Xref, out var placement))
-                    plan[entry.Xref] = placement = new ImagePlacement(entry);
-
-                try
-                {
-                    foreach (var rect in page.GetImageRects((object)entry.Xref))
-                    {
-                        placement.MaxShownWidthPt = Math.Max(placement.MaxShownWidthPt, Math.Abs(rect.Width));
-                        placement.MaxShownHeightPt = Math.Max(placement.MaxShownHeightPt, Math.Abs(rect.Height));
-                    }
-                }
-                catch (Exception)
-                {
-                    // Размещение не прочиталось (картинка внутри формы и т.п.) —
-                    // плотность останется неизвестной, решение будет осторожным.
-                }
-            }
-        }
-
-        foreach (var placement in plan.Values)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (ProcessImage(doc, inspection, placement, request))
-                recompressed++;
-            else
-                skipped++;
-        }
-
-        return (recompressed, skipped);
-    }
-
-    private sealed class ImagePlacement
-    {
-        public ImagePlacement(Entry entry)
-        {
-            Entry = entry;
-        }
-
-        public Entry Entry { get; }
-        public double MaxShownWidthPt { get; set; }
-        public double MaxShownHeightPt { get; set; }
-    }
-
-    /// <summary>true — изображение заменено меньшим; false — оставлено как было.</summary>
-    private static bool ProcessImage(Document doc, Document inspection, ImagePlacement placement, PdfCompressionRequest request)
-    {
-        var entry = placement.Entry;
-
-        // Прозрачность, битональные и «особые» кодеки не трогаем: JPEG их
-        // только испортит, а CCITT/JBIG2 и так плотнее любого JPEG.
-        if (!HasOnlyOpaqueMask(inspection, entry)) return false;
-        if (entry.Bpc <= 1) return false;
-        var filter = entry.Filter ?? "";
-        if (filter.Contains("CCITT", StringComparison.OrdinalIgnoreCase) ||
-            filter.Contains("JBIG2", StringComparison.OrdinalIgnoreCase) ||
-            filter.Contains("JPX", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        // Плотность по размещению. Безразмерное размещение (не нашли) — плотность
-        // неизвестна: уменьшать нельзя, пережать без потерь размера можно.
-        double scale = 1.0;
-        if (placement.MaxShownWidthPt > 1 && entry.Width > 16)
-        {
-            var dpiX = entry.Width / (placement.MaxShownWidthPt / 72.0);
-            var dpiY = placement.MaxShownHeightPt > 1
-                ? entry.Height / (placement.MaxShownHeightPt / 72.0)
-                : dpiX;
-            var dpi = Math.Max(dpiX, dpiY);
-            if (dpi > request.TargetDpi * DownsampleTrigger)
-                scale = request.TargetDpi / dpi;
-        }
-
-        // Quality can reduce an oversized JPEG even without downsampling.
-        // The 15% size gate below rejects pointless repeated recompression.
-
-        var replacingOriginal = false;
-        long oldLength = ReadStreamLength(inspection, entry.Xref);
-        if (oldLength <= 2048) return false; // мелочь не окупает ни риска, ни времени
-
-        try
-        {
-            var extracted = inspection.ExtractImage(entry.Xref);
-            if (extracted?.Image is not { Length: > 0 } bytes) return false;
-
-            using var source = new Pixmap(bytes);
-            var pix = source;
-            var owned = false;
-            try
-            {
-                // CMYK и прочие небазовые пространства приводим к RGB: JPEG
-                // с четырьмя компонентами читается не всеми просмотрщиками.
-                if (pix.N - pix.Alpha > 3)
-                {
-                    pix = new Pixmap(Colorspace.Rgb, pix);
-                    owned = true;
-                }
-
-                if (scale < 0.999)
-                {
-                    var newW = Math.Max(16, (int)Math.Round(entry.Width * scale));
-                    var newH = Math.Max(16, (int)Math.Round(entry.Height * scale));
-                    var shrunk = new Pixmap(pix, newW, newH, null!);
-                    if (owned) pix.Dispose();
-                    pix = shrunk;
-                    owned = true;
-                }
-
-                var jpeg = pix.ToBytes("jpeg", request.Quality);
-                if (jpeg.Length >= oldLength * WorthwhileImageRatio)
-                    return false; // выигрыш не стоит потери качества
-
-                // Build the replacement independently and copy it over the same XObject.
-                // Page.ReplaceImage inserts a temporary drawing and can clear
-                // existing content when insertion reuses an image/content xref.
-                var replacement = doc.GetNewXref();
-                var colourSpace = pix.N - pix.Alpha == 1 ? "/DeviceGray" : "/DeviceRGB";
-                doc.UpdateObject(replacement,
-                    $"<< /Type /XObject /Subtype /Image /Width {pix.W} /Height {pix.H} " +
-                    $"/ColorSpace {colourSpace} /BitsPerComponent 8 >>");
-                doc.UpdateStream(replacement, jpeg, compress: false);
-                doc.XrefSetKey(replacement, "Filter", "/DCTDecode");
-                replacingOriginal = true;
-                doc.XrefCopy(replacement, entry.Xref, new[] { "OC", "Interpolate" });
-                return true;
-            }
-            finally
-            {
-                if (owned) pix.Dispose();
-            }
-        }
-        catch (Exception ex)
-        {
-            if (replacingOriginal)
-                throw new PdfEngineException("Не удалось безопасно заменить изображение; исходный документ сохранён.", ex);
-            // Одна несговорчивая картинка не должна срывать сжатие документа:
-            // она просто остаётся как была.
-            return false;
-        }
-    }
-
-    private static bool HasOnlyOpaqueMask(Document doc, Entry entry)
+    /// <summary>
+    /// Оставить во встроенных шрифтах только нужные глифы: экспорт из Word и
+    /// LibreOffice часто везёт шрифты целиком (две трети файла). Поля форм и
+    /// примечания могут набрать или показать глифы, которых на странице нет,
+    /// поэтому такие документы сохраняют шрифты целиком — как и любой, который
+    /// MuPDF урезать не смог.
+    /// </summary>
+    private static void SubsetFonts(Document doc)
     {
         try
         {
-            // A colour-key/hard mask also represents real transparency.
-            if (doc.XrefGetKey(entry.Xref, "Mask").Item1 != "null") return false;
-            if (entry.Smask <= 0) return true;
-            // Older NexusPDF imports wrote an all-white SMask even for JPEGs.
-            // Decode it before deciding: genuine alpha must never become JPEG.
-            if ((long)entry.Width * entry.Height > 40_000_000) return false;
-            if (doc.XrefGetKey(entry.Smask, "BitsPerComponent").Item2 != "8" ||
-                doc.XrefGetKey(entry.Smask, "ColorSpace").Item2 != "/DeviceGray" ||
-                doc.XrefGetKey(entry.Smask, "Decode").Item1 != "null") return false;
-            // This document is used only for inspection and is never saved.
-            var mask = doc.XrefStream(entry.Smask);
-            return mask is { Length: > 0 } && mask.Length == (long)entry.Width * entry.Height &&
-                   mask.All(sample => sample == 255);
+            if (doc.IsFormPdf) return;
+            for (var i = 0; i < doc.PageCount; i++)
+                if (doc[i].FirstAnnot != null) return;
+            doc.SubsetFonts();
+        }
+        catch (Exception)
+        {
+            // Урезание шрифтов — приятный бонус, а не обязанность.
+        }
+    }
+
+    /// <summary>
+    /// Страницы, живые потоки картинок, текст, оглавление и ссылки — как в
+    /// исходнике; страницы с заменёнными картинками не стали пустыми. Одного
+    /// числа страниц мало: оно пропускает файлы, где картинки пропали.
+    /// </summary>
+    internal static bool OutputLooksRight(string sourcePath, string resultPath, int expectedPages, ICollection<int> touchedPages)
+    {
+        try
+        {
+            using var result = new Document(resultPath);
+            if (result.PageCount != expectedPages || result.PageCount <= 0) return false;
+            using var original = new Document(sourcePath);
+            if (!SameToc(original, result)) return false;
+            for (var i = 0; i < expectedPages; i++)
+            {
+                var before = original[i];
+                var after = result[i];
+                foreach (var image in result.GetPageImages(i, false))
+                    if (image.Xref > 0 && result.XrefStreamRaw(image.Xref) is not { Length: > 0 })
+                        return false;
+                if ((string)before.GetText() != (string)after.GetText()) return false;
+                if (before.GetLinks().Count != after.GetLinks().Count) return false;
+                if (before.ReadContents() is { Length: > 0 } && after.ReadContents() is not { Length: > 0 })
+                    return false;
+                if (touchedPages.Contains(i) && TurnedBlank(before, after)) return false;
+            }
+            return true;
         }
         catch (Exception)
         {
@@ -341,16 +188,43 @@ public sealed class MuPdfCompressionEngine : IPdfCompressionEngine
         }
     }
 
-    private static long ReadStreamLength(Document doc, int xref)
+    private static bool SameToc(Document a, Document b)
     {
-        try
+        var x = a.GetToc();
+        var y = b.GetToc();
+        if (x.Count != y.Count) return false;
+        using var ex = x.GetEnumerator();
+        using var ey = y.GetEnumerator();
+        while (ex.MoveNext() && ey.MoveNext())
         {
-            var (_, value) = doc.XrefGetKey(xref, "Length");
-            return long.TryParse(value, out var length) ? length : 0;
+            if (ex.Current.Item1 != ey.Current.Item1 || ex.Current.Item2 != ey.Current.Item2 ||
+                ex.Current.Item3 != ey.Current.Item3)
+                return false;
         }
-        catch (Exception)
+        return true;
+    }
+
+    /// <summary>Страница с содержимым стала однотонной — замена картинки не удалась.</summary>
+    private static bool TurnedBlank(Page before, Page after)
+    {
+        var size = Math.Max(Math.Max(before.Rect.Width, before.Rect.Height), Math.Max(after.Rect.Width, after.Rect.Height));
+        var zoom = (float)Math.Min(0.5, 2048 / Math.Max(1.0, size));
+        var matrix = new Matrix(zoom, zoom);
+        using var a = before.GetPixmap(matrix, Colorspace.Gray, alpha: false);
+        using var b = after.GetPixmap(matrix, Colorspace.Gray, alpha: false);
+        var (aMin, aMax) = Range(a.Samples);
+        var (bMin, bMax) = Range(b.Samples);
+        return aMax - aMin >= 16 && bMax - bMin < 4;
+    }
+
+    private static (int Min, int Max) Range(byte[] samples)
+    {
+        int min = 255, max = 0;
+        foreach (var v in samples)
         {
-            return 0;
+            if (v < min) min = v;
+            if (v > max) max = v;
         }
+        return (min, max);
     }
 }

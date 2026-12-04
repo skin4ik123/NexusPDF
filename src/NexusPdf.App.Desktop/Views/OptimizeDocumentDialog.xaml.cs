@@ -162,9 +162,13 @@ public partial class OptimizeDocumentDialog : Window
             return;
         }
         var settings = CompressionPresets.Resolve(kind, _profile);
+        // У скана DPI относится к фото и фону: текст хранится отдельным
+        // чётким слоем до 300 DPI, и подсказка обязана говорить это честно.
         PresetHint.Text = settings.StructureOnly
             ? Loc.Get("CompressPresetStructureHint")
-            : Loc.F("CompressPresetNumbers", settings.Dpi.ToString("0"), settings.Quality);
+            : settings.ScanText && _profile.LooksScanned
+                ? Loc.F("CompressPresetNumbersScan", settings.Dpi.ToString("0"), settings.Quality)
+                : Loc.F("CompressPresetNumbers", settings.Dpi.ToString("0"), settings.Quality);
     }
 
     private void Refresh()
@@ -313,7 +317,8 @@ public partial class OptimizeDocumentDialog : Window
             var customQuality = QualityCombo.SelectedIndex switch { 1 => 85, 2 => 60, _ => 75 };
             var settings = CompressionPresets.Resolve(SelectedPreset, _profile, customDpi, customQuality);
             compress = new PdfCompressionRequest(
-                settings.Dpi, settings.Quality, settings.StructureOnly, SubsetFontsBox.IsChecked == true);
+                settings.Dpi, settings.Quality, settings.StructureOnly, SubsetFontsBox.IsChecked == true,
+                settings.ScanText);
         }
 
         var plan = new ProcessingPlan(

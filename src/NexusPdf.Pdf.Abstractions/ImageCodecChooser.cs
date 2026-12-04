@@ -133,6 +133,31 @@ public static class ImageCodecChooser
     }
 
     /// <summary>
+    /// Графика ли перед нами (схема, скриншот, логотип): та же проба
+    /// совпадающих соседей, что в <see cref="Analyze"/>, но по растру из
+    /// <paramref name="channels"/> байт на пиксель без выравнивания строк.
+    /// </summary>
+    public static bool LooksLikeGraphics(ReadOnlySpan<byte> pixels, int width, int height, int channels)
+    {
+        if (width < 2 || height < 1 || channels < 1 || pixels.Length < (long)width * height * channels)
+            return false;
+        long flat = 0;
+        long pairs = 0;
+        for (var y = 0; y < height; y++)
+        {
+            var row = pixels.Slice(y * width * channels, width * channels);
+            for (var x = 0; x + 1 < width; x += SampleStep)
+            {
+                var o = x * channels;
+                if (row.Slice(o, channels).SequenceEqual(row.Slice(o + channels, channels)))
+                    flat++;
+                pairs++;
+            }
+        }
+        return pairs > 0 && (double)flat / pairs >= FlatNeighbourRatio;
+    }
+
+    /// <summary>
     /// Сколько займёт вариант без потерь. Считается честно — тем же Flate и по
     /// тем же 24-битным RGB, которые запишет pdfium, — чтобы решение принималось
     /// по измерению, а не по вере в эвристику.

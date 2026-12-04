@@ -39,10 +39,11 @@ public sealed record ProcessingPlan(
 /// <param name="BytesBefore">Размер документа в его нынешнем виде, до обработки.</param>
 /// <param name="BytesAfter">Размер обработанного файла.</param>
 /// <param name="StructureOptimized">Структурная оптимизация действительно отработала.</param>
+/// <param name="Images">Чем стали картинки при пересжатии; null — пересжатия не было.</param>
 public sealed record ProcessingResult(
     long BytesBefore, long BytesAfter,
     ScanEnhanceStats Enhance, int Recompressed, int Skipped,
-    bool StructureOptimized, int PageCount);
+    bool StructureOptimized, int PageCount, PdfCompressionImageReport? Images = null);
 
 public sealed partial class DocumentToolsService
 {
@@ -56,13 +57,15 @@ public sealed partial class DocumentToolsService
     /// а «Отменить» возвращает документ к тому, что было.
     /// </summary>
     /// <param name="tempFolder">Куда класть промежуточные и итоговый файлы.</param>
-    /// <param name="encode">Кодек JPEG для запасного пути пересжатия.</param>
     public async Task<ProcessingResult> ProcessInPlaceAsync(
         OpenedDocument document, ProcessingPlan plan, string tempFolder,
-        EncodeImage encode, IProgress<ProcessingProgress>? progress, CancellationToken ct)
+        IProgress<ProcessingProgress>? progress, CancellationToken ct)
     {
         if (plan.IsEmpty)
             throw new InvalidOperationException("В плане обработки не выбрано ни одного действия.");
+        // До чистки: отказ в конце долгого конвейера стоил бы пользователю времени.
+        if (plan.Compress is { } wanted)
+            ThrowIfCannotCompressImages(wanted);
 
         // Один общий отказ на все три операции: раньше сжатие и чистка
         // защищённые документы отклоняли, а оптимизация молча снимала с них
@@ -81,6 +84,7 @@ public sealed partial class DocumentToolsService
         var enhanceStats = new ScanEnhanceStats();
         var recompressed = 0;
         var skipped = 0;
+        PdfCompressionImageReport? images = null;
         var structureDone = false;
 
         try
@@ -127,19 +131,14 @@ public sealed partial class DocumentToolsService
                     var result = await _compression.CompressAsync(current, next, compress, ct).ConfigureAwait(false);
                     recompressed = result.Recompressed;
                     skipped = result.Skipped;
+                    images = result.Images;
                     // Движок отдал исходник: сжимать было нечего или стало хуже.
                     if (result.KeptOriginal) File.Copy(current, next, overwrite: true);
                 }
-                else if (compress.StructureOnly)
-                {
-                    File.Copy(current, next, overwrite: true);
-                }
                 else
                 {
-                    var stats = await _renderEngine.RecompressImagesAsync(
-                        current, null, next, compress.TargetDpi, compress.Quality, encode, ct).ConfigureAwait(false);
-                    recompressed = stats.Recompressed;
-                    skipped = stats.Skipped;
+                    // Только структура (проверено в начале): картинки не трогаются.
+                    File.Copy(current, next, overwrite: true);
                 }
                 current = next;
             }
@@ -190,7 +189,7 @@ public sealed partial class DocumentToolsService
             intermediates.Remove(current);
 
             return new ProcessingResult(
-                bytesBefore, bytesAfter, enhanceStats, recompressed, skipped, structureDone, pageCount);
+                bytesBefore, bytesAfter, enhanceStats, recompressed, skipped, structureDone, pageCount, images);
         }
         finally
         {

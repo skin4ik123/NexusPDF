@@ -30,22 +30,25 @@ public enum CompressionPresetKind
 /// <param name="AverageImageDpi">Среднее фактическое разрешение изображений.</param>
 public sealed record DocumentImageProfile(
     int Pages, int ImagesOnSampledPages, int TextLengthOnSampledPages,
-    int SampledPages, double AverageImageDpi)
+    int SampledPages, double AverageImageDpi, int ScanPages = 0)
 {
     /// <summary>Сколько страниц имеет смысл просмотреть: дальше выводы не меняются.</summary>
     public const int SampleLimit = 12;
 
     /// <summary>
-    /// Документ ведёт себя как скан: почти на каждой странице картинка, а
-    /// текста почти нет. Именно у таких файлов сжатие изображений решает всё.
+    /// Документ ведёт себя как скан: картинка закрывает лист хотя бы на
+    /// половине страниц (после OCR текст есть, но он невидимый), или почти на
+    /// каждой странице картинка, а текста почти нет. Именно у таких файлов
+    /// сжатие изображений решает всё.
     /// </summary>
     public bool LooksScanned
     {
         get
         {
             var sampled = Math.Max(1, SampledPages);
-            return ImagesOnSampledPages >= Math.Max(1, sampled / 2) &&
-                   TextLengthOnSampledPages < 40 * sampled;
+            var half = Math.Max(1, sampled / 2);
+            return ScanPages >= half ||
+                   (ImagesOnSampledPages >= half && TextLengthOnSampledPages < 40 * sampled);
         }
     }
 
@@ -53,7 +56,9 @@ public sealed record DocumentImageProfile(
 }
 
 /// <summary>Настройки сжатия: целевое разрешение, качество и режим.</summary>
-public readonly record struct CompressionSettings(double Dpi, int Quality, bool StructureOnly);
+/// <param name="Dpi">Разрешение фото и фона; текст сканов хранится 1-битным слоем до 300 DPI.</param>
+/// <param name="ScanText">Сканы документов можно хранить чётким 1-битным текстом.</param>
+public readonly record struct CompressionSettings(double Dpi, int Quality, bool StructureOnly, bool ScanText = true);
 
 /// <summary>
 /// Пресеты сжатия.
@@ -75,6 +80,9 @@ public static class CompressionPresets
     public const int MinQuality = 20;
     public const int MaxQuality = 95;
 
+    /// <summary>С этого качества сканы не превращаются в 1-битный текст.</summary>
+    public const int ScanTextQualityLimit = 85;
+
     public static CompressionSettings Resolve(
         CompressionPresetKind kind, DocumentImageProfile profile,
         double customDpi = 150, int customQuality = 75) => kind switch
@@ -88,14 +96,17 @@ public static class CompressionPresets
                 ? new CompressionSettings(130, 68, false)
                 : new CompressionSettings(150, 70, false))
             : new CompressionSettings(150, 76, false),
-        CompressionPresetKind.Quality => new CompressionSettings(220, 85, false),
+        // Бережное — скан остаётся картинкой со всеми оттенками: без слоёв и 1-бита.
+        CompressionPresetKind.Quality => new CompressionSettings(220, 85, false, ScanText: false),
         CompressionPresetKind.Balanced => new CompressionSettings(120, 60, false),
         CompressionPresetKind.Aggressive => new CompressionSettings(96, 45, false),
         CompressionPresetKind.Structure => new CompressionSettings(130, 60, true),
         _ => new CompressionSettings(
             Math.Clamp(customDpi, MinDpi, MaxDpi),
             Math.Clamp(customQuality, MinQuality, MaxQuality),
-            false),
+            false,
+            // Высокое качество просит сохранить оттенки — как бережное.
+            ScanText: Math.Clamp(customQuality, MinQuality, MaxQuality) < ScanTextQualityLimit),
     };
 
     /// <summary>Ключ строки с названием режима.</summary>

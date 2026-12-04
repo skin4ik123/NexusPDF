@@ -333,13 +333,14 @@ public partial class BatchDialog : Window
                         NexusPdf.Ux.DocumentImageProfile.SampleLimit, ct);
                     var profile = new NexusPdf.Ux.DocumentImageProfile(
                         document.PrimaryHandle.Info.PageCount, summary.Images,
-                        summary.TextLength, summary.SampledPages, summary.AverageImageDpi);
+                        summary.TextLength, summary.SampledPages, summary.AverageImageDpi, summary.ScanPages);
                     var preset = NexusPdf.Ux.CompressionPresets.Resolve(
                         NexusPdf.Ux.CompressionPresetKind.Smart, profile);
                     await _services.Tools.CompressImagesCopyAsync(
                         document, UniqueTarget(outputDir, name, takenNames),
-                        preset.Dpi, preset.Quality, ImageEncoder.EncodeChosen, ct,
-                        preset.StructureOnly);
+                        new PdfCompressionRequest(
+                            preset.Dpi, preset.Quality, preset.StructureOnly, SubsetFonts: false, preset.ScanText),
+                        ct);
                     break;
                 }
                 case 4:

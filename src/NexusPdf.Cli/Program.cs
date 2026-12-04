@@ -448,7 +448,7 @@ public static class Program
                         NexusPdf.Ux.DocumentImageProfile.SampleLimit, ct);
                     profile = new NexusPdf.Ux.DocumentImageProfile(
                         probe.Info.PageCount, summary.Images, summary.TextLength,
-                        summary.SampledPages, summary.AverageImageDpi);
+                        summary.SampledPages, summary.AverageImageDpi, summary.ScanPages);
                 }
                 catch (PdfPasswordRequiredException)
                 {
@@ -470,12 +470,22 @@ public static class Program
                 var result = await compression.CompressAsync(
                     positional[0], positional[1],
                     new NexusPdf.Pdf.Abstractions.PdfCompressionRequest(
-                        settings.Dpi, settings.Quality, settings.StructureOnly, subsetFonts),
+                        settings.Dpi, settings.Quality, settings.StructureOnly, subsetFonts, settings.ScanText),
                     ct);
 
                 var after = result.BytesAfter;
                 Console.WriteLine($"Готово: {before / 1024} КиБ → {after / 1024} КиБ " +
                                   $"({(before - after) * 100.0 / Math.Max(1, before):0.#}% меньше)");
+                if (result.Images is { IsEmpty: false } images && !result.KeptOriginal)
+                {
+                    if (images.LayeredScans + images.BilevelScans > 0)
+                        Console.WriteLine(
+                            $"Сканы: {images.LayeredScans + images.BilevelScans} (слоями {images.LayeredScans}, " +
+                            $"1-бит {images.BilevelScans}); текст {images.TextDpi} DPI" +
+                            (images.BackgroundDpi.IsEmpty ? "" : $", фон {images.BackgroundDpi} DPI"));
+                    if (images.Pictures > 0)
+                        Console.WriteLine($"Изображения: {images.Pictures}; {images.PictureDpi} DPI");
+                }
                 if (result.KeptOriginal)
                     Console.Error.WriteLine(
                         "Предупреждение: файл не стал меньше — оставлен исходный вариант.");
@@ -652,25 +662,6 @@ public static class Program
                 System.Globalization.CultureInfo.InvariantCulture, out var value) || !double.IsFinite(value))
             throw new UsageException($"--{name}: «{raw}» не число.");
         return value;
-    }
-
-    /// <summary>BGRA-растр → JPEG с заданным качеством (для пересжатия изображений).</summary>
-    private static byte[] EncodeJpegRaw(
-        byte[] bgra, int width, int height, NexusPdf.Pdf.Abstractions.ImageEncodingChoice choice)
-    {
-        BitmapSource source = BitmapSource.Create(
-            width, height, 96, 96, PixelFormats.Bgra32, null, bgra, width * 4);
-        if (choice.IsGray)
-        {
-            var gray = new FormatConvertedBitmap(source, PixelFormats.Gray8, null, 0);
-            gray.Freeze();
-            source = gray;
-        }
-        var encoder = new JpegBitmapEncoder { QualityLevel = choice.Quality };
-        encoder.Frames.Add(BitmapFrame.Create(source));
-        using var stream = new MemoryStream();
-        encoder.Save(stream);
-        return stream.ToArray();
     }
 
     /// <summary>BGRA-растр страницы → PNG/JPEG через WPF-кодеки.</summary>
