@@ -102,13 +102,16 @@ internal sealed partial class MuPdfDocumentHandle
                     continue;
                 if (image.PixelWidth < minPixelSide || image.PixelHeight < minPixelSide)
                     continue;
-                if (pixels + (long)image.PixelWidth * image.PixelHeight > maxPixels)
+                // Мягкая маска декодируется тоже — её точки входят в тот же предел:
+                // крошечная картинка с огромной маской иначе обходила бы его.
+                var cost = (long)image.PixelWidth * image.PixelHeight + MaskPixels(image.Image);
+                if (pixels + cost > maxPixels)
                     break;
                 var decoded = Decode(image.Image);
+                pixels += cost;
                 if (decoded == null)
                     continue;
                 var (bgra, width, height) = decoded.Value;
-                pixels += (long)width * height;
                 result.Add(new PdfPageImage(bgra, width, height, UserRect(page, image.Bounds)));
             }
             return result;
@@ -119,6 +122,11 @@ internal sealed partial class MuPdfDocumentHandle
     /// альфу; изображение, целиком скрытое маской, — null, если оно само
     /// однотонное (это и есть «маска в обёртке картинки»).
     /// </summary>
+    /// <summary>Больше этого изображение не декодируется вовсе (64 Мп — 256 МБ в BGRA).</summary>
+    private const long MaxDecodePixels = 64L * 1024 * 1024;
+
+    private static long MaskPixels(fz_image image) => image.mask is { } mask ? (long)mask.w * mask.h : 0;
+
     internal static (byte[] Bgra, int Width, int Height)? Decode(fz_image image)
     {
         var colour = DecodeToBgra(image);
@@ -153,7 +161,7 @@ internal sealed partial class MuPdfDocumentHandle
     /// <summary>Изображение → BGRA в исходном разрешении.</summary>
     private static (byte[] Bgra, int Width, int Height)? DecodeToBgra(fz_image image)
     {
-        if (image.w < 1 || image.h < 1 || (long)image.w * image.h > int.MaxValue / 4)
+        if (image.w < 1 || image.h < 1 || (long)image.w * image.h > MaxDecodePixels)
             return null;
         // Матрица «единичный квадрат → полный размер»: MuPDF декодирует без прореживания.
         var ctm = new fz_matrix { a = image.w, b = 0, c = 0, d = image.h, e = 0, f = 0 };
