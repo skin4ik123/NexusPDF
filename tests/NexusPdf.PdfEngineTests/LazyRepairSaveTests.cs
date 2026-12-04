@@ -28,7 +28,8 @@ public sealed class LazyRepairSaveTests : IAsyncLifetime
     /// Две страницы: на первой текстовое поле, содержимое второй (объект 7)
     /// записано в таблице со сдвинутым адресом.
     /// </summary>
-    private static string WriteDamaged(int brokenObject = 7)
+    /// <param name="freedObject">Объект, который таблица называет удалённым, хотя в файле он есть.</param>
+    private static string WriteDamaged(int brokenObject = 7, int freedObject = 0)
     {
         var objects = new[]
         {
@@ -52,8 +53,12 @@ public sealed class LazyRepairSaveTests : IAsyncLifetime
         }
         var xref = body.Length;
         body.Append("xref\n0 ").Append(objects.Length + 1).Append("\n0000000000 65535 f \n");
-        foreach (var offset in offsets)
-            body.Append(offset.ToString("D10")).Append(" 00000 n \n");
+        for (var i = 0; i < offsets.Count; i++)
+        {
+            body.Append(i + 1 == freedObject
+                ? "0000000000 65535 f \n"
+                : offsets[i].ToString("D10") + " 00000 n \n");
+        }
         body.Append("trailer\n<< /Root 1 0 R /Size ").Append(objects.Length + 1)
             .Append(" >>\nstartxref\n").Append(xref).Append("\n%%EOF\n");
 
@@ -84,6 +89,21 @@ public sealed class LazyRepairSaveTests : IAsyncLifetime
         return (annotations.FirstOrDefault(a => a.Subtype == 20)?.Value,
             annotations.Count(a => a.Subtype != 20),
             second[pixel] < 50 && second[pixel + 2] > 200);
+    }
+
+    [Fact]
+    public async Task A_File_Whose_Table_Hides_The_Pages_Still_Opens()
+    {
+        // Каталог документа помечен в таблице удалённым: страниц «нет», пока
+        // таблица не перестроена по содержимому файла.
+        var path = WriteDamaged(brokenObject: 7, freedObject: 1);
+
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
+
+        Assert.Equal(2, doc.Info.PageCount);
+        var second = (await doc.RenderPageAsync(1, 612, 792, 0, CancellationToken.None)).Bgra;
+        var pixel = (592 * 612 + 200) * 4;
+        Assert.True(second[pixel] < 50 && second[pixel + 2] > 200, "вторая страница должна рисоваться");
     }
 
     [Fact]
