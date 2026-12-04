@@ -302,7 +302,8 @@ public static class PdfFixture
     /// offLayer 0 — оба слоя включены, 1 или 2 — соответствующий выключен в
     /// конфигурации по умолчанию.
     /// </summary>
-    public static byte[] BuildWithLayers(int offLayer = 0)
+    /// <param name="nestedOrder">/Order с подгруппой и подписью: «второй» слой первым, «первый» — во вложенном массиве.</param>
+    public static byte[] BuildWithLayers(int offLayer = 0, bool nestedOrder = false)
     {
         var on = offLayer switch
         {
@@ -324,7 +325,7 @@ public static class PdfFixture
         var objects = new List<string>
         {
             "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [6 0 R 7 0 R] " +
-            $"/D << /Order [6 0 R 7 0 R] /ON [{on}] /OFF [{off}] >> >> >>",
+            $"/D << /Order {(nestedOrder ? "[7 0 R (Group) [6 0 R 7 0 R]]" : "[6 0 R 7 0 R]")} /ON [{on}] /OFF [{off}] >> >> >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R " +
             "/Resources << /Font << /F1 5 0 R >> /Properties << /L1 6 0 R /L2 7 0 R >> >> >>",
@@ -354,12 +355,12 @@ public static class PdfFixture
         return buffer.ToArray();
     }
 
-    public static string WriteLayersToTemp(string fileName, int offLayer = 0)
+    public static string WriteLayersToTemp(string fileName, int offLayer = 0, bool nestedOrder = false)
     {
         var dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, fileName);
-        File.WriteAllBytes(path, BuildWithLayers(offLayer));
+        File.WriteAllBytes(path, BuildWithLayers(offLayer, nestedOrder));
         return path;
     }
 

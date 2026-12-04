@@ -31,7 +31,6 @@ public sealed class AppServices : IAsyncDisposable
         OcrEngine = new NexusPdf.Ocr.RetainedTextRecognizer(CreateRecognizer(settings));
         Ocr = new OcrService(OcrEngine);
         Convert = new ConvertService(engine, Ocr);
-        Layers = new LayerService(Qpdf);
         Office = new NexusPdf.Office.OfficeToPdfConverter();
     }
 
@@ -101,7 +100,6 @@ public sealed class AppServices : IAsyncDisposable
         previous.Dispose();
     }
     public ConvertService Convert { get; private set; }
-    public LayerService Layers { get; }
 
     public void SaveSettings()
     {

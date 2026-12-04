@@ -372,6 +372,12 @@ public sealed record PdfBookmark(
     IReadOnlyList<PdfBookmark> Children);
 
 /// <summary>
+/// Слой документа (необязательная группа содержимого, OCG): ссылка на объект
+/// PDF («12 0 R»), имя и видимость по умолчанию.
+/// </summary>
+public sealed record PdfLayer(string Reference, string Name, bool IsVisible);
+
+/// <summary>
 /// Вложенный в документ файл. Программа умеет только показать его и сохранить
 /// на диск по явной команде пользователя — открывать вложения она не будет
 /// никогда: это классический способ доставки вредоносного содержимого.

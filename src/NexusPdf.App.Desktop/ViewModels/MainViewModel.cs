@@ -1367,17 +1367,11 @@ public sealed partial class MainViewModel : ObservableObject
             doc.StatusText = Loc.Get("LayersNeedSavedFile");
             return;
         }
-        if (!_services.Layers.IsAvailable)
-        {
-            ErrorDialog.Show(OwnerWindow, Loc.Get("LayersTitle"), Loc.Get("QpdfMissing"), "");
-            return;
-        }
 
         try
         {
             doc.IsBusy = true;
-            var layers = await _services.Layers.GetLayersAsync(
-                path, doc.Document.Password, CancellationToken.None);
+            var layers = await doc.Document.PrimaryHandle.GetLayersAsync(CancellationToken.None);
             doc.IsBusy = false;
             if (layers.Count == 0)
             {
@@ -1406,8 +1400,8 @@ public sealed partial class MainViewModel : ObservableObject
 
             doc.IsBusy = true;
             doc.StatusText = Loc.Get("LayersApplying");
-            await _services.Layers.SetLayerVisibilityAsync(
-                path, doc.Document.Password, choice, dialog.FileName, CancellationToken.None);
+            await doc.Document.PrimaryHandle.SaveWithLayerVisibilityAsync(
+                choice, dialog.FileName, CancellationToken.None);
             doc.StatusText = Loc.F("LayersSaved", Path.GetFileName(dialog.FileName));
             Log.Information("Копия со слоями сохранена: {Path}", dialog.FileName);
         }

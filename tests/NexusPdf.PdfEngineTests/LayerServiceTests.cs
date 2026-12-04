@@ -1,5 +1,4 @@
-using NexusPdf.Application;
-using NexusPdf.Pdf.Qpdf;
+using NexusPdf.Pdf.Abstractions;
 
 namespace NexusPdf.PdfEngineTests;
 
@@ -11,15 +10,23 @@ namespace NexusPdf.PdfEngineTests;
 public sealed class LayerServiceTests : IAsyncLifetime
 {
     private IPdfRenderEngine _engine = null!;
-    private LayerService _layers = null!;
-    private QpdfEngine _qpdf = null!;
 
     public Task InitializeAsync()
     {
         _engine = TestEngine.Create();
-        _qpdf = new QpdfEngine();
-        _layers = new LayerService(_qpdf);
         return Task.CompletedTask;
+    }
+
+    private async Task<IReadOnlyList<PdfLayer>> LayersAsync(string path)
+    {
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
+        return await doc.GetLayersAsync(CancellationToken.None);
+    }
+
+    private async Task SetAsync(string path, IReadOnlyDictionary<string, bool> visibility, string target)
+    {
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
+        await doc.SaveWithLayerVisibilityAsync(visibility, target, CancellationToken.None);
     }
 
     public async Task DisposeAsync() => await _engine.DisposeAsync();
@@ -52,10 +59,9 @@ public sealed class LayerServiceTests : IAsyncLifetime
     [Fact]
     public async Task Layers_Are_Listed_With_Names_And_Current_Visibility()
     {
-        Assert.True(_qpdf.IsAvailable, "тест требует поставляемого qpdf");
         var path = PdfFixture.WriteLayersToTemp("layers.pdf", offLayer: 2);
 
-        var layers = await _layers.GetLayersAsync(path, null, CancellationToken.None);
+        var layers = await LayersAsync(path);
 
         Assert.Equal(2, layers.Count);
         Assert.Equal("Layer one", layers[0].Name);
@@ -67,18 +73,15 @@ public sealed class LayerServiceTests : IAsyncLifetime
     [Fact]
     public async Task Turning_A_Layer_Off_Actually_Hides_It_And_Back_On_Restores_It()
     {
-        Assert.True(_qpdf.IsAvailable, "тест требует поставляемого qpdf");
         var path = PdfFixture.WriteLayersToTemp("layers.pdf");
         var dir = Path.GetDirectoryName(path)!;
 
         var before = await InkAsync(path);
         Assert.True(before.One > 0.005 && before.Two > 0.005, "сначала видны оба слоя");
 
-        var layers = await _layers.GetLayersAsync(path, null, CancellationToken.None);
+        var layers = await LayersAsync(path);
         var hidden = Path.Combine(dir, "hidden.pdf");
-        await _layers.SetLayerVisibilityAsync(path, null,
-            new Dictionary<string, bool> { [layers[1].Reference] = false },
-            hidden, CancellationToken.None);
+        await SetAsync(path, new Dictionary<string, bool> { [layers[1].Reference] = false }, hidden);
 
         var afterHide = await InkAsync(hidden);
         Assert.True(afterHide.One > 0.005, "первый слой должен остаться");
@@ -86,15 +89,13 @@ public sealed class LayerServiceTests : IAsyncLifetime
             $"второй слой должен исчезнуть, а тёмных пикселей {afterHide.Two:P2}");
 
         // Состояние читается обратно из файла.
-        var reread = await _layers.GetLayersAsync(hidden, null, CancellationToken.None);
+        var reread = await LayersAsync(hidden);
         Assert.True(reread[0].IsVisible);
         Assert.False(reread[1].IsVisible);
 
         // И слой возвращается: содержимое страницы не удалялось.
         var restored = Path.Combine(dir, "restored.pdf");
-        await _layers.SetLayerVisibilityAsync(hidden, null,
-            new Dictionary<string, bool> { [reread[1].Reference] = true },
-            restored, CancellationToken.None);
+        await SetAsync(hidden, new Dictionary<string, bool> { [reread[1].Reference] = true }, restored);
 
         var afterRestore = await InkAsync(restored);
         Assert.True(afterRestore.Two > 0.005,
@@ -104,9 +105,35 @@ public sealed class LayerServiceTests : IAsyncLifetime
     [Fact]
     public async Task Document_Without_Layers_Reports_None()
     {
-        Assert.True(_qpdf.IsAvailable, "тест требует поставляемого qpdf");
         var path = PdfFixture.WriteToTemp("plain.pdf", new PdfFixture.PageSpec(300, 300));
 
-        Assert.Empty(await _layers.GetLayersAsync(path, null, CancellationToken.None));
+        Assert.Empty(await LayersAsync(path));
+    }
+
+    [Fact]
+    public async Task The_Copy_Keeps_The_Original_Bytes_And_Only_Appends_A_Revision()
+    {
+        // Подписи и всё содержимое остаются байт в байт: меняется одна конфигурация слоёв.
+        var path = PdfFixture.WriteLayersToTemp("layers.pdf");
+        var target = Path.Combine(Path.GetDirectoryName(path)!, "appended.pdf");
+        var layers = await LayersAsync(path);
+        await SetAsync(path, new Dictionary<string, bool> { [layers[0].Reference] = false }, target);
+
+        var original = File.ReadAllBytes(path);
+        var copy = File.ReadAllBytes(target);
+        Assert.True(copy.Length > original.Length);
+        Assert.Equal(original, copy[..original.Length]);
+        Assert.False((await LayersAsync(target))[0].IsVisible);
+    }
+
+    [Fact]
+    public async Task Layers_Nested_In_The_Order_Are_Listed_Once_In_Display_Order()
+    {
+        var path = PdfFixture.WriteLayersToTemp("layers.pdf", offLayer: 2, nestedOrder: true);
+        var layers = await LayersAsync(path);
+
+        Assert.Equal(new[] { "Layer two", "Layer one" }, layers.Select(l => l.Name));
+        Assert.False(layers[0].IsVisible);
+        Assert.True(layers[1].IsVisible);
     }
 }
