@@ -2,6 +2,11 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:sys="clr-namespace:System;assembly=System.Runtime">
 
+  <!-- Значки: Segoe Fluent Icons (Windows 11), где его нет — Segoe MDL2 Assets
+       (Windows 10). Коды знаков у шрифтов общие, а недостающий знак WPF
+       берёт из следующего шрифта списка. -->
+  <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
   <!-- Размеры по умолчанию: их подменяет DensityManager, когда пользователь
        (или касание пальцем) переключает плотность интерфейса. -->
   <sys:Double x:Key="UxTouchTarget">32</sys:Double>
@@ -174,7 +179,7 @@
   </Style>
 
   <Style x:Key="ToolGlyph" TargetType="TextBlock">
-    <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+    <Setter Property="FontFamily" Value="{StaticResource IconFont}"/>
     <Setter Property="FontSize" Value="{DynamicResource UxGlyphSize}"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
   </Style>
@@ -230,13 +235,17 @@
     <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="Padding" Value="4,3"/>
     <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    <!-- Ссылка рядом с главной кнопкой растягивается на её высоту — текст
+         должен стоять по центру, на одной линии с подписью главной кнопки. -->
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
                   CornerRadius="4" BorderThickness="2" BorderBrush="Transparent">
-            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
@@ -244,6 +253,46 @@
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
               <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Второстепенная кнопка диалога («Отмена»): та же форма и высота, что у
+       главной, но без заливки акцентом — пара кнопок стоит на одной линии,
+       а ссылка рядом с крупной кнопкой выглядела недоделанной. -->
+  <Style x:Key="SecondaryButton" TargetType="Button">
+    <Setter Property="Background" Value="{DynamicResource InputBg}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}"/>
+    <Setter Property="Padding" Value="16,7"/>
+    <Setter Property="MinWidth" Value="90"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Focus" BorderThickness="2" BorderBrush="Transparent" CornerRadius="8" Padding="1">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                    Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBg}"/>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PressedBg}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Focus" Property="BorderBrush" Value="{DynamicResource TextBrush}"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
@@ -269,14 +318,17 @@
                        RadiusX="1.5" RadiusY="1.5"
                        Fill="{DynamicResource Accent}" Visibility="Collapsed"/>
             <StackPanel Margin="0,8" HorizontalAlignment="Center">
-              <TextBlock x:Name="Glyph" FontFamily="Segoe MDL2 Assets" FontSize="18"
+              <TextBlock x:Name="Glyph" FontFamily="{StaticResource IconFont}" FontSize="18"
                          HorizontalAlignment="Center"
                          Foreground="{TemplateBinding Foreground}"
                          Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
-              <TextBlock x:Name="Label" FontSize="10" Margin="0,4,0,0" TextAlignment="Center"
-                         MaxWidth="64" TextWrapping="Wrap"
-                         Foreground="{TemplateBinding Foreground}"
-                         Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"/>
+              <!-- Подпись — одно слово в строку. Длинное слово («Комментарии»)
+                   чуть уменьшается, а не рвётся посередине на «Комментари / и». -->
+              <Viewbox Margin="0,4,0,0" MaxWidth="64" StretchDirection="DownOnly" HorizontalAlignment="Center">
+                <TextBlock x:Name="Label" FontSize="10" TextAlignment="Center" TextWrapping="NoWrap"
+                           Foreground="{TemplateBinding Foreground}"
+                           Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"/>
+              </Viewbox>
             </StackPanel>
           </Grid>
           <ControlTemplate.Triggers>
@@ -334,14 +386,88 @@
     </Setter>
   </Style>
 
-  <Style x:Key="ThemedTextBox" TargetType="TextBox">
+  <!-- Поля ввода — свой шаблон, как у выпадающих списков, и без ключа: для
+       ВСЕХ полей приложения. Системный шаблон зависит от темы Windows — поля
+       без стиля светились белым в тёмной теме, а рамка в классической теме
+       рисовалась не со всех сторон. Скругление и подсветка рамки — те же,
+       что у списков: поле и список рядом выглядят одной парой. -->
+  <Style TargetType="TextBox">
     <Setter Property="Background" Value="{DynamicResource InputBg}"/>
     <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="Padding" Value="6,4"/>
     <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}"/>
+    <Setter Property="SelectionBrush" Value="{DynamicResource Accent}"/>
+    <Setter Property="KeyboardNavigation.TabNavigation" Value="None"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="AllowDrop" Value="True"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="4" SnapsToDevicePixels="True">
+            <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
+                          HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
   </Style>
+
+  <!-- Поля пароля — так же, как обычные поля. -->
+  <Style TargetType="PasswordBox">
+    <Setter Property="Background" Value="{DynamicResource InputBg}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="6,4"/>
+    <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}"/>
+    <Setter Property="SelectionBrush" Value="{DynamicResource Accent}"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="KeyboardNavigation.TabNavigation" Value="None"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="PasswordBox">
+          <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="4" SnapsToDevicePixels="True">
+            <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
+                          HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Прежнее имя стиля — на него ссылаются окна. -->
+  <Style x:Key="ThemedTextBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}"/>
 
   <!-- Выпадающие списки: без своего шаблона WPF рисует их системными
        (белая плашка с чёрным текстом), и в тёмной теме каждый список
@@ -403,14 +529,23 @@
                  иначе наезжал на неё и она пропадала. ContentTemplateSelector
                  обязателен — через него работает DisplayMemberPath, иначе в
                  закрытом списке показывалось имя типа элемента. -->
+            <!-- Ширина — вся плашка до стрелки, а не «сколько текст попросил»:
+                 иначе обрезка шла по замеру текста, и последняя буква
+                 («По умолчани|ю») пропадала. Не влезающий текст — с многоточием. -->
             <ContentPresenter x:Name="Content" IsHitTestVisible="False"
                               Margin="8,4,26,4" ClipToBounds="True"
                               Content="{TemplateBinding SelectionBoxItem}"
                               ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                               ContentTemplateSelector="{Binding ItemTemplateSelector, RelativeSource={RelativeSource TemplatedParent}}"
                               ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
-                              VerticalAlignment="Center" HorizontalAlignment="Left"/>
-            <TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="10"
+                              VerticalAlignment="Center" HorizontalAlignment="Stretch">
+              <ContentPresenter.Resources>
+                <Style TargetType="TextBlock">
+                  <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                </Style>
+              </ContentPresenter.Resources>
+            </ContentPresenter>
+            <TextBlock Text="&#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="10"
                        IsHitTestVisible="False" Margin="0,0,10,0"
                        Foreground="{DynamicResource TextSecondary}"
                        VerticalAlignment="Center" HorizontalAlignment="Right"/>
@@ -436,6 +571,41 @@
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter TargetName="Content" Property="Opacity" Value="0.5"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- Строки обычных списков (листы печати, вложения, подписи, палитра
+       команд…). Системный шаблон прижимал текст к краю и выделял строку
+       своим цветом — в тёмной теме светлой плашкой под светлым текстом. -->
+  <Style TargetType="ListBoxItem">
+    <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    <Setter Property="Padding" Value="8,4"/>
+    <Setter Property="Margin" Value="4,1"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ListBoxItem">
+          <Border x:Name="Bd" Background="Transparent" CornerRadius="4"
+                  BorderThickness="1" BorderBrush="Transparent"
+                  Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverBg}"/>
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SelectedBg}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

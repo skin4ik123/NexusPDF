@@ -57,9 +57,10 @@
           <TextBlock Style="{StaticResource ToolGlyph}" Text="&#xE72C;" FontSize="12"/>
         </Button>
         <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
-          <TextBlock Text="{Binding PrinterStatusText}" Foreground="{DynamicResource TextBrush}" FontSize="12"/>
+          <TextBlock Text="{Binding PrinterStatusText}" Foreground="{DynamicResource TextBrush}" FontSize="12"
+                     VerticalAlignment="Center"/>
           <TextBlock Text="{Binding SelectedPrinter.Location}" Foreground="{DynamicResource TextSecondary}"
-                     FontSize="12" Margin="14,0,0,0"/>
+                     FontSize="12" Margin="14,0,0,0" VerticalAlignment="Center"/>
           <TextBlock Text="{l:Loc PrintProfile}" Style="{StaticResource FieldLabel}" Margin="24,0,8,0"/>
           <ComboBox Width="190" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}"
                     AutomationProperties.Name="{l:Loc PrintProfile}">
@@ -109,10 +110,10 @@
                    ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemTemplate>
               <DataTemplate DataType="{x:Type vm:SheetThumbViewModel}">
-                <StackPanel Orientation="Horizontal" Margin="2">
+                <StackPanel Orientation="Horizontal">
                   <TextBlock Text="{Binding Caption}" Foreground="{DynamicResource TextBrush}"
                              FontSize="12" VerticalAlignment="Center"/>
-                  <TextBlock Text="&#xE7BA;" FontFamily="Segoe MDL2 Assets" FontSize="11" Margin="6,0,0,0"
+                  <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFont}" FontSize="11" Margin="6,0,0,0"
                              Foreground="#D97706" VerticalAlignment="Center"
                              ToolTip="{l:Loc PrintSheetClipped}"
                              Visibility="{Binding HasWarning, Converter={StaticResource BoolToVis}}"/>
@@ -125,7 +126,7 @@
 
       <!-- Предпросмотр физического листа -->
       <Border Grid.Column="1" Background="{DynamicResource ViewerBg}">
-        <Grid>
+        <Grid SizeChanged="OnPreviewAreaSizeChanged">
           <Border Background="White" HorizontalAlignment="Center" VerticalAlignment="Center"
                   Margin="24" SnapsToDevicePixels="True">
             <Border.Effect>
@@ -386,7 +387,7 @@
                   IsEnabled="{Binding CanSaveToFile}" Click="OnSaveToFile"/>
           <Button x:Name="PrintButton" Content="{l:Loc Print}" Style="{StaticResource PrimaryButton}"
                   MinWidth="130" Margin="10,0,0,0" IsEnabled="{Binding CanPrint}" Click="OnPrint"/>
-          <Button Content="{l:Loc Cancel}" Style="{StaticResource LinkButton}" Margin="8,0,0,0"
+          <Button Content="{l:Loc Cancel}" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"
                   IsCancel="True"/>
         </StackPanel>
       </Grid>

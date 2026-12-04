@@ -31,7 +31,7 @@
                    ScrollViewer.CanContentScroll="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                    AutomationProperties.Name="{l:Loc FontFamilyLabel}">
             <ListBox.ItemContainerStyle>
-              <Style TargetType="ListBoxItem">
+              <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                 <Setter Property="IsEnabled" Value="{Binding Enabled}"/>
                 <Setter Property="Focusable" Value="{Binding Selectable}"/>
                 <Setter Property="IsHitTestVisible" Value="{Binding IsFont}"/>

@@ -15,7 +15,7 @@
 
     <StackPanel>
       <StackPanel Orientation="Horizontal">
-        <TextBlock Text="&#xE9F5;" FontFamily="Segoe MDL2 Assets" FontSize="22"
+        <TextBlock Text="&#xE9F5;" FontFamily="{StaticResource IconFont}" FontSize="22"
                    Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
         <TextBlock Text="{l:Loc OptimizeDocTitle}" FontSize="16" FontWeight="SemiBold"
                    Foreground="{DynamicResource TextBrush}" Margin="10,0,0,0" VerticalAlignment="Center"/>
@@ -140,7 +140,7 @@
           <!-- Порядок: пользователь должен видеть, что очередь не случайная. -->
           <Border Background="{DynamicResource CardBg}" CornerRadius="8" Padding="14,10" Margin="0,12,0,0">
             <StackPanel Orientation="Horizontal">
-              <TextBlock Text="&#xE8AB;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+              <TextBlock Text="&#xE8AB;" FontFamily="{StaticResource IconFont}" FontSize="14"
                          Foreground="{DynamicResource Accent}" VerticalAlignment="Top" Margin="0,1,8,0"/>
               <TextBlock x:Name="OrderText" Foreground="{DynamicResource TextSecondary}" FontSize="11"
                          TextWrapping="Wrap" MaxWidth="350"/>
@@ -159,7 +159,7 @@
 
         <Border Background="{DynamicResource CardBg}" CornerRadius="6" Padding="10,8">
           <StackPanel Orientation="Horizontal">
-            <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+            <TextBlock Text="&#xE946;" FontFamily="{StaticResource IconFont}" FontSize="14"
                        Foreground="{DynamicResource Accent}" VerticalAlignment="Top" Margin="0,1,8,0"/>
             <TextBlock x:Name="SkewText" Foreground="{DynamicResource TextSecondary}" FontSize="12"
                        TextWrapping="Wrap" MaxWidth="560"/>
@@ -204,7 +204,7 @@
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
         <Button Content="{l:Loc OptimizeApply}" Style="{StaticResource PrimaryButton}" MinWidth="230"
                 IsDefault="True" Click="OnApply"/>
-        <Button Content="{l:Loc Cancel}" Style="{StaticResource LinkButton}" Margin="8,0,0,0" IsCancel="True"/>
+        <Button Content="{l:Loc Cancel}" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" IsCancel="True"/>
       </StackPanel>
     </Grid>
   </Grid>

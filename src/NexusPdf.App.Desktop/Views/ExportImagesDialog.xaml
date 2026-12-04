@@ -66,7 +66,7 @@
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
       <Button x:Name="ExportButton" Content="{l:Loc ExportAction}" Style="{StaticResource PrimaryButton}" MinWidth="130"
               IsDefault="True" Click="OnExport"/>
-      <Button Content="{l:Loc Cancel}" Style="{StaticResource LinkButton}" Margin="8,0,0,0" IsCancel="True"/>
+      <Button Content="{l:Loc Cancel}" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" IsCancel="True"/>
     </StackPanel>
   </StackPanel>
 </Window>

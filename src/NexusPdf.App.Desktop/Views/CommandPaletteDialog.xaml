@@ -35,7 +35,7 @@
                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                MouseDoubleClick="OnResultDoubleClick" KeyDown="OnResultKeyDown">
         <ListBox.ItemContainerStyle>
-          <Style TargetType="ListBoxItem">
+          <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
             <Setter Property="Padding" Value="8,6"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
           </Style>
@@ -48,7 +48,7 @@
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
-              <TextBlock Grid.Column="0" Text="{Binding Glyph}" FontFamily="Segoe MDL2 Assets"
+              <TextBlock Grid.Column="0" Text="{Binding Glyph}" FontFamily="{StaticResource IconFont}"
                          FontSize="14" VerticalAlignment="Center"
                          Foreground="{DynamicResource TextSecondary}"/>
               <StackPanel Grid.Column="1">

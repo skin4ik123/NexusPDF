@@ -1,6 +1,7 @@
 ﻿using System.IO;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 using Microsoft.Win32;
 using NexusPdf.App.Desktop.Localization;
 using NexusPdf.App.Desktop.Services;
@@ -46,6 +47,16 @@ public partial class PrintCenterDialog : Window
         if (owner is { IsLoaded: true })
             dialog.Owner = owner;
         dialog.ShowDialog();
+    }
+
+    /// <summary>Место под лист минус поля вокруг него — в точках экрана с учётом масштаба Windows.</summary>
+    private void OnPreviewAreaSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        const double sheetMargins = 24 * 2;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        _model.SetPreviewArea(
+            (e.NewSize.Width - sheetMargins) * dpi.DpiScaleX,
+            (e.NewSize.Height - sheetMargins) * dpi.DpiScaleY);
     }
 
     /// <summary>

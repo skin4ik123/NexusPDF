@@ -18,7 +18,7 @@
 
     <StackPanel Grid.Row="0">
       <StackPanel Orientation="Horizontal">
-        <TextBlock Text="&#xE9D5;" FontFamily="Segoe MDL2 Assets" FontSize="22"
+        <TextBlock Text="&#xE9D5;" FontFamily="{StaticResource IconFont}" FontSize="22"
                    Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
         <TextBlock Text="{l:Loc BatchTitle}" FontSize="16" FontWeight="SemiBold"
                    Foreground="{DynamicResource TextBrush}" Margin="10,0,0,0" VerticalAlignment="Center"/>
@@ -92,7 +92,7 @@
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
         <Button x:Name="RunButton" Content="{l:Loc BatchRun}" Style="{StaticResource PrimaryButton}"
                 MinWidth="130" Click="OnRun"/>
-        <Button x:Name="CloseButton" Content="{l:Loc BatchClose}" Style="{StaticResource LinkButton}"
+        <Button x:Name="CloseButton" Content="{l:Loc BatchClose}" Style="{StaticResource SecondaryButton}"
                 Margin="8,0,0,0" IsCancel="True"/>
       </StackPanel>
     </Grid>

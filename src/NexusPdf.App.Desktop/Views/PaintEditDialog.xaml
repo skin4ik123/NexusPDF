@@ -8,7 +8,7 @@
         Background="{DynamicResource PanelBg}">
   <StackPanel Margin="20">
     <StackPanel Orientation="Horizontal">
-      <TextBlock Text="&#xE790;" FontFamily="Segoe MDL2 Assets" FontSize="22"
+      <TextBlock Text="&#xE790;" FontFamily="{StaticResource IconFont}" FontSize="22"
                  Foreground="{DynamicResource Accent}" VerticalAlignment="Center"
                  AutomationProperties.Name="{l:Loc PaintEditTitle}"/>
       <TextBlock x:Name="HeaderText" FontSize="16" FontWeight="SemiBold"
@@ -19,7 +19,7 @@
     <Border Background="{DynamicResource InputBg}" BorderBrush="#D97706" BorderThickness="1"
             CornerRadius="3" Padding="10,8" Margin="0,12,0,0">
       <StackPanel Orientation="Horizontal">
-        <TextBlock Text="&#xE7BA;" FontFamily="Segoe MDL2 Assets" FontSize="16"
+        <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFont}" FontSize="16"
                    Foreground="#D97706" VerticalAlignment="Top" Margin="0,1,8,0"
                    AutomationProperties.Name="{l:Loc WarningIconName}"/>
         <TextBlock x:Name="WarningText" FontSize="12" TextWrapping="Wrap"
@@ -63,7 +63,7 @@
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
       <Button Content="{l:Loc PaintEditStart}" Style="{StaticResource PrimaryButton}" MinWidth="170"
               IsDefault="True" Click="OnStart"/>
-      <Button Content="{l:Loc Cancel}" Style="{StaticResource LinkButton}" Margin="8,0,0,0" IsCancel="True"/>
+      <Button Content="{l:Loc Cancel}" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" IsCancel="True"/>
     </StackPanel>
   </StackPanel>
 </Window>
