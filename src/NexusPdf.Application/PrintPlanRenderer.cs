@@ -8,9 +8,10 @@ namespace NexusPdf.Application;
 /// DPI) и вывод на бумагу или в файл (высокий): «в окне одно, на бумаге другое»
 /// исключено не договорённостью, а тем, что кода для второго варианта нет.
 ///
-/// Страница на листе — изображение: так устроена печать программы (векторная
-/// печать через движок возможна, но пока не сделана). Записано честно в
-/// PRINT_KNOWN_LIMITATIONS.
+/// На принтер лист уходит векторами (<see cref="RecordSheetAsync"/>): та же
+/// геометрия, но страницы — командами рисования, а не растром. Растр остаётся
+/// для предпросмотра, вывода в файл, «печати как изображение» и страниц, которые
+/// векторами не передать (режимы наложения, мягкие маски).
 /// </summary>
 public sealed class PrintPlanRenderer
 {
@@ -188,13 +189,12 @@ public sealed class PrintPlanRenderer
         if (logicalIndex < 0 || logicalIndex >= _document.Session.Model.Pages.Count)
             return null;
 
-        var full = _document.GetLogicalPageSize(logicalIndex);
-        var src = placed.SourceRectPt;
+        var (full, src) = Rotated(logicalIndex, placed);
 
         var takesWholePage =
             src.XPt <= 0.01 && src.YPt <= 0.01 &&
-            src.WidthPt >= full.WidthPoints - 0.01 &&
-            src.HeightPt >= full.HeightPoints - 0.01;
+            src.WidthPt >= full.WidthPt - 0.01 &&
+            src.HeightPt >= full.HeightPt - 0.01;
 
         if (takesWholePage)
         {
@@ -206,8 +206,8 @@ public sealed class PrintPlanRenderer
         // растр во столько же раз больше, во сколько страница больше куска.
         var scaleX = page.RenderWidthPx / Math.Max(1.0, src.WidthPt);
         var scaleY = page.RenderHeightPx / Math.Max(1.0, src.HeightPt);
-        var fullWidthPx = (int)Math.Round(full.WidthPoints * scaleX);
-        var fullHeightPx = (int)Math.Round(full.HeightPoints * scaleY);
+        var fullWidthPx = (int)Math.Round(full.WidthPt * scaleX);
+        var fullHeightPx = (int)Math.Round(full.HeightPt * scaleY);
 
         // Предохранитель от гигантских промежуточных растров у плаката.
         const int MaxIntermediateSide = 12000;
@@ -234,7 +234,89 @@ public sealed class PrintPlanRenderer
         int logicalIndex, PlacedPage placed, int widthPx, int heightPx, CancellationToken ct)
     {
         return _document.RenderLogicalPageForPrintAsync(
-            logicalIndex, widthPx, heightPx, ContentOptionsOf(placed), ct);
+            logicalIndex, widthPx, heightPx, QuarterTurns(placed), ContentOptionsOf(placed), ct);
+    }
+
+    /// <summary>
+    /// Добавочный поворот страницы на листе, четвертями по часовой. Раскладка
+    /// поворачивает страницу, когда так она крупнее (две страницы на листе) или
+    /// когда поворот задан явно, и место на листе уже повёрнуто — рисовать
+    /// страницу надо повёрнутой, а не растягивать по чужим пропорциям.
+    /// </summary>
+    private static int QuarterTurns(PlacedPage placed) => ((placed.RotationDegrees / 90 % 4) + 4) % 4;
+
+    /// <summary>
+    /// Размер страницы и выбранная область после добавочного поворота раскладки.
+    /// SourceRectPt задана в собственных координатах страницы, а на лист
+    /// попадает уже повёрнутой — сравнивать и вырезать надо в повёрнутых.
+    /// </summary>
+    private (SizePt Size, RectPt Source) Rotated(int logicalIndex, PlacedPage placed)
+    {
+        var size = _document.GetLogicalPageSize(logicalIndex);
+        double w = size.WidthPoints, h = size.HeightPoints;
+        var s = placed.SourceRectPt;
+        return QuarterTurns(placed) switch
+        {
+            // По часовой: точка (x, y) переходит в (h − y, x).
+            1 => (new SizePt(h, w), new RectPt(h - s.YPt - s.HeightPt, s.XPt, s.HeightPt, s.WidthPt)),
+            2 => (new SizePt(w, h), new RectPt(w - s.XPt - s.WidthPt, h - s.YPt - s.HeightPt, s.WidthPt, s.HeightPt)),
+            3 => (new SizePt(h, w), new RectPt(s.YPt, w - s.XPt - s.WidthPt, s.HeightPt, s.WidthPt)),
+            _ => (new SizePt(w, h), s),
+        };
+    }
+
+    /// <summary>Почему последний лист не удалось записать векторами (для журнала).</summary>
+    public string? LastRasterReason { get; private set; }
+
+    /// <summary>
+    /// Лист для векторной печати: каждая страница — командами рисования в
+    /// координатах листа. null — лист надо печатать растром: страница помечена
+    /// «как изображение» или содержит то, что векторами не передать; причина —
+    /// в <see cref="LastRasterReason"/>.
+    /// </summary>
+    /// <param name="dpi">Разрешение принтера: под него готовятся картинки и градиенты.</param>
+    public async Task<VectorSheet?> RecordSheetAsync(SheetPlan sheet, double dpi, CancellationToken ct)
+    {
+        LastRasterReason = null;
+        var pages = new List<VectorSheetPage>(sheet.Pages.Count);
+        foreach (var placed in sheet.Pages)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (placed.Raster != RasterReason.None)
+            {
+                LastRasterReason = placed.Raster.ToString();
+                return null;
+            }
+            var clip = placed.ClipRectPt;
+            var logicalIndex = placed.SourcePageIndex;
+            if (clip.WidthPt <= 0 || clip.HeightPt <= 0
+                || logicalIndex < 0 || logicalIndex >= _document.Session.Model.Pages.Count)
+                continue;
+
+            var (_, source) = Rotated(logicalIndex, placed);
+            var drawing = await _document.RecordLogicalPageForPrintAsync(
+                logicalIndex, QuarterTurns(placed), ContentOptionsOf(placed),
+                ToSheet(source, placed.TargetRectPt), dpi, ct)
+                .ConfigureAwait(false);
+            if (drawing.RasterReason != null)
+            {
+                LastRasterReason = drawing.RasterReason;
+                return null;
+            }
+            pages.Add(new VectorSheetPage(clip, drawing));
+        }
+        return new VectorSheet(sheet, pages);
+    }
+
+    /// <summary>
+    /// Повёрнутая страница (пункты) → лист: выбранная область ложится в место
+    /// на листе — то же соответствие, что у растра листа.
+    /// </summary>
+    private static VectorMatrix ToSheet(RectPt src, RectPt target)
+    {
+        var sx = target.WidthPt / Math.Max(1e-6, src.WidthPt);
+        var sy = target.HeightPt / Math.Max(1e-6, src.HeightPt);
+        return new VectorMatrix(sx, 0, 0, sy, target.XPt - src.XPt * sx, target.YPt - src.YPt * sy);
     }
 
     /// <summary>

@@ -710,6 +710,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
             Annotations = profile.Annotations;
             Forms = profile.Forms;
             HighQuality = profile.HighQuality;
+            PrintAsImage = profile.PrintAsImage;
             Borderless = profile.Borderless;
             MarkPreset = profile.Marks;
             BleedMm = Units.PointsToUnit(profile.BleedPt, LengthUnit.Millimeters);
@@ -998,12 +999,20 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
     [ObservableProperty] private int _copies = 1;
 
     /// <summary>
-    /// Высокое качество: 600 точек на дюйм вместо 300. Заменило флажок
-    /// «Печатать как изображение», который ничего не менял — листы и так
-    /// всегда уходят на принтер изображением.
+    /// Высокое качество: 600 точек на дюйм вместо 300 для картинок, градиентов
+    /// и листов, которые печатаются изображением. Текст и линии векторного
+    /// листа принтер и так печатает в полном своём разрешении.
     /// </summary>
     [ObservableProperty] private bool _highQuality;
     partial void OnHighQualityChanged(bool value) => Recalculate();
+
+    /// <summary>
+    /// Печатать как изображение: листы уходят растром, точно как в
+    /// предпросмотре, а не векторами. Запасной выход для принтера, который
+    /// печатает векторную страницу с ошибками.
+    /// </summary>
+    [ObservableProperty] private bool _printAsImage;
+    partial void OnPrintAsImageChanged(bool value) => Recalculate();
 
     /// <summary>
     /// Без полей: лист печатается до края, белой полосы принтера нет. Действует,
@@ -1253,6 +1262,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
     {
         Imposition = Imposition,
         Size = SizeMode,
+        PrintAsImage = PrintAsImage,
         CustomScale = Math.Max(0.01, CustomScalePercent / 100.0),
         Orientation = Orientation,
         Duplex = Duplex,

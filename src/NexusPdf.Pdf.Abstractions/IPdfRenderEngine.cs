@@ -137,6 +137,20 @@ public interface IPdfDocumentHandle : IAsyncDisposable
         int pageIndex, int pixelWidth, int pixelHeight, int extraQuarterTurns,
         PrintContentOptions options, CancellationToken ct);
 
+    /// <summary>
+    /// Та же страница для печати, но командами рисования, а не растром:
+    /// контуры, текст кривыми, картинки в своём разрешении. Принтер печатает
+    /// её в собственном разрешении — текст и линии остаются чёткими при любом.
+    /// </summary>
+    /// <param name="toSheet">
+    /// Отображаемая страница (пункты, с поворотом на <paramref name="extraQuarterTurns"/>,
+    /// ось Y вниз) → лист.
+    /// </param>
+    /// <param name="dpi">Разрешение вывода: под него прореживаются картинки и растрируются градиенты.</param>
+    Task<VectorDrawing> RecordPageForPrintAsync(
+        int pageIndex, int extraQuarterTurns, PrintContentOptions options,
+        VectorMatrix toSheet, double dpi, CancellationToken ct);
+
     /// <summary>Извлекает весь текст страницы (UTF-16, в порядке текстовых объектов).</summary>
     Task<string> GetPageTextAsync(int pageIndex, CancellationToken ct);
 

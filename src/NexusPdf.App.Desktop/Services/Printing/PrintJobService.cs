@@ -121,6 +121,7 @@ public sealed class PrintJobService
                     var ticket = BuildTicket(queue, partPlan, landscape, appCopies > 1 ? 1 : partPlan.Copies);
                     var writer = PrintQueue.CreateXpsDocumentWriter(queue);
                     var paginator = new PlanPaginator(document, partPlan, dpi, landscape, appCopies,
+                        vectors: permissions.AllowHighQuality,
                         progress, ct, onSheet: () => Interlocked.Increment(ref sent));
 
                     // Что было в очереди ДО отправки: своё задание опознаётся как
@@ -334,6 +335,12 @@ public sealed class PrintJobService
         /// <summary>Разрешение растра с уже применённым ограничением документа.</summary>
         private readonly double _dpi;
 
+        /// <summary>
+        /// Можно ли отправлять листы векторами. Нельзя, если документ разрешает
+        /// только печать низкого качества: векторы обошли бы этот запрет.
+        /// </summary>
+        private readonly bool _vectors;
+
         private readonly bool _landscapeJob;
         private readonly int _copies;
 
@@ -350,11 +357,12 @@ public sealed class PrintJobService
         private readonly PrintPlanRenderer _renderer;
 
         public PlanPaginator(
-            OpenedDocument document, PrintJobPlan plan, double dpi, bool landscapeJob, int copies,
+            OpenedDocument document, PrintJobPlan plan, double dpi, bool landscapeJob, int copies, bool vectors,
             IProgress<PrintProgress>? progress, CancellationToken ct, Action onSheet)
         {
             _plan = plan;
             _dpi = dpi;
+            _vectors = vectors;
             _landscapeJob = landscapeJob;
             _copies = Math.Max(1, copies);
             var twoSided = plan.Duplex is DuplexMode.LongEdge or DuplexMode.ShortEdge;
@@ -391,23 +399,16 @@ public sealed class PrintJobService
                 dc.DrawRectangle(Brushes.White, null, new Rect(pageDiu));
                 if (sheet != null)
                 {
-                    var composed = SheetComposer.Compose(sheet, _dpi);
-                    // Блокирующее ожидание здесь допустимо и намеренно: метод вызывается
-                    // на выделенном STA-потоке печати, а не на потоке интерфейса.
-                    var image = _renderer.RenderSheetAsync(composed, _ct).GetAwaiter().GetResult();
-                    var bitmap = ForSpool(BitmapFactory.ToBitmapSource(image), sheet.Color);
-                    var sheetDiu = new Size(Units.PointsToDiu(paperPt.WidthPt), Units.PointsToDiu(paperPt.HeightPt));
                     if (rotate)
                     {
                         dc.PushTransform(new TranslateTransform(0, pageDiu.Height));
                         dc.PushTransform(new RotateTransform(-90));
-                        dc.DrawImage(bitmap, new Rect(sheetDiu));
-                        dc.Pop();
-                        dc.Pop();
                     }
-                    else
+                    DrawSheet(dc, sheet, new Size(Units.PointsToDiu(paperPt.WidthPt), Units.PointsToDiu(paperPt.HeightPt)));
+                    if (rotate)
                     {
-                        dc.DrawImage(bitmap, new Rect(sheetDiu));
+                        dc.Pop();
+                        dc.Pop();
                     }
                 }
             }
@@ -415,6 +416,35 @@ public sealed class PrintJobService
             _onSheet();
             _progress?.Report(new PrintProgress(pageNumber + 1, PageCount));
             return new DocumentPage(visual, pageDiu, new Rect(pageDiu), new Rect(pageDiu));
+        }
+
+        /// <summary>
+        /// Лист векторами, если можно: страницы — командами рисования, принтер
+        /// растрирует их сам в своём разрешении. Растром — по выбору «печатать
+        /// как изображение», в чёрно-белом режиме (там рассеивание точек по всему
+        /// листу, как в предпросмотре), при запрете качественной печати и для
+        /// страниц, которые векторами не передать.
+        /// </summary>
+        private void DrawSheet(DrawingContext dc, SheetPlan sheet, Size sheetDiu)
+        {
+            // Блокирующее ожидание здесь допустимо и намеренно: метод вызывается
+            // на выделенном STA-потоке печати, а не на потоке интерфейса.
+            if (_vectors && sheet.Color != ColorMode.Monochrome)
+            {
+                var vector = _renderer.RecordSheetAsync(sheet, _dpi, _ct).GetAwaiter().GetResult();
+                if (vector != null)
+                {
+                    VectorSheetPainter.Paint(dc, vector, hairlinePt: 72.0 / Math.Max(72, _dpi));
+                    return;
+                }
+                Serilog.Log.Information("Лист {Sheet} печатается растром: {Reason}",
+                    sheet.SheetIndex + 1, _renderer.LastRasterReason);
+            }
+
+            var composed = SheetComposer.Compose(sheet, _dpi);
+            var image = _renderer.RenderSheetAsync(composed, _ct).GetAwaiter().GetResult();
+            var bitmap = ForSpool(BitmapFactory.ToBitmapSource(image), sheet.Color);
+            dc.DrawImage(bitmap, new Rect(sheetDiu));
         }
 
         /// <summary>

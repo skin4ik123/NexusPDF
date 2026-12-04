@@ -100,13 +100,45 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
     public Task<RenderedPageImage> RenderPageForPrintAsync(
         int pageIndex, int pixelWidth, int pixelHeight, int extraQuarterTurns,
         PrintContentOptions options, CancellationToken ct) =>
-        Run(() => Render(pageIndex, pixelWidth, pixelHeight, extraQuarterTurns,
-            new RenderContent(
-                Annotations: options.IncludeAnnotations,
-                FormFields: options.IncludeAnnotations && options.IncludeFormFields,
-                OnlyPrintable: options.OnlyPrintableAnnotations,
-                ForOutput: true,
-                HideTextBlocks: false)), ct);
+        Run(() => Render(pageIndex, pixelWidth, pixelHeight, extraQuarterTurns, ForPrint(options)), ct);
+
+    public Task<VectorDrawing> RecordPageForPrintAsync(
+        int pageIndex, int extraQuarterTurns, PrintContentOptions options,
+        VectorMatrix toSheet, double dpi, CancellationToken ct) =>
+        Run(() =>
+        {
+            var content = ForPrint(options);
+            using var page = LoadPage(pageIndex);
+            if (content.FormFields)
+                PrepareFormsForRender(page);
+            var quarters = ((extraQuarterTurns % 4) + 4) % 4;
+            var (displayedW, displayedH) = quarters % 2 == 0 ? (page.Width, page.Height) : (page.Height, page.Width);
+            var sheet = new Affine(toSheet.A, toSheet.B, toSheet.C, toSheet.D, toSheet.E, toSheet.F);
+            var ctm = Affine.PageToDisplayed(quarters, page.Width, page.Height).Then(sheet);
+            using var recorder = new MuPdfVectorRecorder(dpi / 72.0, sheet.ApplyRect(0, 0, displayedW, displayedH));
+            try
+            {
+                RunPage(page, recorder, ctm.ToFz(), content, hiddenAnnotations: null, over: null);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Векторная запись — улучшение, а не условие печати: что бы
+                // ни случилось, страница уйдёт растром.
+                recorder.Drawing.RasterReason ??= "ошибка записи: " + ex.Message;
+            }
+            finally
+            {
+                mupdf.mupdf.fz_close_device(recorder);
+            }
+            return recorder.Drawing;
+        }, ct);
+
+    private static RenderContent ForPrint(PrintContentOptions options) => new(
+        Annotations: options.IncludeAnnotations,
+        FormFields: options.IncludeAnnotations && options.IncludeFormFields,
+        OnlyPrintable: options.OnlyPrintableAnnotations,
+        ForOutput: true,
+        HideTextBlocks: false);
 
     /// <summary>Что рисовать на растре.</summary>
     internal readonly record struct RenderContent(
@@ -147,7 +179,6 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
         var (displayedW, displayedH) = quarters % 2 == 0 ? (page.Width, page.Height) : (page.Height, page.Width);
         var ctm = Affine.PageToDisplayed(quarters, page.Width, page.Height)
             .Then(Affine.Scale(width / displayedW, height / displayedH));
-        var usage = content.ForOutput ? "Print" : "View";
 
         using var pixmap = new FzPixmap(mupdf.mupdf.fz_device_bgr(), width, height, new FzSeparations(), 1);
         if (transparent)
@@ -166,25 +197,9 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
         using (var thin = content.ForOutput ? null : new MuPdfThinLineDevice(draw))
         {
             FzDevice device = (FzDevice?)thin ?? draw;
-            var matrix = ctm.ToFz();
             try
             {
-                if (content.HideTextBlocks)
-                    RunContentsWithoutTextBlocks(page, device, matrix, usage);
-                else
-                    mupdf.mupdf.pdf_run_page_contents_with_usage(page.Pdf, device, matrix, usage, new FzCookie());
-                // Правки поверх — тем же порядком, что у испечённой страницы:
-                // их содержимое сразу за содержимым страницы, их аннотации —
-                // за её аннотациями.
-                if (over != null)
-                    mupdf.mupdf.pdf_run_page_contents_with_usage(over.Pdf, device, matrix, usage, new FzCookie());
-
-                if (content.Annotations || content.FormFields)
-                {
-                    RunAnnotations(page, device, matrix, content, hiddenAnnotations);
-                    if (over != null)
-                        RunAnnotations(over, device, matrix, content, null);
-                }
+                RunPage(page, device, ctm.ToFz(), content, hiddenAnnotations, over);
             }
             finally
             {
@@ -198,6 +213,32 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
         if (transparent)
             Unpremultiply(image.Bgra);
         return image;
+    }
+
+    /// <summary>
+    /// Содержимое страницы, затем аннотации и поля — на любое устройство:
+    /// растр экрана и печати, векторная запись для принтера.
+    /// </summary>
+    private void RunPage(MuPdfPage page, FzDevice device, FzMatrix matrix, RenderContent content,
+        ISet<int>? hiddenAnnotations, MuPdfPage? over)
+    {
+        var usage = content.ForOutput ? "Print" : "View";
+        if (content.HideTextBlocks)
+            RunContentsWithoutTextBlocks(page, device, matrix, usage);
+        else
+            mupdf.mupdf.pdf_run_page_contents_with_usage(page.Pdf, device, matrix, usage, new FzCookie());
+        // Правки поверх — тем же порядком, что у испечённой страницы:
+        // их содержимое сразу за содержимым страницы, их аннотации —
+        // за её аннотациями.
+        if (over != null)
+            mupdf.mupdf.pdf_run_page_contents_with_usage(over.Pdf, device, matrix, usage, new FzCookie());
+
+        if (content.Annotations || content.FormFields)
+        {
+            RunAnnotations(page, device, matrix, content, hiddenAnnotations);
+            if (over != null)
+                RunAnnotations(over, device, matrix, content, null);
+        }
     }
 
     /// <summary>Цвет полупрозрачных точек — без домножения на прозрачность (как у обычного BGRA).</summary>
