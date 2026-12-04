@@ -155,6 +155,10 @@ internal static class MuPdfFormFields
     /// <summary>Значение поля (наследуемое /V; у флажка — имя состояния или Off).</summary>
     public static string Value(PdfObj obj) => mupdf.mupdf.pdf_field_value(obj) ?? "";
 
+    /// <summary>Поле-пароль: набранное в нём видно звёздочками и в файл не записывается.</summary>
+    public static bool IsPassword(PdfObj obj) =>
+        Kind(obj) == PdfFormFieldKind.Text && (mupdf.mupdf.pdf_field_flags(obj) & FieldPassword) != 0;
+
     /// <summary>Имя «включённого» состояния флажка или переключателя.</summary>
     public static string OnState(PdfObj obj)
     {

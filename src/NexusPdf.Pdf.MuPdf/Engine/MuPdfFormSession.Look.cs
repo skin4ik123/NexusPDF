@@ -137,8 +137,7 @@ internal sealed partial class MuPdfFormSession
         mupdf.mupdf.pdf_dict_puts(redraw.Obj, key, value);
     }
 
-    private static bool IsPassword(PdfObj obj) =>
-        MuPdfFormFields.Kind(obj) == PdfFormFieldKind.Text && (mupdf.mupdf.pdf_field_flags(obj) & MuPdfFormFields.FieldPassword) != 0;
+    private static bool IsPassword(PdfObj obj) => MuPdfFormFields.IsPassword(obj);
 
     /// <summary>Пароль звёздочками, по одной на знак; null — поле пусто.</summary>
     private static string? Masked(PdfObj obj)
