@@ -139,7 +139,7 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
     /// отдельно по своим флагам, документ ради картинки не меняется.
     /// </summary>
     internal RenderedPageImage RenderPage(MuPdfPage page, int width, int height, int extraQuarterTurns,
-        RenderContent content, ISet<int>? hiddenAnnotations)
+        RenderContent content, ISet<int>? hiddenAnnotations, bool transparent = false, MuPdfPage? over = null)
     {
         var quarters = ((extraQuarterTurns % 4) + 4) % 4;
         var (displayedW, displayedH) = quarters % 2 == 0 ? (page.Width, page.Height) : (page.Height, page.Width);
@@ -148,7 +148,10 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
         var usage = content.ForOutput ? "Print" : "View";
 
         using var pixmap = new FzPixmap(mupdf.mupdf.fz_device_bgr(), width, height, new FzSeparations(), 1);
-        pixmap.fz_clear_pixmap_with_value(255);
+        if (transparent)
+            pixmap.fz_clear_pixmap();
+        else
+            pixmap.fz_clear_pixmap_with_value(255);
         using (var device = mupdf.mupdf.fz_new_draw_device(Affine.Identity.ToFz(), pixmap))
         {
             var matrix = ctm.ToFz();
@@ -158,9 +161,18 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
                     RunContentsWithoutTextBlocks(page, device, matrix, usage);
                 else
                     mupdf.mupdf.pdf_run_page_contents_with_usage(page.Pdf, device, matrix, usage, new FzCookie());
+                // Правки поверх — тем же порядком, что у испечённой страницы:
+                // их содержимое сразу за содержимым страницы, их аннотации —
+                // за её аннотациями.
+                if (over != null)
+                    mupdf.mupdf.pdf_run_page_contents_with_usage(over.Pdf, device, matrix, usage, new FzCookie());
 
                 if (content.Annotations || content.FormFields)
+                {
                     RunAnnotations(page, device, matrix, content, hiddenAnnotations);
+                    if (over != null)
+                        RunAnnotations(over, device, matrix, content, null);
+                }
             }
             finally
             {
@@ -168,7 +180,49 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
             }
         }
         DrawFormDecorations(page, pixmap, ctm, content);
-        return ToImage(pixmap, width, height);
+        var image = ToImage(pixmap, width, height);
+        if (transparent)
+            Unpremultiply(image.Bgra);
+        return image;
+    }
+
+    /// <summary>Цвет полупрозрачных точек — без домножения на прозрачность (как у обычного BGRA).</summary>
+    private static void Unpremultiply(byte[] bgra)
+    {
+        for (var i = 0; i + 3 < bgra.Length; i += 4)
+        {
+            var a = bgra[i + 3];
+            if (a is 0 or 255)
+                continue;
+            for (var c = 0; c < 3; c++)
+                bgra[i + c] = (byte)Math.Min(255, (bgra[i + c] * 255 + a / 2) / a);
+        }
+    }
+
+    /// <summary>Рендер на потоке движка, без очереди: для временных документов самого движка.</summary>
+    /// <param name="over">Документ с правками на пустой странице той же геометрии: они дорисовываются поверх.</param>
+    internal RenderedPageImage RenderOnThread(int pageIndex, int width, int height, int extraQuarterTurns,
+        bool transparent, MuPdfDocumentHandle? over = null)
+    {
+        if (width < 1 || height < 1)
+            throw new ArgumentOutOfRangeException(nameof(width), "Размер растра должен быть положительным.");
+        using var page = LoadPage(pageIndex);
+        PrepareFormsForRender(page);
+        if (over == null)
+            return RenderPage(page, width, height, extraQuarterTurns, RenderContent.Screen, null, transparent);
+        using var marks = over.LoadPage(0);
+        PrepareFormsForRender(marks);
+        return RenderPage(page, width, height, extraQuarterTurns, RenderContent.Screen, null, transparent, marks);
+    }
+
+    /// <summary>Закрытие временного документа движка на его потоке.</summary>
+    internal void CloseOnThread()
+    {
+        lock (_admissionGate)
+            _disposed = true;
+        Closed = true;
+        DisposeForms();
+        Source.Dispose();
     }
 
     /// <summary>

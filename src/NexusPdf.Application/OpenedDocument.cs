@@ -147,10 +147,9 @@ public sealed class OpenedDocument : IAsyncDisposable
         // месте: растр берётся из живого документа, где они нарисованы.
         if (OverlayLayers.CanDrawAsLayer(page.OverlayList))
         {
-            var content = await handle.RenderPageAsync(
-                page.SourcePageIndex, pixelWidth, pixelHeight, page.RotationOffset, ct).ConfigureAwait(false);
-            var layer = await RenderOverlayLayerAsync(logicalIndex, pixelWidth, pixelHeight, ct).ConfigureAwait(false);
-            return OverlayCompositor.BlendOver(content, layer);
+            return await _engine.RenderPageUnderOverlaysAsync(
+                handle, page.SourcePageIndex, page.RotationOffset,
+                page.OverlayList, pixelWidth, pixelHeight, ct).ConfigureAwait(false);
         }
 
         // Правка самого содержимого (замена текста или картинки на странице)
