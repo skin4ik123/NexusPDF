@@ -238,9 +238,19 @@ internal sealed class MuPdfContentFont : IDisposable
             return glyph.Width > 0; // Type3: глиф — процедура, считаем, что рисует
         if (glyph.Gid <= 0)
             return false;
-        using var identity = new FzMatrix();
-        using var box = mupdf.mupdf.fz_bound_glyph(Font, glyph.Gid, identity);
-        return box.x1 > box.x0 && box.y1 > box.y0;
+        return Ink(glyph.Gid) != null;
+    }
+
+    private readonly Dictionary<int, (double X0, double Y0, double X1, double Y1)?> _ink = [];
+
+    /// <summary>Рамка чернил глифа при кегле 1 (по контуру); null — пустой глиф или нет шрифта.</summary>
+    public (double X0, double Y0, double X1, double Y1)? Ink(int gid)
+    {
+        if (Font == null || gid <= 0)
+            return null;
+        if (!_ink.TryGetValue(gid, out var box))
+            _ink[gid] = box = MuPdfGlyphBounds.Of(Font, gid);
+        return box;
     }
 
     public void Dispose()

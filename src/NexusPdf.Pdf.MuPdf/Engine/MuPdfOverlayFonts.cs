@@ -56,18 +56,26 @@ internal sealed class MuPdfEmbeddedFont(FzFont font, PdfObj dict)
         double x = 0, x0 = double.MaxValue, y0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue;
         foreach (var glyph in glyphs)
         {
-            using var trm = new FzMatrix(1, 0, 0, 1, (float)x, 0);
-            using var box = mupdf.mupdf.fz_bound_glyph(Font, glyph, trm);
-            if (box.x1 > box.x0 && box.y1 > box.y0 && float.IsFinite(box.x0) && float.IsFinite(box.y1))
+            if (Ink(glyph) is { } box)
             {
-                x0 = Math.Min(x0, box.x0);
-                y0 = Math.Min(y0, box.y0);
-                x1 = Math.Max(x1, box.x1);
-                y1 = Math.Max(y1, box.y1);
+                x0 = Math.Min(x0, x + box.X0);
+                y0 = Math.Min(y0, box.Y0);
+                x1 = Math.Max(x1, x + box.X1);
+                y1 = Math.Max(y1, box.Y1);
             }
             x += Advance(glyph);
         }
         return x1 > x0 && y1 > y0 ? (x0, y0, x1, y1) : null;
+    }
+
+    private readonly Dictionary<int, (double X0, double Y0, double X1, double Y1)?> _ink = [];
+
+    /// <summary>Рамка чернил глифа при кегле 1 (по контуру); null — пустой глиф.</summary>
+    public (double X0, double Y0, double X1, double Y1)? Ink(int glyph)
+    {
+        if (!_ink.TryGetValue(glyph, out var box))
+            _ink[glyph] = box = MuPdfGlyphBounds.Of(Font, glyph);
+        return box;
     }
 }
 

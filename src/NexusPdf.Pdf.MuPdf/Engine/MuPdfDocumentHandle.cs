@@ -129,8 +129,7 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
         using var page = LoadPage(pageIndex);
         if (content.FormFields)
             PrepareFormsForRender(page);
-        return RenderPage(page, width, height, extraQuarterTurns, content,
-            hiddenAnnotations: content.HideTextBlocks ? null : null);
+        return RenderPage(page, width, height, extraQuarterTurns, content, hiddenAnnotations: null);
     }
 
     /// <summary>

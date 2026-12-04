@@ -899,15 +899,10 @@ internal sealed class MuPdfContentModel : IDisposable
             // Матрица глифа: от точки привязки с осями показа.
             var trm = new Affine(full.A * text.Size * text.Th, full.B * text.Size * text.Th,
                 full.C * text.Size, full.D * text.Size, x, y);
-            if (font.Font != null && glyph.Gid > 0)
+            if (font.Ink(glyph.Gid) is { } glyphInk)
             {
-                using var m = trm.ToFz();
-                using var box = mupdf.mupdf.fz_bound_glyph(font.Font, glyph.Gid, m);
-                if (box.x1 > box.x0 && box.y1 > box.y0 && float.IsFinite(box.x0) && float.IsFinite(box.y1))
-                {
-                    var b = new ContentBox(box.x0, box.y0, box.x1, box.y1);
-                    ink = ink is { } i ? i.Union(b) : b;
-                }
+                var b = ContentBox.Of(trm, glyphInk.X0, glyphInk.Y0, glyphInk.X1, glyphInk.Y1);
+                ink = ink is { } i ? i.Union(b) : b;
             }
             var ascent = font.Ascent != 0 ? font.Ascent / 1000.0 : 0.8;
             var descent = font.Descent != 0 ? font.Descent / 1000.0 : -0.2;
