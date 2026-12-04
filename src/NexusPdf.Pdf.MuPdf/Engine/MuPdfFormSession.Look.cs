@@ -5,13 +5,17 @@ using NexusPdf.Pdf.Abstractions;
 namespace NexusPdf.Pdf.MuPdf.Engine;
 
 /// <summary>
-/// Внешний вид списков и полей-паролей, значение которых менялось в этой
-/// сессии. Рисует его MuPDF — по значению поля, каким оно хранится, и не
-/// всё: в выпадающем списке пишет код пункта, который уходит в данные,
-/// вместо его названия, пароль пишет как он набран, а в обычном списке не
-/// отмечает выбранную строку. Здесь это доделывается: такое поле MuPDF
-/// рисует по тексту, подставленному на время рисования (значение поля
-/// остаётся прежним), а в списке под выбранной строкой появляется отметка.
+/// Внешний вид полей, значение которых менялось в этой сессии. Рисует его
+/// MuPDF — по значению поля, каким оно хранится, и не всё: в выпадающем
+/// списке пишет код пункта, который уходит в данные, вместо его названия,
+/// пароль пишет как он набран, а в обычном списке не отмечает выбранную
+/// строку. Здесь это доделывается: такое поле MuPDF рисует по тексту,
+/// подставленному на время рисования (значение поля остаётся прежним), а в
+/// списке под выбранной строкой появляется отметка.
+///
+/// Строку текста со знаком вне латиницы, греческого и кириллицы («Ł», «№»)
+/// MuPDF не пишет сам, а верстает абзацем: без подбора размера и ниже, чем
+/// обычный текст. Такая строка ставится так же, как обычная.
 ///
 /// Вид доводится в самом документе, поэтому экран, файл и бумага показывают
 /// одно и то же. Поля, значение которых не меняли, остаются с видом из
@@ -19,7 +23,7 @@ namespace NexusPdf.Pdf.MuPdf.Engine;
 /// </summary>
 internal sealed partial class MuPdfFormSession
 {
-    // Списки и пароли, значение которых менялось: их вид отныне рисует MuPDF, а не автор файла.
+    // Поля, значение которых менялось: их вид отныне рисует MuPDF, а не автор файла.
     private readonly HashSet<string> _touched = new(StringComparer.Ordinal);
 
     // Из них пароли: набранное в них в файл не записывается.
@@ -38,6 +42,14 @@ internal sealed partial class MuPdfFormSession
         /// <summary>null — поле рисует MuPDF, без доводки.</summary>
         public string? Shown { get; } = shown;
         public List<(string Key, PdfObj? Own)> Lent { get; } = [];
+        /// <summary>Значение поля пишется одной строкой текста.</summary>
+        public bool IsLine { get; init; }
+        /// <summary>Размер шрифта строки не задан: его подбирают по полю.</summary>
+        public bool AnySize { get; init; }
+        /// <summary>У поля свой стиль текста (/DS).</summary>
+        public bool HasStyle { get; init; }
+        /// <summary>Полю на время рисования выдан размер шрифта.</summary>
+        public bool IsSized { get; set; }
     }
 
     /// <summary>
@@ -55,17 +67,23 @@ internal sealed partial class MuPdfFormSession
         var redrawn = new List<Redraw>();
         try
         {
+            var asked = false;
             for (var annot = mupdf.mupdf.pdf_first_widget(page); annot.m_internal != null; annot = mupdf.mupdf.pdf_next_widget(annot))
             {
                 var obj = mupdf.mupdf.pdf_annot_obj(annot);
                 var kind = MuPdfFormFields.Kind(obj);
                 var isSecret = IsPassword(obj);
-                if ((kind is not (PdfFormFieldKind.ComboBox or PdfFormFieldKind.ListBox) && !isSecret) ||
-                    !_touched.Contains(MuPdfFormFields.FullName(obj)))
+                var isList = kind == PdfFormFieldKind.ListBox;
+                var isLine = IsOneLine(obj, kind);
+                if ((!isList && !isSecret && !isLine) || !_touched.Contains(MuPdfFormFields.FullName(obj)))
                     continue;
 
-                var isList = kind == PdfFormFieldKind.ListBox;
-                var wanted = isList ? ChosenLines(obj) : isSecret ? Masked(obj) : ShownText(obj);
+                var shown = isList ? ChosenLines(obj)
+                    : isSecret ? Masked(obj)
+                    : kind == PdfFormFieldKind.ComboBox ? ShownText(obj)
+                    : null;
+                // Строка текста проверяется всегда — и та, что показывает само значение поля.
+                var wanted = shown ?? (isLine ? MuPdfFormFields.Value(obj) : null);
                 var id = Identity(obj);
                 var mine = _looks.TryGetValue(id, out var look) && IsStillDrawn(annot, obj, look.Stream);
                 if (wanted == null ? !mine : mine && look.Shown == wanted)
@@ -75,15 +93,24 @@ internal sealed partial class MuPdfFormSession
                     continue;
                 }
 
-                var redraw = new Redraw(annot, obj, isList, wanted);
+                var redraw = new Redraw(annot, obj, isList, wanted)
+                {
+                    IsLine = isLine,
+                    AnySize = isLine && IsAnySize(obj),
+                    HasStyle = mupdf.mupdf.pdf_is_string(mupdf.mupdf.pdf_dict_gets(obj, "DS")) != 0,
+                };
                 redrawn.Add(redraw);
-                if (wanted != null && !isList)
-                    Lend(redraw, "V", mupdf.mupdf.pdf_new_text_string(wanted));
-                else if (wanted != null)
+                if (shown != null && !isList)
+                    Lend(redraw, "V", mupdf.mupdf.pdf_new_text_string(shown));
+                else if (shown != null)
                     LendOptions(redraw);
+                // Строку, которую MuPDF только что нарисовал сам по значению поля, заново не рисуют.
+                if (shown == null && isLine && !mine && mupdf.mupdf.pdf_annot_needs_resynthesis(annot) == 0)
+                    continue;
                 mupdf.mupdf.pdf_annot_request_resynthesis(annot);
+                asked = true;
             }
-            if (redrawn.Count > 0)
+            if (asked)
                 mupdf.mupdf.pdf_update_page(page);
 
             // Выбранная строка списка — в его видимую часть: строки заново.
@@ -97,6 +124,24 @@ internal sealed partial class MuPdfFormSession
             }
             if (scrolled)
                 mupdf.mupdf.pdf_update_page(page);
+
+            // Строке, свёрстанной абзацем, — размер шрифта. Перенесённую на
+            // несколько строк точно не измерить: размер уточняется по ней же,
+            // уже вставшей в одну.
+            for (var round = 0; round < 3; round++)
+            {
+                var sized = false;
+                foreach (var line in redrawn)
+                {
+                    if (SizeFor(line) is not { } size || !LendSize(line, size))
+                        continue;
+                    mupdf.mupdf.pdf_annot_request_resynthesis(line.Annot);
+                    sized = true;
+                }
+                if (!sized)
+                    break;
+                mupdf.mupdf.pdf_update_page(page);
+            }
         }
         finally
         {
@@ -122,6 +167,8 @@ internal sealed partial class MuPdfFormSession
             }
             if (redraw.IsList)
                 MarkChosenLines(redraw.Obj);
+            else if (redraw.IsLine && !redraw.HasStyle)
+                RaiseParagraph(redraw.Obj);
             _looks[id] = (redraw.Shown, LookStream(redraw.Obj));
         }
     }
@@ -132,8 +179,12 @@ internal sealed partial class MuPdfFormSession
     /// </summary>
     private static void Lend(Redraw redraw, string key, PdfObj value)
     {
-        var current = mupdf.mupdf.pdf_dict_gets(redraw.Obj, key);
-        redraw.Lent.Add((key, MuPdfInterop.IsNull(current) ? null : current));
+        // Выданное повторно заменяет выданное раньше: вернуть надо то, что было до первого раза.
+        if (redraw.Lent.All(lent => lent.Key != key))
+        {
+            var current = mupdf.mupdf.pdf_dict_gets(redraw.Obj, key);
+            redraw.Lent.Add((key, MuPdfInterop.IsNull(current) ? null : current));
+        }
         mupdf.mupdf.pdf_dict_puts(redraw.Obj, key, value);
     }
 
@@ -174,6 +225,204 @@ internal sealed partial class MuPdfFormSession
             return [];
         using var buffer = mupdf.mupdf.pdf_load_stream(normal);
         return MuPdfInterop.Bytes(buffer);
+    }
+
+    // ----- Строка текста, свёрстанная абзацем -----
+
+    // Доля ширины, которую занимает подогнанная строка: запас, чтобы последнее слово не ушло на вторую строку.
+    private const double LineShare = 0.99;
+
+    // Пробел, на котором строка перенесена, не рисуется: его ширина в долях размера шрифта, с запасом.
+    private const double SpaceAtBreak = 0.6;
+
+    // На столько размеров шрифта строка абзаца стоит ниже обычной: половина просвета при интервале 1,2.
+    private const double ParagraphDrop = 0.1;
+
+    /// <summary>
+    /// Поле, значение которого MuPDF пишет одной строкой: текстовое без
+    /// переноса строк или выпадающий список. Поле с клетками — тоже: абзац
+    /// MuPDF по клеткам не расставляет, он встаёт в такое поле строкой.
+    /// </summary>
+    private static bool IsOneLine(PdfObj obj, PdfFormFieldKind kind) =>
+        kind == PdfFormFieldKind.ComboBox ||
+        (kind == PdfFormFieldKind.Text && (mupdf.mupdf.pdf_field_flags(obj) & FieldMultiline) == 0);
+
+    /// <summary>
+    /// Строка оформления поля (/DA) — своя, унаследованная или общая для
+    /// формы — и место размера шрифта в ней; null — размер в ней не указан.
+    /// </summary>
+    private (byte[] Text, ContentToken Size)? Appearance(PdfObj obj)
+    {
+        var entry = mupdf.mupdf.pdf_dict_get_inheritable(obj, MuPdfInterop.Name("DA"));
+        if (mupdf.mupdf.pdf_is_string(entry) == 0)
+            entry = mupdf.mupdf.pdf_dict_getp(mupdf.mupdf.pdf_trailer(_doc), "Root/AcroForm/DA");
+        if (mupdf.mupdf.pdf_is_string(entry) == 0)
+            return null;
+        var text = mupdf.mupdf.pdf_to_text_string(entry) ?? "";
+        if (text.Any(c => c > '~'))
+            return null;
+        var bytes = Encoding.ASCII.GetBytes(text);
+        ContentToken? size = null;
+        foreach (var op in PdfContentLexer.Operations(bytes))
+        {
+            if (op.Operator == "Tf" && op.Operands.Length > 0 && op.Operands[^1].Kind == ContentTokenKind.Number)
+                size = op.Operands[^1];
+        }
+        return size is { } found ? (bytes, found) : null;
+    }
+
+    /// <summary>Размер шрифта поля не задан (0): его подбирают по полю.</summary>
+    private bool IsAnySize(PdfObj obj) =>
+        Appearance(obj) is { } appearance && PdfContentValues.Number(appearance.Text, appearance.Size) == 0;
+
+    /// <summary>Размер шрифта — в строку оформления виджета, на время рисования.</summary>
+    private bool LendSize(Redraw line, double size)
+    {
+        if (Appearance(line.Obj) is not { } appearance)
+            return false;
+        var (text, at) = appearance;
+        var sized = Encoding.ASCII.GetString(text, 0, at.Start) + MuPdfContent.Num(size) +
+                    Encoding.ASCII.GetString(text, at.End, text.Length - at.End);
+        Lend(line, "DA", mupdf.mupdf.pdf_new_text_string(sized));
+        line.IsSized = true;
+        return true;
+    }
+
+    /// <summary>
+    /// Размер шрифта, который нужно выдать полю, чтобы строка, свёрстанная
+    /// абзацем, встала в него как обычная; null — выдавать нечего. Обычной
+    /// строке без заданного размера MuPDF подбирает его сам: по ширине поля,
+    /// но не выше поля. Абзацу — нет: размер по высоте поля, а не вошедшее в
+    /// строку уходит на следующую, под рамку.
+    /// </summary>
+    private static double? SizeFor(Redraw line)
+    {
+        if (!line.AnySize || ParagraphLook.Read(LookStream(line.Obj)) is not { } paragraph)
+            return null;
+        // Свой стиль поля задаёт размер сам. MuPDF остаётся его назвать:
+        // по нему он ставит строку посередине поля, а не знает размера —
+        // ставит её у нижнего края.
+        if (line.HasStyle)
+            return !line.IsSized && paragraph.Size > 0 ? paragraph.Size : null;
+        if (LineExtent(line.Annot) is not { } text)
+            return null;
+        // Поля MuPDF те же, что у обычной строки, но переносит абзац на рамку раньше.
+        var border = mupdf.mupdf.pdf_annot_border_width(line.Annot);
+        var fitted = Math.Min((text.Along - 6 * border) * LineShare * text.Size / text.Length, text.Across - 4 * border);
+        return fitted > 0 && Math.Abs(fitted - text.Size) > Math.Max(0.02, text.Size * 0.005) ? fitted : null;
+    }
+
+    /// <summary>
+    /// Текст вида, вытянутый в одну строку: его длина и размер шрифта, а ещё
+    /// размеры поля вдоль строки и поперёк. Всё — в пространстве страницы
+    /// MuPDF: повёрнуто может быть и поле, и страница.
+    /// </summary>
+    private static (double Length, double Size, double Along, double Across)? LineExtent(PdfAnnot annot)
+    {
+        var chars = LookChars(annot);
+        // Направление строки — по первому знаку, у которого есть ширина.
+        double dx = 0, dy = 0;
+        foreach (var c in chars)
+        {
+            var width = Math.Sqrt((c.LrX - c.LlX) * (c.LrX - c.LlX) + (c.LrY - c.LlY) * (c.LrY - c.LlY));
+            if (width < 0.01)
+                continue;
+            (dx, dy) = ((c.LrX - c.LlX) / width, (c.LrY - c.LlY) / width);
+            break;
+        }
+        if (dx == 0 && dy == 0)
+            return null;
+        var size = chars.Max(c => c.Size);
+        if (size <= 0)
+            return null;
+
+        // Строки абзаца одна под другой: новая начинается там, где знак встал на другую высоту.
+        double length = 0, from = 0, to = 0, level = 0;
+        var lines = 0;
+        foreach (var c in chars)
+        {
+            double start = c.LlX * dx + c.LlY * dy, end = c.LrX * dx + c.LrY * dy, height = c.LlY * dx - c.LlX * dy;
+            if (lines == 0 || Math.Abs(height - level) > size / 2)
+            {
+                length += to - from;
+                lines++;
+                (from, to, level) = (Math.Min(start, end), Math.Max(start, end), height);
+            }
+            else
+                (from, to) = (Math.Min(from, Math.Min(start, end)), Math.Max(to, Math.Max(start, end)));
+        }
+        length += to - from + (lines - 1) * size * SpaceAtBreak;
+        if (length <= 0)
+            return null;
+        using var box = mupdf.mupdf.pdf_bound_annot(annot);
+        double w = box.x1 - box.x0, h = box.y1 - box.y0;
+        return (length, size, Math.Abs(dx) * w + Math.Abs(dy) * h, Math.Abs(dy) * w + Math.Abs(dx) * h);
+    }
+
+    /// <summary>
+    /// Строку абзаца MuPDF ставит ниже обычной строки того же размера: у
+    /// абзаца над строкой просвет. Буквы с хвостами при подобранном размере
+    /// уходили бы под рамку, а текст прыгал бы вниз, стоит набрать в нём
+    /// «№». Строка поднимается на место обычной.
+    /// </summary>
+    private void RaiseParagraph(PdfObj obj)
+    {
+        var normal = mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_dict_gets(obj, "AP"), "N");
+        if (mupdf.mupdf.pdf_is_stream(normal) == 0)
+            return;
+        var stream = LookStream(obj);
+        if (ParagraphLook.Read(stream) is not { Size: > 0 } paragraph)
+            return;
+        // Ось y абзаца смотрит вниз: вверх — в минус.
+        var shift = Encoding.ASCII.GetBytes($"\n1 0 0 1 0 {MuPdfContent.Num(-paragraph.Size * ParagraphDrop)} cm");
+        var raised = new byte[stream.Length + shift.Length];
+        stream.AsSpan(0, paragraph.After).CopyTo(raised);
+        shift.CopyTo(raised.AsSpan(paragraph.After));
+        stream.AsSpan(paragraph.After).CopyTo(raised.AsSpan(paragraph.After + shift.Length));
+        WriteLook(normal, raised);
+    }
+
+    /// <summary>Новое содержимое — в поток внешнего вида.</summary>
+    private void WriteLook(PdfObj normal, byte[] stream)
+    {
+        mupdf.mupdf.pdf_dict_dels(normal, "Filter");
+        mupdf.mupdf.pdf_dict_dels(normal, "DecodeParms");
+        using var buffer = MuPdfInterop.Buffer(stream);
+        mupdf.mupdf.pdf_update_stream(_doc, normal, buffer, 0);
+    }
+
+    /// <summary>
+    /// Вид поля, текст которого MuPDF сверстал абзацем, а не написал строкой
+    /// сам: так он поступает с текстом, где есть знак вне латиницы,
+    /// греческого и кириллицы, и с полем со своим стилем. Такой вид
+    /// начинается переворотом оси y, за ним — отсечение и текст.
+    /// </summary>
+    /// <param name="After">Место в потоке сразу за переворотом.</param>
+    /// <param name="Size">Размер шрифта, которым текст начинается.</param>
+    private readonly record struct ParagraphLook(int After, double Size)
+    {
+        public static ParagraphLook? Read(byte[] stream)
+        {
+            var after = -1;
+            foreach (var op in PdfContentLexer.Operations(stream))
+            {
+                if (after >= 0)
+                {
+                    if (op.Operator == "Tf" && op.Operands.Length == 2)
+                        return new ParagraphLook(after, PdfContentValues.Number(stream, op.Operands[1]));
+                    continue;
+                }
+                // Обычная строка — текст без переворота.
+                if (op.Operator == "BT")
+                    return null;
+                if (op.Operator == "cm" && op.Operands.Length == 6 &&
+                    Is(op.Operands[0], 1) && Is(op.Operands[1], 0) && Is(op.Operands[2], 0) && Is(op.Operands[3], -1))
+                    after = op.End;
+            }
+            return null;
+
+            bool Is(ContentToken operand, double value) => Math.Abs(PdfContentValues.Number(stream, operand) - value) < 1e-6;
+        }
     }
 
     // ----- Список: отметка выбранных строк -----
@@ -268,10 +517,7 @@ internal sealed partial class MuPdfFormSession
         stream.AsSpan(0, layout.TextStart).CopyTo(marked);
         Encoding.ASCII.GetBytes(marks.ToString(), marked.AsSpan(layout.TextStart));
         stream.AsSpan(layout.TextStart).CopyTo(marked.AsSpan(layout.TextStart + marks.Length));
-        mupdf.mupdf.pdf_dict_dels(normal, "Filter");
-        mupdf.mupdf.pdf_dict_dels(normal, "DecodeParms");
-        using var buffer = MuPdfInterop.Buffer(marked);
-        mupdf.mupdf.pdf_update_stream(_doc, normal, buffer, 0);
+        WriteLook(normal, marked);
     }
 
     /// <summary>

@@ -976,4 +976,164 @@ public sealed class FormLookTests : IAsyncLifetime
 
         Assert.Equal([null], LookFonts(assembled).Values);
     }
+
+    // ----- Текст со знаками вне обычных наборов и поля со своим стилем -----
+
+    // Латиницу, греческий и кириллицу движок пишет в поле сам и размер к полю
+    // подбирает. Текст с любым другим знаком («Ł», «№») он верстает как абзац:
+    // размер — по высоте поля, а не вошедшее в строку уходит на следующую,
+    // под рамку. Так же свёрстано поле со своим стилем (/DS).
+    private const string PolishLine = "Łukasz Kowalczyk, ul. Długa 15, 80-831 Gdańsk, Polska, tel. 123 456 789";
+    private const string PlainLine = "Lukasz Kowalczyk, ul. Dluga 15, 80-831 Gdansk, Polska, tel. 123 456 789";
+    private const string AnySize = "/DA (/Helv 0 Tf 0 g)";
+
+    /// <summary>
+    /// Написанное в прямоугольнике страницы на бумаге (без подсветки полей и
+    /// курсора): края от первой до последней тёмной точки, пункты, y сверху.
+    /// </summary>
+    private static async Task<(double Left, double Top, double Right, double Bottom)> PaperInkBoxAsync(
+        IPdfDocumentHandle doc, double x0, double y0, double x1, double y1)
+    {
+        var image = await doc.RenderPageForPrintAsync(0, 800, 400, 0, PrintContentOptions.Default, None);
+        int left = int.MaxValue, right = -1, top = int.MaxValue, bottom = -1;
+        for (var y = (int)(y0 * 2); y < (int)(y1 * 2); y++)
+        for (var x = (int)(x0 * 2); x < (int)(x1 * 2); x++)
+        {
+            var i = y * image.Stride + x * 4;
+            if (image.Bgra[i] > 110 || image.Bgra[i + 1] > 110 || image.Bgra[i + 2] > 110)
+                continue;
+            (left, right) = (Math.Min(left, x), Math.Max(right, x));
+            (top, bottom) = (Math.Min(top, y), Math.Max(bottom, y));
+        }
+        Assert.True(right >= 0, "в прямоугольнике пусто");
+        return (left / 2.0, top / 2.0, (right + 1) / 2.0, (bottom + 1) / 2.0);
+    }
+
+    /// <summary>Строка PDF с любыми знаками (UTF-16).</summary>
+    private static string Unicode(string text) =>
+        "<FEFF" + Convert.ToHexString(System.Text.Encoding.BigEndianUnicode.GetBytes(text)) + ">";
+
+    private async Task FillAsync(IPdfDocumentHandle doc, double y, string text)
+    {
+        await doc.FormClickAsync(0, 0, FieldX, y, None);
+        await TypeAsync(doc, text);
+        await doc.FormKillFocusAsync(None);
+    }
+
+    [Fact]
+    public async Task A_Long_Text_With_A_Letter_Beyond_The_Common_Sets_Shrinks_To_Its_Field_Like_Any_Other()
+    {
+        var path = WriteTwoFields($"/FT /Tx /T (text) /F 4 {AnySize}", $"/FT /Tx /T (other) /F 4 {AnySize}");
+        var saved = Beside(path, "saved.pdf");
+        byte[] shown;
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await FillAsync(doc, UpperY, PolishLine);
+            await FillAsync(doc, LowerY, PlainLine);
+
+            // Строка видна целиком — такой же ширины и высоты, что и без «Ł».
+            var (width, height) = await PaperInkAsync(doc, UpperY);
+            var usual = await PaperInkAsync(doc, LowerY);
+            Assert.InRange(width, usual.Width * 0.93, usual.Width * 1.02);
+            Assert.InRange(height, usual.Height * 0.85, usual.Height * 1.2);
+
+            shown = await PaperPictureAsync(doc);
+            await doc.SaveCurrentAsync(saved, None);
+        }
+
+        // В файле то же, что на экране, а размер поле по-прежнему подбирает само.
+        await using var again = await _engine.OpenAsync(saved, null, None);
+        Assert.Equal(shown, await PaperPictureAsync(again));
+        Assert.Equal("/Helv 0 Tf 0 g", FieldText(saved, "DA"));
+        Assert.Contains(PolishLine, TextWithFields(saved));
+    }
+
+    [Fact]
+    public async Task A_Short_Text_With_Such_A_Letter_Is_As_Large_As_Any_Other()
+    {
+        var path = WriteTwoFields($"/FT /Tx /T (text) /F 4 {AnySize}", $"/FT /Tx /T (other) /F 4 {AnySize}");
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.True(await doc.InitFormsAsync(None));
+        await FillAsync(doc, UpperY, "Łukasz");
+        await FillAsync(doc, LowerY, "Lukasz");
+
+        var (width, height) = await PaperInkAsync(doc, UpperY);
+        var usual = await PaperInkAsync(doc, LowerY);
+        Assert.InRange(width, usual.Width * 0.97, usual.Width * 1.03);
+        Assert.InRange(height, usual.Height * 0.95, usual.Height * 1.05);
+    }
+
+    [Fact]
+    public async Task A_Text_With_Such_A_Letter_Fits_A_Field_Turned_On_Its_Side()
+    {
+        // Два узких высоких поля, текст в них идёт снизу вверх.
+        const string turned = "/FT /Tx /F 4 /MK << /R 90 >> " + AnySize;
+        var path = WriteForm([$"/Rect [50 20 80 180] /T (text) {turned}", $"/Rect [150 20 180 180] /T (other) {turned}"]);
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.True(await doc.InitFormsAsync(None));
+        await doc.FormClickAsync(0, 0, 65, 100, None);
+        await TypeAsync(doc, "Łukasz Kowalczyk, ul. Długa 15, Gdańsk");
+        await doc.FormClickAsync(0, 0, 165, 100, None);
+        await TypeAsync(doc, "Lukasz Kowalczyk, ul. Dluga 15, Gdansk");
+        await doc.FormKillFocusAsync(None);
+
+        var text = await PaperInkBoxAsync(doc, 51, 21, 79, 179);
+        var usual = await PaperInkBoxAsync(doc, 151, 21, 179, 179);
+        Assert.InRange(text.Bottom - text.Top, (usual.Bottom - usual.Top) * 0.93, (usual.Bottom - usual.Top) * 1.02);
+        Assert.InRange(text.Right - text.Left, (usual.Right - usual.Left) * 0.85, (usual.Right - usual.Left) * 1.2);
+    }
+
+    [Fact]
+    public async Task A_Text_With_Such_A_Letter_Stands_In_A_Field_Of_Cells_As_In_A_Plain_One()
+    {
+        // По клеткам движок расставляет только обычный текст; такой встаёт
+        // в поле строкой — того же размера и на том же месте, что в поле без клеток.
+        var path = WriteTwoFields($"/FT /Tx /T (text) /F 4 /Ff 16777216 /MaxLen 10 {AnySize}", $"/FT /Tx /T (other) /F 4 {AnySize}");
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.True(await doc.InitFormsAsync(None));
+        await FillAsync(doc, UpperY, "ŁÓDŹ 12345");
+        await FillAsync(doc, LowerY, "ŁÓDŹ 12345");
+
+        var text = await PaperInkBoxAsync(doc, 52, UpperY - 14, 348, UpperY + 14);
+        var usual = await PaperInkBoxAsync(doc, 52, LowerY - 14, 348, LowerY + 14);
+        Assert.Equal(usual.Right - usual.Left, text.Right - text.Left, 1.0);
+        Assert.Equal(usual.Top - LowerY, text.Top - UpperY, 1.0);
+        Assert.Equal(usual.Bottom - LowerY, text.Bottom - UpperY, 1.0);
+    }
+
+    [Fact]
+    public async Task A_Long_Drop_Down_Choice_With_Such_A_Letter_Fits_Its_Field_Too()
+    {
+        var path = WriteTwoFields(
+            $"/FT /Ch /Ff 131072 /T (list) /F 4 {AnySize} /Opt [[(a) (-)] [(b) {Unicode(PolishLine)}]]",
+            $"/FT /Ch /Ff 131072 /T (other) /F 4 {AnySize} /Opt [[(a) (-)] [(b) ({PlainLine})]]");
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.True(await doc.InitFormsAsync(None));
+        await doc.SetFormComboSelectionAsync(0, 0, FieldX, UpperY, 1, None);
+        await doc.SetFormComboSelectionAsync(0, 0, FieldX, LowerY, 1, None);
+        await doc.FormKillFocusAsync(None);
+
+        var (width, height) = await PaperInkAsync(doc, UpperY);
+        var usual = await PaperInkAsync(doc, LowerY);
+        Assert.InRange(width, usual.Width * 0.93, usual.Width * 1.02);
+        Assert.InRange(height, usual.Height * 0.85, usual.Height * 1.2);
+    }
+
+    [Fact]
+    public async Task A_Text_In_A_Field_With_A_Style_Of_Its_Own_Stands_In_The_Middle_Whatever_The_Size_Entry()
+    {
+        const string style = "/DS (font: Helvetica 12pt; color:#000000)";
+        var path = WriteTwoFields($"/FT /Tx /T (text) /F 4 {AnySize} {style}", $"/FT /Tx /T (other) /F 4 /DA (/Helv 12 Tf 0 g) {style}");
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.True(await doc.InitFormsAsync(None));
+        await FillAsync(doc, UpperY, "Hxg");
+        await FillAsync(doc, LowerY, "Hxg");
+
+        // Поля одной высоты: буквы стоят в них на одной высоте и одного размера.
+        var text = await PaperInkBoxAsync(doc, 52, UpperY - 14, 348, UpperY + 14);
+        var usual = await PaperInkBoxAsync(doc, 52, LowerY - 14, 348, LowerY + 14);
+        Assert.InRange(text.Top - UpperY, usual.Top - LowerY - 0.75, usual.Top - LowerY + 0.75);
+        Assert.InRange(text.Bottom - UpperY, usual.Bottom - LowerY - 0.75, usual.Bottom - LowerY + 0.75);
+    }
 }

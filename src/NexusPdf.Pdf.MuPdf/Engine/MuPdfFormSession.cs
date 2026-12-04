@@ -163,6 +163,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
     /// <param name="option">Номер выбранного пункта списка, если значение взято из него; -1 — найти по значению.</param>
     internal void SetFieldValue(FormWidget widget, string value, int option = -1)
     {
+        var before = MuPdfFormFields.Value(widget.Obj);
         if (widget.Kind is PdfFormFieldKind.ComboBox or PdfFormFieldKind.ListBox)
         {
             var exports = MuPdfFormFields.OptionExports(widget.Obj);
@@ -182,14 +183,13 @@ internal sealed partial class MuPdfFormSession : IDisposable
             });
         }
         else
-        {
-            var secret = IsPassword(widget.Obj) ? MuPdfFormFields.Value(widget.Obj) : null;
             mupdf.mupdf.pdf_set_field_value(_doc, widget.Obj, value, 1);
-            if (secret != null && secret != MuPdfFormFields.Value(widget.Obj))
-            {
-                _touched.Add(widget.Name);
+        var isNew = before != MuPdfFormFields.Value(widget.Obj);
+        if (isNew)
+        {
+            _touched.Add(widget.Name);
+            if (IsPassword(widget.Obj))
                 _typedPasswords.Add(widget.Name);
-            }
         }
         Changed(widget);
         if (_focus != null && _editing && widget.Name == _focus.Name)
@@ -801,26 +801,39 @@ internal sealed partial class MuPdfFormSession : IDisposable
         {
             if (Identity(mupdf.mupdf.pdf_annot_obj(annot)) != target)
                 continue;
-            using var options = new FzStextOptions(0);
-            // Знаки внешнего вида в пространстве страницы MuPDF.
-            using var stext = new FzStextPage(annot, options);
-            for (var block = stext.m_internal.first_block; block != null; block = block.next)
+            foreach (var c in LookChars(annot))
             {
-                if (block.type != 0) continue;
-                using var wrapper = new FzStextBlock(block);
-                for (var line = wrapper.begin().__deref__().m_internal; line != null; line = line.next)
-                {
-                    for (var ch = line.first_char; ch != null; ch = ch.next)
-                    {
-                        var q = ch.quad;
-                        var (l, t, r, b) = page.PageToUser.ApplyRect(
-                            Math.Min(q.ul.x, q.ll.x), Math.Min(q.ul.y, q.ur.y),
-                            Math.Max(q.ur.x, q.lr.x), Math.Max(q.ll.y, q.lr.y));
-                        result.Add(new AppearanceChar(l, r, b, t));
-                    }
-                }
+                var (l, t, r, b) = page.PageToUser.ApplyRect(
+                    Math.Min(c.UlX, c.LlX), Math.Min(c.UlY, c.UrY), Math.Max(c.UrX, c.LrX), Math.Max(c.LlY, c.LrY));
+                result.Add(new AppearanceChar(l, r, b, t));
             }
             break;
+        }
+        return result;
+    }
+
+    /// <summary>Знак внешнего вида в пространстве страницы MuPDF: углы его рамки и размер шрифта.</summary>
+    private readonly record struct LookChar(
+        double UlX, double UlY, double UrX, double UrY, double LlX, double LlY, double LrX, double LrY, double Size);
+
+    /// <summary>Знаки внешнего вида поля по порядку.</summary>
+    private static List<LookChar> LookChars(PdfAnnot annot)
+    {
+        var result = new List<LookChar>();
+        using var options = new FzStextOptions(0);
+        using var stext = new FzStextPage(annot, options);
+        for (var block = stext.m_internal.first_block; block != null; block = block.next)
+        {
+            if (block.type != 0) continue;
+            using var wrapper = new FzStextBlock(block);
+            for (var line = wrapper.begin().__deref__().m_internal; line != null; line = line.next)
+            {
+                for (var ch = line.first_char; ch != null; ch = ch.next)
+                {
+                    var q = ch.quad;
+                    result.Add(new LookChar(q.ul.x, q.ul.y, q.ur.x, q.ur.y, q.ll.x, q.ll.y, q.lr.x, q.lr.y, ch.size));
+                }
+            }
         }
         return result;
     }
