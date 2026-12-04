@@ -140,6 +140,8 @@ internal sealed unsafe class MuPdfSource : IDisposable
     private readonly bool _pointerAcquired;
     // Буфер держит указатель на отображение: живёт столько же, сколько документ.
     private readonly FzBuffer _buffer;
+    // Второй документ над тем же буфером (см. Reopen): буфер и байты — родителя.
+    private readonly MuPdfSource? _parent;
 
     public FzDocument Document { get; }
     public PdfDocument Pdf { get; }
@@ -149,8 +151,10 @@ internal sealed unsafe class MuPdfSource : IDisposable
     public int Authentication { get; }
 
     private MuPdfSource(MemoryMappedFile? map, MemoryMappedViewAccessor? view, bool pointerAcquired,
-        FzBuffer buffer, FzDocument document, PdfDocument pdf, long length, int authentication)
+        FzBuffer buffer, FzDocument document, PdfDocument pdf, long length, int authentication,
+        MuPdfSource? parent = null)
     {
+        _parent = parent;
         _map = map;
         _view = view;
         _pointerAcquired = pointerAcquired;
@@ -253,10 +257,45 @@ internal sealed unsafe class MuPdfSource : IDisposable
         return (document, pdf, auth);
     }
 
+    /// <summary>
+    /// Ещё один документ над теми же байтами — в том виде, в каком файл был
+    /// открыт. Нужен, чтобы записать изменения, не трогая открытый документ
+    /// (см. <see cref="MuPdfWriter"/>). Живёт не дольше этого источника.
+    /// </summary>
+    public MuPdfSource Reopen(string? password)
+    {
+        var (document, pdf, auth) = OpenBuffer(_buffer, password);
+        return new MuPdfSource(null, null, false, _buffer, document, pdf, Length, auth, this);
+    }
+
+    /// <summary>Исходные байты файла — основа для дописывания ревизии.</summary>
+    public void CopyTo(Stream output)
+    {
+        if (_parent != null)
+        {
+            _parent.CopyTo(output);
+            return;
+        }
+        if (_view != null)
+        {
+            var buffer = new byte[1 << 20];
+            for (long offset = 0; offset < Length; offset += buffer.Length)
+            {
+                var count = (int)Math.Min(buffer.Length, Length - offset);
+                _view.ReadArray(offset, buffer, 0, count);
+                output.Write(buffer, 0, count);
+            }
+            return;
+        }
+        output.Write(MuPdfInterop.Bytes(_buffer));
+    }
+
     public void Dispose()
     {
         Pdf.Dispose();
         Document.Dispose();
+        if (_parent != null)
+            return; // буфер принадлежит родителю
         _buffer.Dispose();
         if (_pointerAcquired)
             _view!.SafeMemoryMappedViewHandle.ReleasePointer();
