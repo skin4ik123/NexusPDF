@@ -986,6 +986,38 @@ internal static class Program
         await ClickFormsButtonAsync("FormsRailButton");
         Require(!form.IsFormMode && !_main.ViewModel.IsGroupForms, "A busy document cannot enter filling or show a misleading Forms toolbar");
         form.IsBusy = false;
+
+        // An editable list: the click places the caret and shows the items as hints;
+        // the user's own text is kept.
+        var comboFixture = NexusPdf.PdfEngineTests.PdfFixture.WriteComboFieldToTemp("combo.pdf", "city", editable: true, "One", "Two");
+        var comboPath = Path.Combine(_output, "editable-combo.pdf");
+        File.Copy(comboFixture, comboPath, overwrite: true);
+        Directory.Delete(Path.GetDirectoryName(comboFixture)!, recursive: true);
+        await _main.ViewModel.OpenFilesAsync(new[] { comboPath });
+        var comboForm = _main.ViewModel.ActiveDocument!;
+        await comboForm.DetectFormsAsync();
+        DocumentViewModel.FormComboRequest? shownCombo = null;
+        comboForm.FormComboRequested += (_, request) => shownCombo = request;
+        await comboForm.FillFieldAtAsync(comboForm.Pages[0], 250, 172, 1);
+        Require(shownCombo is { Combo.IsEditable: true } && comboForm.HasActiveFormPage,
+            "Clicking an editable list shows its items and places the caret in it");
+        await WaitForReaderAsync();
+        Capture(_main, "main-editable-combo");
+        foreach (var character in "Riga") await comboForm.FormCharAsync(character, 1);
+        await comboForm.ReleaseFormFieldAsync(1);
+        var comboValues = await comboForm.Document.PrimaryHandle.GetFormFieldValuesAsync(0, CancellationToken.None);
+        Require(comboValues.Any(field => field.Name == "city" && field.Value == "Riga"),
+            "An editable list takes the user's own text, not only its items");
+        Require(comboForm.IsDirty, "Typing into an editable list marks the form as changed");
+        await comboForm.EscapeFormAsync(1);
+        Require(!comboForm.IsFormMode, "Escape after releasing the list exits filling");
+        await _main.ViewModel.SaveCommand.ExecuteAsync(null);
+        Require(!comboForm.IsDirty, "Saving the edited list clears its unsaved state");
+        await using (var savedCombo = await _services.Engine.OpenAsync(comboPath, null, CancellationToken.None))
+        {
+            Require((await savedCombo.GetFormFieldValuesAsync(0, CancellationToken.None))
+                .Any(field => field.Name == "city" && field.Value == "Riga"), "The typed list value is in the saved file");
+        }
         _main.ViewModel.ActiveDocument = _document;
     }
 

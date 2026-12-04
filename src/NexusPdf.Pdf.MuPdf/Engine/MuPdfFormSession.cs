@@ -25,6 +25,10 @@ internal sealed class MuPdfFormSession : IDisposable
     private readonly PdfDocument _doc;
     private readonly int _formType;
     private readonly HashSet<int> _dirtyPages = new();
+    // Виджеты по полному имени поля: в большой анкете общее поле (номер
+    // документа внизу каждой страницы) — сотня виджетов, и полный перебор
+    // документа на каждое из них превращал уход из поля в секунды ожидания.
+    private Dictionary<string, List<FormWidget>>? _widgetsByName;
     private MuPdfXfaHybrid? _xfa;
     private MuPdfFormScripting? _scripts;
     private bool _scriptsTried;
@@ -187,10 +191,43 @@ internal sealed class MuPdfFormSession : IDisposable
     }
 
     /// <summary>Все виджеты поля (поле может стоять на нескольких страницах).</summary>
-    internal List<FormWidget> WidgetsOf(string fieldName) =>
-        fieldName.Length == 0
-            ? []
-            : MuPdfFormFields.AllWidgets(_doc).Where(w => w.Name == fieldName).ToList();
+    internal List<FormWidget> WidgetsOf(string fieldName)
+    {
+        if (fieldName.Length == 0)
+            return [];
+        if (_widgetsByName == null || !StillInPlace(fieldName))
+            _widgetsByName = IndexWidgets();
+        return _widgetsByName.TryGetValue(fieldName, out var widgets) ? [.. widgets] : [];
+    }
+
+    private Dictionary<string, List<FormWidget>> IndexWidgets()
+    {
+        var index = new Dictionary<string, List<FormWidget>>(StringComparer.Ordinal);
+        foreach (var widget in MuPdfFormFields.AllWidgets(_doc))
+        {
+            var name = widget.Name;
+            if (name.Length == 0) continue;
+            if (!index.TryGetValue(name, out var list))
+                index[name] = list = [];
+            list.Add(widget);
+        }
+        return index;
+    }
+
+    /// <summary>Запомненные виджеты поля стоят там же, где были (страницы и /Annots не менялись).</summary>
+    private bool StillInPlace(string fieldName)
+    {
+        if (!_widgetsByName!.TryGetValue(fieldName, out var widgets))
+            return true;
+        foreach (var widget in widgets)
+        {
+            if (widget.Page >= mupdf.mupdf.pdf_count_pages(_doc) ||
+                MuPdfFormFields.WidgetAt(_doc, widget.Page, widget.AnnotIndex) is not { } now ||
+                Identity(now.Obj) != Identity(widget.Obj))
+                return false;
+        }
+        return true;
+    }
 
     /// <summary>Действие над загруженным виджетом (API MuPDF, которому нужна аннотация страницы).</summary>
     internal void WithAnnot(FormWidget widget, Action<PdfAnnot> action)
@@ -410,8 +447,11 @@ internal sealed class MuPdfFormSession : IDisposable
         if (selected < 0)
             selected = labels.IndexOf(value);
         var (left, top, width, height) = Displayed(pageIndex, extraQuarterTurns, widget.Rect);
+        // В список с флагом Edit можно вписать своё: щелчок ставит в него
+        // курсор, а пункты остаются подсказкой.
         return new PdfComboInfo(labels, selected, left, top, width, height,
-            widget.Kind == PdfFormFieldKind.ListBox);
+            widget.Kind == PdfFormFieldKind.ListBox,
+            IsEditable: !widget.IsReadOnly && IsTextEditable(widget));
     }
 
     public void SetComboSelection(int pageIndex, int extraQuarterTurns, double xPt, double yPt, int optionIndex)
