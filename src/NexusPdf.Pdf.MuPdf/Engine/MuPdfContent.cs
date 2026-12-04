@@ -100,6 +100,37 @@ internal static class MuPdfContent
     }
 
     /// <summary>
+    /// Всё содержимое страницы — одним новым потоком. Новый объект, а не
+    /// правка старого: поток содержимого бывает общим у нескольких страниц.
+    /// </summary>
+    public static void Replace(PdfDocument doc, PdfObj pageObj, byte[] data) =>
+        mupdf.mupdf.pdf_dict_puts(pageObj, "Contents", AddFlateStream(doc, null, data));
+
+    /// <summary>
+    /// Отрисовка куска содержимого с ресурсами страницы, не трогая документ:
+    /// поток кладётся во временный пустой документ, а шрифты, картинки и формы
+    /// берутся из ресурсов живого.
+    /// </summary>
+    public static void Run(PdfDocument doc, PdfObj resources, byte[] content, FzDevice device, FzMatrix ctm,
+        string usage, FzCookie cookie)
+    {
+        using var scratch = mupdf.mupdf.pdf_create_document();
+        using var buffer = MuPdfInterop.Buffer(content);
+        var stream = mupdf.mupdf.pdf_add_stream(scratch, buffer, mupdf.mupdf.pdf_new_dict(scratch, 1), 0);
+        using var colorspaces = mupdf.mupdf.fz_new_default_colorspaces();
+        var processor = mupdf.mupdf.pdf_new_run_processor(doc, device, ctm, -1, usage, null, colorspaces, cookie, null, null);
+        try
+        {
+            mupdf.mupdf.pdf_process_contents(processor, doc, resources, stream, cookie, null);
+            mupdf.mupdf.pdf_close_processor(processor);
+        }
+        finally
+        {
+            processor.Dispose();
+        }
+    }
+
+    /// <summary>
     /// Ресурсы страницы, которые можно править: свой словарь страницы (не
     /// унаследованный от дерева и не общий с другими страницами).
     /// </summary>
