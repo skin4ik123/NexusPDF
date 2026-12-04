@@ -315,7 +315,7 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
         if (over == null)
             return RenderPage(page, width, height, extraQuarterTurns, RenderContent.Screen, null, transparent);
         using var marks = over.LoadPage(0);
-        PrepareFormsForRender(marks);
+        over.PrepareFormsForRender(marks);
         return RenderPage(page, width, height, extraQuarterTurns, RenderContent.Screen, null, transparent, marks);
     }
 

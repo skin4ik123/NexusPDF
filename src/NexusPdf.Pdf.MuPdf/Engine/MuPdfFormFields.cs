@@ -197,4 +197,71 @@ internal static class MuPdfFormFields
             result.Add(mupdf.mupdf.pdf_choice_field_option(obj, 1, i) ?? "");
         return result;
     }
+
+    /// <summary>
+    /// Номер пункта списка с этим значением; -1 — такого пункта нет (в список
+    /// вписан свой текст). Пункты с одинаковым значением различает /I.
+    /// </summary>
+    public static int SelectedOption(PdfObj obj, string value)
+    {
+        var exports = OptionExports(obj);
+        var marked = mupdf.mupdf.pdf_dict_get_inheritable(obj, mupdf.mupdf.pdf_new_name("I"));
+        if (mupdf.mupdf.pdf_is_array(marked) != 0 && mupdf.mupdf.pdf_array_len(marked) == 1)
+        {
+            var index = mupdf.mupdf.pdf_array_get(marked, 0);
+            if (mupdf.mupdf.pdf_is_int(index) != 0 && mupdf.mupdf.pdf_to_int(index) is var i &&
+                i >= 0 && i < exports.Count && exports[i] == value)
+                return i;
+        }
+        return exports.IndexOf(value);
+    }
+
+    /// <summary>
+    /// Номера выбранных пунктов списка по возрастанию (в списке с выбором
+    /// нескольких строк значение — массив).
+    /// </summary>
+    public static List<int> SelectedOptions(PdfObj obj)
+    {
+        var exports = OptionExports(obj);
+        var value = mupdf.mupdf.pdf_dict_get_inheritable(obj, mupdf.mupdf.pdf_new_name("V"));
+        var values = new List<string>();
+        if (mupdf.mupdf.pdf_is_array(value) != 0)
+        {
+            for (var i = 0; i < mupdf.mupdf.pdf_array_len(value); i++)
+                values.Add(mupdf.mupdf.pdf_to_text_string(mupdf.mupdf.pdf_array_get(value, i)) ?? "");
+        }
+        else if (!MuPdfInterop.IsNull(value))
+        {
+            values.Add(Value(obj));
+        }
+
+        // Номера (/I) различают пункты с одинаковым значением — если сходятся со значениями.
+        var marked = mupdf.mupdf.pdf_dict_get_inheritable(obj, mupdf.mupdf.pdf_new_name("I"));
+        if (values.Count > 0 && mupdf.mupdf.pdf_is_array(marked) != 0 && mupdf.mupdf.pdf_array_len(marked) == values.Count)
+        {
+            var numbers = Enumerable.Range(0, values.Count)
+                .Select(i => mupdf.mupdf.pdf_to_int(mupdf.mupdf.pdf_array_get(marked, i)))
+                .ToList();
+            if (numbers.All(n => n >= 0 && n < exports.Count) &&
+                numbers.Select(n => exports[n]).Order(StringComparer.Ordinal)
+                    .SequenceEqual(values.Order(StringComparer.Ordinal)))
+                return [.. numbers.Distinct().Order()];
+        }
+
+        var chosen = new SortedSet<int>();
+        foreach (var v in values)
+        {
+            var index = exports.IndexOf(v);
+            if (index >= 0)
+                chosen.Add(index);
+        }
+        return [.. chosen];
+    }
+
+    /// <summary>То, что человек видит в списке при этом значении: название пункта либо само значение.</summary>
+    public static string ChoiceLabel(PdfObj obj, string value)
+    {
+        var index = SelectedOption(obj, value);
+        return index < 0 ? value : OptionLabels(obj)[index];
+    }
 }

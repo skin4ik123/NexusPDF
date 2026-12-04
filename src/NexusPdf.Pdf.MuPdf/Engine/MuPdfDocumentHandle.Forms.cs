@@ -153,9 +153,15 @@ internal sealed partial class MuPdfDocumentHandle
 
     /// <summary>
     /// Внешний вид полей, значения которых менялись, — по текущему значению:
-    /// MuPDF перерисовывает только изменённые поля.
+    /// перерисовываются только изменённые поля.
     /// </summary>
-    private static void PrepareFormsForRender(MuPdfPage page) => mupdf.mupdf.pdf_update_page(page.Pdf);
+    private void PrepareFormsForRender(MuPdfPage page)
+    {
+        if (_forms != null)
+            _forms.UpdateLooks(page.Pdf);
+        else
+            mupdf.mupdf.pdf_update_page(page.Pdf);
+    }
 
     /// <summary>Подсветка полей в режиме заполнения и курсор ввода — только на экране.</summary>
     private void DrawFormDecorations(MuPdfPage page, FzPixmap pixmap, Affine pageToPixels, RenderContent content)

@@ -8,11 +8,6 @@ namespace NexusPdf.PdfEngineTests;
 /// </summary>
 public sealed class FormLookTests : IAsyncLifetime
 {
-    private const string Catalog =
-        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R] /DA (/Helv 12 Tf 0 g) " +
-        "/DR << /Font << /Helv 6 0 R >> >> >> >>";
-    private const string Pages = "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 400 200] >>";
-    private const string Page = "<< /Type /Page /Parent 2 0 R /Resources << >> /Annots [4 0 R 5 0 R] >>";
     private const string Helvetica = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
 
     private IPdfRenderEngine _engine = null!;
@@ -25,26 +20,356 @@ public sealed class FormLookTests : IAsyncLifetime
 
     public async Task DisposeAsync() => await _engine.DisposeAsync();
 
-    /// <summary>Два поля страницы 400×200: верхнее [50 130 350 160] и нижнее [50 40 350 70].</summary>
-    private static string WriteTwoFields(string upper, string lower) => RawPdf.Write(Catalog, Pages, Page,
-        $"<< /Type /Annot /Subtype /Widget /Rect [50 130 350 160] /P 3 0 R {upper} >>",
-        $"<< /Type /Annot /Subtype /Widget /Rect [50 40 350 70] /P 3 0 R {lower} >>",
-        Helvetica);
+    /// <summary>Страница 400×200 с виджетами — объекты с пятого; <paramref name="extra"/> — объекты после них.</summary>
+    /// <param name="acroForm">Дополнительные записи словаря формы.</param>
+    /// <param name="fields">Поля формы, если это не сами виджеты.</param>
+    private static string WriteForm(string[] widgets, string acroForm = "", string? fields = null, params string[] extra)
+    {
+        var refs = string.Join(" ", widgets.Select((_, i) => $"{5 + i} 0 R"));
+        return RawPdf.Write(
+        [
+            $"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [{fields ?? refs}] /DA (/Helv 12 Tf 0 g) " +
+            $"/DR << /Font << /Helv 4 0 R >> >> {acroForm} >> >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 400 200] >>",
+            $"<< /Type /Page /Parent 2 0 R /Resources << >> /Annots [{refs}] >>",
+            Helvetica,
+            .. widgets.Select(w => $"<< /Type /Annot /Subtype /Widget /P 3 0 R {w} >>"),
+            .. extra,
+        ]);
+    }
+
+    /// <summary>Два поля: верхнее [50 130 350 160] и нижнее [50 40 350 70].</summary>
+    private static string WriteTwoFields(string upper, string lower, string acroForm = "") =>
+        WriteForm([$"/Rect [50 130 350 160] {upper}", $"/Rect [50 40 350 70] {lower}"], acroForm);
+
+    /// <summary>Одно поле, поставленное на страницу дважды, на те же места: значение хранит общий родитель.</summary>
+    private static string WriteFieldTwice(string field) => WriteForm(
+        ["/Rect [50 130 350 160] /F 4 /Parent 7 0 R", "/Rect [50 40 350 70] /F 4 /Parent 7 0 R"],
+        fields: "7 0 R", extra: $"<< {field} /Kids [5 0 R 6 0 R] >>");
+
+    /// <summary>Одно высокое поле [50 40 350 160]: восемь строк текста в 12 пунктов.</summary>
+    private static string WriteTallField(string field) => WriteForm([$"/Rect [50 40 350 160] /F 4 {field}"]);
 
     // Середины полей в отображаемых координатах (y сверху).
     private const double FieldX = 200, UpperY = 55, LowerY = 145;
+
+    private static readonly CancellationToken None = CancellationToken.None;
+
+    private static string Beside(string path, string name) => Path.Combine(Path.GetDirectoryName(path)!, name);
+
+    private static async Task<string?> ValueAsync(IPdfDocumentHandle doc, string field) =>
+        (await doc.GetFormFieldValuesAsync(0, None)).FirstOrDefault(v => v.Name == field)?.Value;
+
+    private static async Task TypeAsync(IPdfDocumentHandle doc, string text)
+    {
+        foreach (var c in text)
+            await doc.FormCharAsync(c, None);
+    }
+
+    /// <summary>
+    /// Ширина написанного в поле, пункты: от первой до последней тёмной точки
+    /// внутри его рамки (растр 2 точки на пункт). 0 — в поле пусто.
+    /// </summary>
+    private static async Task<double> InkWidthAsync(IPdfDocumentHandle doc, double middleY)
+    {
+        var image = await doc.RenderPageAsync(0, 800, 400, 0, None);
+        int first = int.MaxValue, last = -1;
+        for (var y = (int)(middleY - 13) * 2; y < (int)(middleY + 13) * 2; y++)
+        for (var x = 52 * 2; x < 348 * 2; x++)
+        {
+            var i = y * image.Stride + x * 4;
+            if (image.Bgra[i] > 110 || image.Bgra[i + 1] > 110 || image.Bgra[i + 2] > 110)
+                continue;
+            first = Math.Min(first, x);
+            last = Math.Max(last, x);
+        }
+        return last < 0 ? 0 : (last - first + 1) / 2.0;
+    }
+
+    /// <summary>Цвет точки страницы на бумаге (без подсветки полей режима заполнения).</summary>
+    private static async Task<(int R, int G, int B)> PaperAsync(IPdfDocumentHandle doc, double xPt, double yPt)
+    {
+        var image = await doc.RenderPageForPrintAsync(0, 800, 400, 0, PrintContentOptions.Default, None);
+        var i = (int)(yPt * 2) * image.Stride + (int)(xPt * 2) * 4;
+        return (image.Bgra[i + 2], image.Bgra[i + 1], image.Bgra[i]);
+    }
+
+    private static bool IsMarked((int R, int G, int B) colour) => colour.B > colour.R + 30 && colour.R < 215;
+
+    /// <summary>Запись поля сохранённого файла — числами; null — записи нет.</summary>
+    private static int[]? FieldNumbers(string path, string key)
+    {
+        using var doc = mupdf.mupdf.pdf_open_document(path);
+        var field = mupdf.mupdf.pdf_array_get(
+            mupdf.mupdf.pdf_dict_getp(mupdf.mupdf.pdf_trailer(doc), "Root/AcroForm/Fields"), 0);
+        var value = mupdf.mupdf.pdf_dict_gets(field, key);
+        if (mupdf.mupdf.pdf_is_int(value) != 0)
+            return [mupdf.mupdf.pdf_to_int(value)];
+        if (mupdf.mupdf.pdf_is_array(value) == 0)
+            return null;
+        return [.. Enumerable.Range(0, mupdf.mupdf.pdf_array_len(value))
+            .Select(i => mupdf.mupdf.pdf_to_int(mupdf.mupdf.pdf_array_get(value, i)))];
+    }
+
+    // Список стран: в данные идёт код, человек видит название.
+    // Ширина в Helvetica 12: «UA» — 17 пт, «Ukraine» — 41, «PL» — 15, «Poland» — 37.
+    private const string Countries = "/FT /Ch /Opt [[(UA) (Ukraine)] [(PL) (Poland)]]";
+    private const int Combo = 1 << 17, Edit = 1 << 18;
 
     [Fact]
     public async Task A_Field_Kept_Off_The_Screen_Offers_Nothing_To_Click()
     {
         // /F 36 — «не показывать, но печатать»: на экране такого поля нет.
         var path = WriteTwoFields("/FT /Tx /T (shown) /F 4", "/FT /Tx /T (paper) /F 36");
-        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
-        Assert.True(await doc.InitFormsAsync(CancellationToken.None));
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.True(await doc.InitFormsAsync(None));
 
-        var area = Assert.Single(await doc.GetFormFieldAreasAsync(0, 0, CancellationToken.None));
+        var area = Assert.Single(await doc.GetFormFieldAreasAsync(0, 0, None));
 
         Assert.True(area.Contains(FieldX, UpperY));
-        Assert.Equal(PdfFormFieldKind.Unknown, await doc.FormClickAsync(0, 0, FieldX, LowerY, CancellationToken.None));
+        Assert.Equal(PdfFormFieldKind.Unknown, await doc.FormClickAsync(0, 0, FieldX, LowerY, None));
+    }
+
+    // ----- Выпадающий список -----
+
+    [Theory]
+    [InlineData("")]
+    // Форма просит программу просмотра рисовать поля заново при каждом открытии.
+    [InlineData("/NeedAppearances true")]
+    public async Task A_Chosen_Item_Shows_Its_Name_Not_Its_Data_Code(string acroForm)
+    {
+        var path = WriteTwoFields($"{Countries} /Ff {Combo} /T (country) /F 4", "/FT /Tx /T (other) /F 4", acroForm);
+        var saved = Beside(path, "saved.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.SetFormComboSelectionAsync(0, 0, FieldX, UpperY, 0, None);
+            await doc.FormKillFocusAsync(None);
+
+            Assert.InRange(await InkWidthAsync(doc, UpperY), 36, 44);
+            // Страница рисуется не один раз: название остаётся.
+            Assert.InRange(await InkWidthAsync(doc, UpperY), 36, 44);
+            Assert.Equal("UA", await ValueAsync(doc, "country"));
+            await doc.SaveCurrentAsync(saved, None);
+        }
+
+        await using var again = await _engine.OpenAsync(saved, null, None);
+        Assert.Equal("UA", await ValueAsync(again, "country"));
+        if (acroForm.Length == 0)
+            Assert.InRange(await InkWidthAsync(again, UpperY), 36, 44);
+    }
+
+    [Fact]
+    public async Task A_Field_Placed_Twice_Shows_The_Name_In_Both_Places()
+    {
+        var path = WriteFieldTwice($"{Countries} /Ff {Combo} /T (country)");
+        var saved = Beside(path, "saved.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.SetFormComboSelectionAsync(0, 0, FieldX, UpperY, 0, None);
+            await doc.FormKillFocusAsync(None);
+
+            Assert.InRange(await InkWidthAsync(doc, UpperY), 36, 44);
+            Assert.InRange(await InkWidthAsync(doc, LowerY), 36, 44);
+            await doc.SaveCurrentAsync(saved, None);
+        }
+
+        await using var again = await _engine.OpenAsync(saved, null, None);
+        // Значение — код пункта, и только он: название осталось рисунком.
+        Assert.Equal(["UA", "UA"], (await again.GetFormFieldValuesAsync(0, None)).Select(v => v.Value));
+        Assert.InRange(await InkWidthAsync(again, LowerY), 36, 44);
+    }
+
+    [Fact]
+    public async Task Choosing_The_Same_Item_Again_Keeps_The_Look_From_The_File()
+    {
+        // Вид поля нарисовал автор файла (здесь — красной плашкой): пока выбор
+        // тот же, перерисовывать его незачем.
+        var path = WriteForm(
+            [$"/Rect [50 130 350 160] /F 4 {Countries} /Ff {Combo} /T (country) /V (UA) /AP << /N 6 0 R >>"],
+            extra: RawPdf.Form("1 0 0 rg 0 0 300 30 re f", "[0 0 300 30]"));
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.True(await doc.InitFormsAsync(None));
+        Assert.Equal((255, 0, 0), await PaperAsync(doc, FieldX, UpperY));
+
+        await doc.SetFormComboSelectionAsync(0, 0, FieldX, UpperY, 0, None);
+        await doc.FormKillFocusAsync(None);
+
+        Assert.Equal((255, 0, 0), await PaperAsync(doc, FieldX, UpperY));
+    }
+
+    [Fact]
+    public async Task Another_Item_Replaces_The_Name_Shown_Before()
+    {
+        var path = WriteTwoFields($"{Countries} /Ff {Combo} /T (country) /F 4", "/FT /Tx /T (other) /F 4");
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.True(await doc.InitFormsAsync(None));
+        await doc.SetFormComboSelectionAsync(0, 0, FieldX, UpperY, 0, None);
+        await doc.FormKillFocusAsync(None);
+        Assert.InRange(await InkWidthAsync(doc, UpperY), 39, 44);
+
+        await doc.SetFormComboSelectionAsync(0, 0, FieldX, UpperY, 1, None);
+        await doc.FormKillFocusAsync(None);
+
+        Assert.Equal("PL", await ValueAsync(doc, "country"));
+        Assert.InRange(await InkWidthAsync(doc, UpperY), 33, 38.5);
+    }
+
+    [Fact]
+    public async Task A_Typed_Item_Name_Is_Stored_As_That_Item()
+    {
+        var path = WriteTwoFields($"{Countries} /Ff {Combo | Edit} /T (country) /F 4", "/FT /Tx /T (other) /F 4");
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.True(await doc.InitFormsAsync(None));
+
+        Assert.Equal(PdfFormFieldKind.ComboBox, await doc.FormClickAsync(0, 0, FieldX, UpperY, None));
+        await TypeAsync(doc, "Poland");
+        await doc.FormKillFocusAsync(None);
+
+        Assert.Equal("PL", await ValueAsync(doc, "country"));
+        Assert.InRange(await InkWidthAsync(doc, UpperY), 33, 38.5);
+    }
+
+    [Fact]
+    public async Task Editing_A_Chosen_Item_Starts_From_The_Name_On_The_Page()
+    {
+        var path = WriteTwoFields($"{Countries} /Ff {Combo | Edit} /T (country) /F 4", "/FT /Tx /T (other) /F 4");
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.True(await doc.InitFormsAsync(None));
+        await doc.SetFormComboSelectionAsync(0, 0, FieldX, UpperY, 0, None);
+        await doc.FormKillFocusAsync(None);
+
+        // Щелчок в поле и Backspace: стирается последняя буква названия, а не кода.
+        await doc.FormClickAsync(0, 0, FieldX, UpperY, None);
+        await doc.FormKeyDownAsync(0x23, false, None); // End
+        await doc.FormCharAsync('\b', None);
+        await doc.FormKillFocusAsync(None);
+
+        Assert.Equal("Ukrain", await ValueAsync(doc, "country"));
+    }
+
+    // ----- Список -----
+
+    // Строки списка в поле [50 40 350 160] идут сверху через 13,4 пт: середина
+    // строки k на экране — у 51,6 + 13,4·k пунктов от верха страницы.
+    private static double LineY(int line) => 51.6 + 13.392 * line;
+
+    private const string Colours = "/FT /Ch /T (colour) /Opt [(Red) (Green) (Blue) (Black)]";
+
+    [Fact]
+    public async Task The_Chosen_Line_Of_A_List_Is_Marked()
+    {
+        var path = WriteTallField(Colours);
+        var saved = Beside(path, "saved.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.SetFormComboSelectionAsync(0, 0, FieldX, 100, 2, None);
+            await doc.FormKillFocusAsync(None);
+
+            Assert.True(IsMarked(await PaperAsync(doc, 300, LineY(2))), "выбранная строка должна быть отмечена");
+            Assert.Equal((255, 255, 255), await PaperAsync(doc, 300, LineY(1)));
+            Assert.Equal((255, 255, 255), await PaperAsync(doc, 300, LineY(3)));
+            await doc.SaveCurrentAsync(saved, None);
+        }
+
+        await using var again = await _engine.OpenAsync(saved, null, None);
+        Assert.Equal("Blue", await ValueAsync(again, "colour"));
+        Assert.True(IsMarked(await PaperAsync(again, 300, LineY(2))), "отметка должна дойти до файла");
+        Assert.Equal((255, 255, 255), await PaperAsync(again, 300, LineY(0)));
+    }
+
+    [Fact]
+    public async Task Another_Line_Takes_The_Mark_Over()
+    {
+        var path = WriteTallField(Colours);
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.True(await doc.InitFormsAsync(None));
+        await doc.SetFormComboSelectionAsync(0, 0, FieldX, 100, 2, None);
+        await doc.SetFormComboSelectionAsync(0, 0, FieldX, 100, 0, None);
+        await doc.FormKillFocusAsync(None);
+
+        Assert.True(IsMarked(await PaperAsync(doc, 300, LineY(0))));
+        Assert.Equal((255, 255, 255), await PaperAsync(doc, 300, LineY(2)));
+    }
+
+    [Fact]
+    public async Task A_Long_Item_Wrapped_Onto_Two_Lines_Does_Not_Shift_The_Mark()
+    {
+        // Первый пункт не помещается в ширину поля и занимает две строки;
+        // второй — латиница с кириллицей, разными шрифтами.
+        const string longItem = "The quick brown fox jumps over the lazy dog and keeps running far away";
+        var second = "feff" + string.Concat("Second второй".Select(c => ((int)c).ToString("x4")));
+        var path = WriteTallField($"/FT /Ch /T (item) /Opt [({longItem}) <{second}> (Third)]");
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.True(await doc.InitFormsAsync(None));
+
+        await doc.SetFormComboSelectionAsync(0, 0, FieldX, 100, 1, None);
+        await doc.FormKillFocusAsync(None);
+
+        Assert.True(IsMarked(await PaperAsync(doc, 300, LineY(2))), "отмечена третья строка — второй пункт");
+        Assert.Equal((255, 255, 255), await PaperAsync(doc, 300, LineY(1)));
+        Assert.Equal((255, 255, 255), await PaperAsync(doc, 300, LineY(3)));
+    }
+
+    [Fact]
+    public async Task A_List_Placed_Twice_Shows_Its_Items_And_The_Mark_In_Both_Places()
+    {
+        // Пункты записаны у общего родителя двух виджетов.
+        var path = WriteFieldTwice(Colours);
+        var saved = Beside(path, "saved.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.SetFormComboSelectionAsync(0, 0, FieldX, UpperY, 0, None);
+            await doc.FormKillFocusAsync(None);
+            await doc.SaveCurrentAsync(saved, None);
+        }
+
+        await using var again = await _engine.OpenAsync(saved, null, None);
+        // Первая строка поля высотой 30 пт: её середина на 3,4 пт выше середины поля.
+        Assert.True(IsMarked(await PaperAsync(again, 300, UpperY - 3.4)));
+        Assert.True(IsMarked(await PaperAsync(again, 300, LowerY - 3.4)));
+        Assert.InRange(await InkWidthAsync(again, LowerY), 15, 40);
+        Assert.Equal(["Red", "Red"], (await again.GetFormFieldValuesAsync(0, None)).Select(v => v.Value));
+    }
+
+    [Fact]
+    public async Task A_Line_Chosen_Below_The_Visible_Part_Comes_Into_View()
+    {
+        var names = string.Join(" ", Enumerable.Range(1, 20).Select(i => $"(Item {i})"));
+        var path = WriteTallField($"/FT /Ch /T (item) /Opt [{names}]");
+        var saved = Beside(path, "saved.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.SetFormComboSelectionAsync(0, 0, FieldX, 100, 15, None);
+            await doc.FormKillFocusAsync(None);
+            await doc.SaveCurrentAsync(saved, None);
+        }
+
+        await using var again = await _engine.OpenAsync(saved, null, None);
+        // В поле помещается восемь строк: выбранная шестнадцатая — последняя из них.
+        Assert.True(IsMarked(await PaperAsync(again, 300, LineY(7))), "выбранная строка должна быть видна и отмечена");
+        Assert.Equal([8], FieldNumbers(saved, "TI"));
+    }
+
+    [Fact]
+    public async Task The_List_Of_Chosen_Lines_In_The_File_Follows_The_Choice()
+    {
+        // Файл хранит выбор дважды: значением (/V) и номерами строк (/I).
+        // Acrobat верит номерам — со старыми номерами он показал бы прежний выбор.
+        var path = WriteTallField(Colours + " /V (Red) /I [0]");
+        var saved = Beside(path, "saved.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.SetFormComboSelectionAsync(0, 0, FieldX, 100, 2, None);
+            await doc.FormKillFocusAsync(None);
+            await doc.SaveCurrentAsync(saved, None);
+        }
+
+        Assert.Equal([2], FieldNumbers(saved, "I"));
     }
 }
