@@ -137,6 +137,9 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
     /// фон, содержимое, затем аннотации и поля — каждая аннотация решается
     /// отдельно по своим флагам, документ ради картинки не меняется.
     /// </summary>
+    /// <summary>Самая тонкая линия на экране, в пикселях.</summary>
+    private const float ScreenMinLineWidthPx = 1.0f;
+
     internal RenderedPageImage RenderPage(MuPdfPage page, int width, int height, int extraQuarterTurns,
         RenderContent content, ISet<int>? hiddenAnnotations, bool transparent = false, MuPdfPage? over = null)
     {
@@ -151,8 +154,18 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
             pixmap.fz_clear_pixmap();
         else
             pixmap.fz_clear_pixmap_with_value(255);
-        using (var device = mupdf.mupdf.fz_new_draw_device(Affine.Identity.ToFz(), pixmap))
+        // Тонкие линии бланков и таблиц (0,25–0,5 пт) при обычном масштабе
+        // тоньше пикселя, и MuPDF рисует их бледно-серыми — форма выглядит
+        // выцветшей. На экране линия не тоньше пикселя, как у Acrobat
+        // («Усиление тонких линий») и прежнего движка; в печать и экспорт
+        // идёт точная толщина.
+        var minLineWidth = mupdf.mupdf.fz_graphics_min_line_width();
+        if (!content.ForOutput)
+            mupdf.mupdf.fz_set_graphics_min_line_width(ScreenMinLineWidthPx);
+        using (var draw = mupdf.mupdf.fz_new_draw_device(Affine.Identity.ToFz(), pixmap))
+        using (var thin = content.ForOutput ? null : new MuPdfThinLineDevice(draw))
         {
+            FzDevice device = (FzDevice?)thin ?? draw;
             var matrix = ctm.ToFz();
             try
             {
@@ -176,7 +189,9 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
             finally
             {
                 mupdf.mupdf.fz_close_device(device);
+                mupdf.mupdf.fz_set_graphics_min_line_width(minLineWidth);
             }
+            thin?.ThrowIfFailed();
         }
         DrawFormDecorations(page, pixmap, ctm, content);
         var image = ToImage(pixmap, width, height);
