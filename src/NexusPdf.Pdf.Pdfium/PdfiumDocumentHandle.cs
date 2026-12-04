@@ -828,6 +828,7 @@ internal sealed partial class PdfiumDocumentHandle : IPdfDocumentHandle
         var textLength = 0;
         double dpiSum = 0;
         var dpiSamples = 0;
+        var scanPages = 0;
 
         for (var p = 0; p < sampled; p++)
         {
@@ -850,6 +851,8 @@ internal sealed partial class PdfiumDocumentHandle : IPdfDocumentHandle
                     }
                 }
 
+                var pageArea = Math.Max(1.0, (double)fpdfview.FPDF_GetPageWidthF(page) * fpdfview.FPDF_GetPageHeightF(page));
+                var covered = false;
                 var objects = fpdf_edit.FPDFPageCountObjects(page);
                 for (var i = 0; i < objects; i++)
                 {
@@ -858,21 +861,26 @@ internal sealed partial class PdfiumDocumentHandle : IPdfDocumentHandle
                         fpdf_edit.FPDFPageObjGetType(obj) != 3) // FPDF_PAGEOBJ_IMAGE
                         continue;
                     images++;
+                    var matrix = new FS_MATRIX_();
+                    if (fpdf_edit.FPDFPageObjGetMatrix(obj, matrix) == 0)
+                        continue;
+                    var widthPt = Math.Sqrt((double)matrix.A * matrix.A + (double)matrix.B * matrix.B);
+                    var heightPt = Math.Sqrt((double)matrix.C * matrix.C + (double)matrix.D * matrix.D);
+                    if (widthPt * heightPt >= 0.8 * pageArea)
+                        covered = true;
                     if (dpiSamples >= 20)
                         continue;
 
                     var meta = new FPDF_IMAGEOBJ_METADATA();
                     if (fpdf_edit.FPDFImageObjGetImageMetadata(obj, page, meta) == 0)
                         continue;
-                    var matrix = new FS_MATRIX_();
-                    if (fpdf_edit.FPDFPageObjGetMatrix(obj, matrix) == 0)
-                        continue;
-                    var widthPt = Math.Sqrt((double)matrix.A * matrix.A + (double)matrix.B * matrix.B);
                     if (widthPt < 1 || meta.Width < 1)
                         continue;
                     dpiSum += meta.Width / (widthPt / 72.0);
                     dpiSamples++;
                 }
+                if (covered)
+                    scanPages++;
             }
             finally
             {
@@ -881,7 +889,7 @@ internal sealed partial class PdfiumDocumentHandle : IPdfDocumentHandle
         }
 
         return new PdfImageSummary(
-            sampled, images, textLength, dpiSamples > 0 ? dpiSum / dpiSamples : 0);
+            sampled, images, textLength, dpiSamples > 0 ? dpiSum / dpiSamples : 0, scanPages);
     }
 
     public Task<string> GetPageTextAsync(int pageIndex, CancellationToken ct)

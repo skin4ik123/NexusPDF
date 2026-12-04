@@ -165,8 +165,12 @@ public sealed record TextObjectReplacement(
 /// <param name="Images">Изображений на них.</param>
 /// <param name="TextLength">Символов текста на них же.</param>
 /// <param name="AverageImageDpi">Среднее фактическое разрешение изображений.</param>
+/// <param name="ScanPages">
+/// Страниц, где картинка закрывает почти весь лист. Скан узнаётся по ней, а не
+/// по отсутствию текста: у скана после OCR текста полно (невидимого).
+/// </param>
 public sealed record PdfImageSummary(
-    int SampledPages, int Images, int TextLength, double AverageImageDpi);
+    int SampledPages, int Images, int TextLength, double AverageImageDpi, int ScanPages = 0);
 
 public sealed record PdfImageObject(
     int ObjectIndex,
@@ -529,9 +533,6 @@ public sealed record PdfDocumentMetadata(
     string Producer,
     string CreationDate,
     string ModDate);
-
-/// <summary>Итог пересжатия изображений: сколько картинок пересжато и сколько пропущено (прозрачность, факсовые кодеки, низкий DPI).</summary>
-public sealed record ImageRecompressStats(int Recompressed, int Skipped);
 
 /// <summary>Страница будущего PDF из изображения: растр BGRA32 и итоговый размер страницы в пунктах.</summary>
 public sealed record ImagePageSpec(

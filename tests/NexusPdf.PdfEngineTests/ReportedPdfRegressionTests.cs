@@ -146,7 +146,6 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
         for (var pass = 0; pass < 3; pass++)
         {
             await tools.ProcessInPlaceAsync(document, plan, dir,
-                (pixels, width, height, choice) => Jpeg(pixels, width, height, choice.Quality),
                 null, CancellationToken.None);
             AssertVisible(await document.RenderLogicalPageAsync(0, 120, 160, CancellationToken.None));
         }
@@ -349,7 +348,6 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
         for (var pass = 0; pass < 3; pass++)
         {
             await tools.ProcessInPlaceAsync(document, plan, dir,
-                (bgra, w, h, choice) => Jpeg(bgra, w, h, choice.Quality),
                 null, CancellationToken.None);
             var image = await document.RenderLogicalPageAsync(0, width, height, CancellationToken.None);
             var paper = image.Bgra[20 * image.Stride + 160 * 4];
@@ -370,7 +368,6 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
         for (var pass = 0; pass < 3; pass++)
         {
             await tools.ProcessInPlaceAsync(document, plan, dir,
-                (bgra, w, h, choice) => Jpeg(bgra, w, h, choice.Quality),
                 null, CancellationToken.None);
             var page = document.Session.Model.Pages[0];
             var handle = document.Handles[page.SourceId];
@@ -455,7 +452,7 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Structure_Only_Fallback_Does_Not_Invoke_The_Image_Encoder()
+    public async Task Without_MuPdf_Structure_Only_Works_And_Image_Compression_Is_Refused()
     {
         var dir = NewDir();
         var source = Path.Combine(dir, "source.pdf");
@@ -463,14 +460,20 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
             new ImagePageSpec(Pixels(600, 800), 600, 800, 300, 400)
         }, source, CancellationToken.None);
         await using var document = await OpenedDocument.OpenAsync(_pdfium, source, null, CancellationToken.None);
+        // Без MuPDF «только структура» всё равно работает (qpdf), а сжатие
+        // картинок честно отказывает вместо прежнего запасного пути.
         var tools = new DocumentToolsService(_pdfium, _qpdf, _qpdf);
-        byte[] RejectEncoding(byte[] bgra, int w, int h, ImageEncodingChoice choice) =>
-            throw new InvalidOperationException("Structure-only processing invoked the JPEG encoder.");
         await tools.ProcessInPlaceAsync(document,
             new ProcessingPlan(Compress: new PdfCompressionRequest(100, 35, true, false), OptimizeStructure: true),
-            dir, RejectEncoding, null, CancellationToken.None);
+            dir, null, CancellationToken.None);
         await tools.CompressImagesCopyAsync(document, Path.Combine(dir, "copy.pdf"),
-            100, 35, RejectEncoding, CancellationToken.None, structureOnly: true);
+            new PdfCompressionRequest(100, 35, StructureOnly: true, SubsetFonts: false), CancellationToken.None);
+        await Assert.ThrowsAsync<PdfEngineException>(() => tools.CompressImagesCopyAsync(document,
+            Path.Combine(dir, "images.pdf"),
+            new PdfCompressionRequest(100, 35, StructureOnly: false, SubsetFonts: false), CancellationToken.None));
+        await Assert.ThrowsAsync<PdfEngineException>(() => tools.ProcessInPlaceAsync(document,
+            new ProcessingPlan(Compress: new PdfCompressionRequest(100, 35, false, false)),
+            dir, null, CancellationToken.None));
         AssertVisible(await document.RenderLogicalPageAsync(0, 120, 160, CancellationToken.None));
     }
 
@@ -500,7 +503,7 @@ public sealed class ReportedPdfRegressionTests : IAsyncLifetime
         var tools = new DocumentToolsService(_pdfium, _qpdf, _qpdf, new FailingCompression());
         await Assert.ThrowsAsync<PdfEngineException>(() => tools.ProcessInPlaceAsync(document,
             new ProcessingPlan(Compress: new PdfCompressionRequest(100, 35, false, false)), dir,
-            (bgra, w, h, choice) => Jpeg(bgra, w, h, choice.Quality), null, CancellationToken.None));
+            null, CancellationToken.None));
         Assert.Same(originalModel, document.Session.Model);
         Assert.False(document.Session.IsDirty);
         Assert.Equal(original, File.ReadAllBytes(source));

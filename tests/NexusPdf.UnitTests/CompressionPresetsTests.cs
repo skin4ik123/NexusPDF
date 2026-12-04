@@ -26,6 +26,27 @@ public sealed class CompressionPresetsTests
     }
 
     [Fact]
+    public void A_Scan_With_An_Ocr_Text_Layer_Is_Still_A_Scan()
+    {
+        // Невидимый текст OCR — тысячи символов, но лист целиком картинка.
+        var ocr = new DocumentImageProfile(Pages: 10, ImagesOnSampledPages: 10, TextLengthOnSampledPages: 25000,
+            SampledPages: 10, AverageImageDpi: 300, ScanPages: 10);
+        Assert.True(ocr.LooksScanned);
+        Assert.Equal(CompressionPresets.Resolve(CompressionPresetKind.Smart, Scan(300)),
+            CompressionPresets.Resolve(CompressionPresetKind.Smart, ocr));
+    }
+
+    [Fact]
+    public void Careful_Mode_And_High_Custom_Quality_Keep_Scans_As_Pictures()
+    {
+        Assert.False(CompressionPresets.Resolve(CompressionPresetKind.Quality, Scan(300)).ScanText);
+        Assert.False(CompressionPresets.Resolve(CompressionPresetKind.Custom, Scan(300), 150, 90).ScanText);
+        Assert.True(CompressionPresets.Resolve(CompressionPresetKind.Custom, Scan(300), 150, 75).ScanText);
+        Assert.True(CompressionPresets.Resolve(CompressionPresetKind.Smart, Scan(300)).ScanText);
+        Assert.True(CompressionPresets.Resolve(CompressionPresetKind.Aggressive, Scan(300)).ScanText);
+    }
+
+    [Fact]
     public void A_Text_Document_Without_Images_Is_Not_A_Scan()
     {
         var text = new DocumentImageProfile(10, 0, 20000, 10, 0);

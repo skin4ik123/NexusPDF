@@ -715,18 +715,6 @@ public sealed class PdfiumRenderEngine : IPdfRenderEngine
     public Task CreateImageDocumentAsync(IReadOnlyList<ImagePageSpec> pages, string targetPath, CancellationToken ct) =>
         _thread.InvokeAsync(() => CreateImageDocumentCore(pages, targetPath), ct);
 
-    public Task<ImageRecompressStats> RecompressImagesAsync(
-        string sourcePath, string? password, string targetPath, double targetDpi,
-        EncodeImage encode, CancellationToken ct) =>
-        RecompressImagesAsync(sourcePath, password, targetPath, targetDpi, 75, encode, ct);
-
-    public Task<ImageRecompressStats> RecompressImagesAsync(
-        string sourcePath, string? password, string targetPath, double targetDpi,
-        int quality, EncodeImage encode, CancellationToken ct) =>
-        _thread.InvokeAsync(
-            () => PdfiumImageRecompressor.RecompressCore(
-                sourcePath, password, targetPath, targetDpi, quality, encode, ct), ct);
-
     public Task<ScanEnhanceStats> EnhanceScansAsync(
         string sourcePath, string? password, string targetPath,
         ScanEnhanceOptions options, IProgress<int>? progress, CancellationToken ct) =>

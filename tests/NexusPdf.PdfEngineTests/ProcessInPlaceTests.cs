@@ -89,7 +89,7 @@ public sealed class ProcessInPlaceTests : IAsyncLifetime
         var result = await Tools.ProcessInPlaceAsync(
             document,
             new ProcessingPlan(new ScanEnhanceOptions(LevelBackground: true), null, false),
-            dir, ImageEncoder, null, CancellationToken.None);
+            dir, null, CancellationToken.None);
 
         Assert.Equal(2, result.PageCount);
         Assert.Equal(2, document.Session.Model.Pages.Count);
@@ -113,7 +113,7 @@ public sealed class ProcessInPlaceTests : IAsyncLifetime
         await Tools.ProcessInPlaceAsync(
             document,
             new ProcessingPlan(new ScanEnhanceOptions(LevelBackground: true), null, false),
-            dir, ImageEncoder, null, CancellationToken.None);
+            dir, null, CancellationToken.None);
         Assert.NotEqual(before[0].SourceId, document.Session.Model.Pages[0].SourceId);
 
         Assert.True(document.Session.History.CanUndo);
@@ -145,7 +145,7 @@ public sealed class ProcessInPlaceTests : IAsyncLifetime
         await using (var a = await OpenedDocument.OpenAsync(_pdfium, pathA, null, CancellationToken.None))
         {
             var r = await Tools.ProcessInPlaceAsync(
-                a, new ProcessingPlan(enhance, null, false), dir, ImageEncoder, null, CancellationToken.None);
+                a, new ProcessingPlan(enhance, null, false), dir, null, CancellationToken.None);
             CleanedOnly = r.BytesAfter;
         }
 
@@ -154,7 +154,7 @@ public sealed class ProcessInPlaceTests : IAsyncLifetime
         await using (var b = await OpenedDocument.OpenAsync(_pdfium, pathB, null, CancellationToken.None))
         {
             var r = await Tools.ProcessInPlaceAsync(
-                b, new ProcessingPlan(enhance, compress, false), dir, ImageEncoder, null, CancellationToken.None);
+                b, new ProcessingPlan(enhance, compress, false), dir, null, CancellationToken.None);
             cleanedAndCompressed = r.BytesAfter;
         }
 
@@ -173,7 +173,7 @@ public sealed class ProcessInPlaceTests : IAsyncLifetime
         await using var document = await OpenedDocument.OpenAsync(_pdfium, path, null, CancellationToken.None);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Tools.ProcessInPlaceAsync(document, new ProcessingPlan(), dir, ImageEncoder, null, CancellationToken.None));
+            Tools.ProcessInPlaceAsync(document, new ProcessingPlan(), dir, null, CancellationToken.None));
     }
 
     /// <summary>Обработанный документ сохраняется в настоящий читаемый PDF.</summary>
@@ -190,7 +190,7 @@ public sealed class ProcessInPlaceTests : IAsyncLifetime
                 document,
                 new ProcessingPlan(new ScanEnhanceOptions(LevelBackground: true),
                     new PdfCompressionRequest(150, 75, false, true), _qpdf.IsAvailable),
-                dir, ImageEncoder, null, CancellationToken.None);
+                dir, null, CancellationToken.None);
             await new SaveService(_pdfium).SaveAsAsync(document, saved, keepBackup: false, CancellationToken.None);
         }
 
@@ -201,27 +201,5 @@ public sealed class ProcessInPlaceTests : IAsyncLifetime
         var render = await reopened.RenderPageAsync(0, 400, 560, 0, CancellationToken.None);
         var corner = render.Bgra[((long)20 * 400 + 20) * 4];
         Assert.True(corner > 235, $"Бумага осталась серой: {corner}.");
-    }
-
-    /// <summary>Кодек запасного пути: JPEG через System.Drawing (в тестах нет WPF).</summary>
-    private static byte[] ImageEncoder(byte[] bgra, int width, int height, ImageEncodingChoice choice)
-    {
-        using var bitmap = new System.Drawing.Bitmap(
-            width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        var data = bitmap.LockBits(
-            new System.Drawing.Rectangle(0, 0, width, height),
-            System.Drawing.Imaging.ImageLockMode.WriteOnly,
-            System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        System.Runtime.InteropServices.Marshal.Copy(bgra, 0, data.Scan0, bgra.Length);
-        bitmap.UnlockBits(data);
-
-        using var stream = new MemoryStream();
-        var codec = System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders()
-            .First(c => c.FormatID == System.Drawing.Imaging.ImageFormat.Jpeg.Guid);
-        using var parameters = new System.Drawing.Imaging.EncoderParameters(1);
-        parameters.Param[0] = new System.Drawing.Imaging.EncoderParameter(
-            System.Drawing.Imaging.Encoder.Quality, (long)choice.Quality);
-        bitmap.Save(stream, codec, parameters);
-        return stream.ToArray();
     }
 }

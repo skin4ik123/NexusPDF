@@ -99,7 +99,7 @@ qpdf, правка в редакторе без редактора) скрыва
 | O-01 | OCR, 16 языковых пакетов | `RecognizeText` | Verified | движок и язык выбираются в окне; тесты: текст ищется, растр не изменился, каждый пакет прогоняется на реальном скане |
 | O-02 | Печать | `PrintActive` | Verified with limitations | автотестов нет (нужен драйвер), ручной прогон |
 | O-03 | Оптимизация без потерь | `OptimizeCopy` | Verified | тесты qpdf |
-| O-04 | Сжатие с потерями | `CompressImages` | Verified with limitations | пропускает прозрачные, 1-битные, CCITT/JBIG2/JPX |
+| O-04 | Сжатие с потерями | `CompressImages` | Verified with limitations | пропускает прозрачные, 1-битные, CCITT/JBIG2/JPX; сканы — слои/CCITT G4 (MuPdfScanCompressionTests) |
 | O-05 | Экспорт в PNG/JPEG | `ExportImages` | Verified | тесты DPI и поворотов |
 | O-06 | Извлечение текста | `ExtractText` | Verified | тесты порядка страниц |
 | O-07 | PDF из изображений | `CreateFromImages` | Verified | тесты попиксельной заливки |

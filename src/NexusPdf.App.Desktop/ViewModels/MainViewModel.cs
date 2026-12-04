@@ -1130,13 +1130,31 @@ public sealed partial class MainViewModel : ObservableObject
                 NexusPdf.Ux.DocumentImageProfile.SampleLimit, CancellationToken.None);
             return new NexusPdf.Ux.DocumentImageProfile(
                 doc.Document.PrimaryHandle.Info.PageCount, summary.Images, summary.TextLength,
-                summary.SampledPages, summary.AverageImageDpi);
+                summary.SampledPages, summary.AverageImageDpi, summary.ScanPages);
         }
         catch (Exception ex)
         {
             Log.Warning(ex, "Не удалось разобрать документ перед сжатием");
             return NexusPdf.Ux.DocumentImageProfile.Unknown;
         }
+    }
+
+    /// <summary>
+    /// Чем стали картинки: у сканов текст и фон хранятся с разной плотностью,
+    /// и пользователь видит обе, а не одну цифру из настроек.
+    /// </summary>
+    private static string DescribeImages(PdfCompressionImageReport? images)
+    {
+        if (images is not { IsEmpty: false }) return "";
+        var parts = new List<string>();
+        var scans = images.LayeredScans + images.BilevelScans;
+        if (scans > 0)
+            parts.Add(images.BackgroundDpi.IsEmpty
+                ? Loc.F("OptimizeImagesScansText", scans, images.TextDpi)
+                : Loc.F("OptimizeImagesScans", scans, images.TextDpi, images.BackgroundDpi));
+        if (images.Pictures > 0)
+            parts.Add(Loc.F("OptimizeImagesPictures", images.Pictures, images.PictureDpi));
+        return parts.Count == 0 ? "" : " " + string.Join(" ", parts);
     }
 
     private static string FormatSize(long bytes) =>
@@ -1207,7 +1225,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             var result = await _services.Tools.ProcessInPlaceAsync(
                 doc.Document, plan, NexusPdf.Infrastructure.AppPaths.ProcessedFolder,
-                ImageEncoder.EncodeChosen, progress, ct);
+                progress, ct);
 
             // Документ переехал на обработанный источник: список страниц,
             // миниатюры и растровый кэш смотрят на прежний файл и обязаны
@@ -1215,7 +1233,8 @@ public sealed partial class MainViewModel : ObservableObject
             doc.ReloadAfterProcessing();
 
             doc.StatusText = result.BytesAfter < result.BytesBefore
-                ? Loc.F("OptimizeDocDone", FormatSize(result.BytesBefore), FormatSize(result.BytesAfter))
+                ? Loc.F("OptimizeDocDone", FormatSize(result.BytesBefore), FormatSize(result.BytesAfter)) +
+                  DescribeImages(result.Images)
                 : Loc.F("OptimizeDoneNoGain", FormatSize(result.BytesAfter));
             Log.Information(
                 "Обработка документа: {Before} → {After} байт, выровнено {Straight}, пятен {Speckles}, картинок пересжато {Images}, структура {Structure}",

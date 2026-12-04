@@ -147,4 +147,19 @@ public sealed class ImageCodecChooserTests
         // Выигрыш в доли процента не стоит потери качества.
         Assert.False(ImageCodecChooser.IsWorthReplacing(100_000, 99_000));
     }
+
+    [Fact]
+    public void Graphics_Probe_Works_On_Packed_Rgb_And_Grey()
+    {
+        const int w = 200, h = 100;
+        var flat = new byte[w * h * 3];
+        for (var i = 0; i < flat.Length; i += 3) flat[i] = (byte)(i / 3 % w < 100 ? 30 : 220);
+        Assert.True(ImageCodecChooser.LooksLikeGraphics(flat, w, h, 3));
+
+        var noise = new byte[w * h];
+        uint seed = 9;
+        for (var i = 0; i < noise.Length; i++) { seed = seed * 1664525 + 1013904223; noise[i] = (byte)(seed >> 24); }
+        Assert.False(ImageCodecChooser.LooksLikeGraphics(noise, w, h, 1));
+        Assert.False(ImageCodecChooser.LooksLikeGraphics(new byte[10], w, h, 1)); // короткий буфер
+    }
 }

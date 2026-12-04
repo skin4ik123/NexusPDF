@@ -9,8 +9,10 @@ public sealed record OptimizeResult(long BytesBefore, long BytesAfter);
 
 /// <param name="Recompressed">Сколько изображений пересжато (0 — движок не считает поштучно).</param>
 /// <param name="KeptOriginal">Выигрыша не вышло, поэтому копия равна исходнику.</param>
+/// <param name="Images">Чем стали картинки (сканы слоями, 1-бит, фото и их DPI).</param>
 public sealed record CompressImagesResult(
-    long BytesBefore, long BytesAfter, int Recompressed, int Skipped, bool KeptOriginal = false);
+    long BytesBefore, long BytesAfter, int Recompressed, int Skipped, bool KeptOriginal = false,
+    PdfCompressionImageReport? Images = null);
 
 /// <summary>
 /// Операции над документом, требующие структурного движка (qpdf):
@@ -38,6 +40,20 @@ public sealed partial class DocumentToolsService
 
     /// <summary>Доступно ли сжатие через отдельный движок (MuPDF).</summary>
     public bool HasCompressionEngine => _compression?.IsAvailable == true;
+
+    /// <summary>
+    /// Изображения сжимает только MuPDF. Без него честный отказ: прежний
+    /// запасной путь не умел ни сканы, ни шрифты и давал другой результат.
+    /// </summary>
+    private void ThrowIfCannotCompressImages(PdfCompressionRequest request)
+    {
+        if (request.StructureOnly || _compression?.IsAvailable == true)
+            return;
+        var reason = _compression?.UnavailableReason;
+        throw new PdfEngineException(string.IsNullOrWhiteSpace(reason)
+            ? "Сжатие изображений недоступно: не найден движок MuPDF."
+            : reason);
+    }
 
     public bool IsAvailable => _structure.IsAvailable && _security.IsAvailable;
 
@@ -182,15 +198,14 @@ public sealed partial class DocumentToolsService
 
     /// <summary>
     /// Копия текущего состояния документа со сжатыми изображениями, урезанными
-    /// шрифтами и пересобранной структурой. Основной движок — MuPDF; без него
-    /// работает запасной путь на PDFium, где кодек JPEG даёт вызывающий слой.
+    /// шрифтами и пересобранной структурой — всё делает MuPDF за один проход.
+    /// Режим «только структура» без MuPDF выполняет qpdf.
     /// </summary>
     public async Task<CompressImagesResult> CompressImagesCopyAsync(
-        OpenedDocument document, string targetPath, double targetDpi,
-        int quality, EncodeImage encode, CancellationToken ct,
-        bool structureOnly = false, bool subsetFonts = false)
+        OpenedDocument document, string targetPath, PdfCompressionRequest request, CancellationToken ct)
     {
         SaveService.ThrowIfTargetIsOpenSource(document, targetPath);
+        ThrowIfCannotCompressImages(request);
         // Не только user-пароль: файл с одним owner-паролем (запрет изменений)
         // открывается без пароля, но пересохранение молча сняло бы защиту.
         var metadata = await document.PrimaryHandle.GetMetadataAsync(ct).ConfigureAwait(false);
@@ -203,7 +218,7 @@ public sealed partial class DocumentToolsService
         var composition = baked.Composition;
         long bytesBefore = 0;
         var keptOriginal = false;
-        ImageRecompressStats stats = new(0, 0);
+        PdfCompressionResult? compressed = null;
 
         await SafeFileReplace.WriteAndReplaceAsync(
             targetPath,
@@ -218,29 +233,18 @@ public sealed partial class DocumentToolsService
 
                     if (_compression?.IsAvailable == true)
                     {
-                        // Основной путь: MuPDF делает изображения, шрифты и
-                        // структуру за один проход и сам не отдаёт результат,
-                        // который больше исходника.
-                        var result = await _compression.CompressAsync(
-                            plain, tempPath,
-                            new PdfCompressionRequest(targetDpi, quality, structureOnly, subsetFonts),
-                            ct).ConfigureAwait(false);
-                        stats = new ImageRecompressStats(result.Recompressed, result.Skipped);
+                        // MuPDF делает изображения, шрифты и структуру за один
+                        // проход и сам не отдаёт результат больше исходника.
+                        var result = await _compression.CompressAsync(plain, tempPath, request, ct)
+                            .ConfigureAwait(false);
+                        compressed = result;
                         keptOriginal = result.KeptOriginal;
                     }
                     else
                     {
-                        // Запасной путь на своём движке: работает всегда, но
-                        // не умеет 1-битные сканы и шрифты.
-                        if (structureOnly)
-                            File.Copy(plain, tempPath, overwrite: true);
-                        else
-                            stats = await _renderEngine.RecompressImagesAsync(
-                                plain, null, tempPath, targetDpi, quality, encode, ct).ConfigureAwait(false);
-
-                        // Структурная оптимизация тем же заходом: потоки объектов
-                        // и сжатая таблица ссылок дают ещё несколько процентов и
-                        // не трогают качество.
+                        // Только структура (картинки не трогаются): потоки
+                        // объектов и сжатая таблица ссылок через qpdf.
+                        File.Copy(plain, tempPath, overwrite: true);
                         await TryOptimizeInPlaceAsync(tempPath, ct).ConfigureAwait(false);
                     }
                 }
@@ -262,7 +266,8 @@ public sealed partial class DocumentToolsService
             ct).ConfigureAwait(false);
 
         return new CompressImagesResult(
-            bytesBefore, new FileInfo(targetPath).Length, stats.Recompressed, stats.Skipped, keptOriginal);
+            bytesBefore, new FileInfo(targetPath).Length,
+            compressed?.Recompressed ?? 0, compressed?.Skipped ?? 0, keptOriginal, compressed?.Images);
     }
 
     /// <summary>
