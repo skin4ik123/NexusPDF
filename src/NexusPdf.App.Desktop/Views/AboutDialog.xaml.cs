@@ -23,7 +23,6 @@ public partial class AboutDialog : Window
             // должен видеть, а не искать.
             Loc.Get("AboutEngineRender"),
             Loc.Get("AboutEngineStructure"),
-            Loc.Get("AboutEngineThumbnails"),
             Loc.F("AboutEngineOcr", ocrEngine),
             Loc.Get("AboutEngineOffice"),
         });

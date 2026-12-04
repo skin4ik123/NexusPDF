@@ -28,8 +28,9 @@ dotnet test tests/NexusPdf.PdfEngineTests    # интеграционные те
 ## Publish
 
 `build.ps1` публикует self-contained x64-сборку в `artifacts/publish/win-x64`
-и считает SHA-256. ARM64: `dotnet publish src/NexusPdf.App.Desktop -r win-arm64`
-(нативные MuPDF и pdfium для эскизов Проводника приезжают из своих пакетов NuGet).
+и считает SHA-256. Нативный MuPDF, которым пользуется и обработчик эскизов
+Проводника, приезжает из пакета NuGet; сборки под win-arm64 у MuPDF.NET нет,
+поэтому ARM64-версии программы пока нет (x64 работает на ARM64 через эмуляцию).
 
 ## qpdf (опционально, для будущих функций)
 

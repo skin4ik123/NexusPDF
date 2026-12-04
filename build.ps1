@@ -121,14 +121,38 @@ Copy-Item "$root\tools\ocrmodels.lock.json" (Join-Path $publishDir "tools") -For
 Copy-Item "$root\docs\THIRD_PARTY_NOTICES.md" $publishDir -Force
 
 # Обработчик эскизов PDF для Проводника. Отдельный нативный проект, поэтому
-# собирается своим скриптом и кладётся рядом с pdfium.dll — библиотеку он ищет
-# именно возле себя.
+# собирается своим скриптом и кладётся рядом с mupdfcpp64.dll — библиотеку он
+# ищет именно возле себя.
 Write-Host "== Shell thumbnail handler (C++) =="
 & "$root\src\NexusPdf.ShellThumbnail\build.ps1" -Configuration $Configuration
 if ($LASTEXITCODE -ne 0) { exit 1 }
 $thumbDll = Join-Path $root "src\NexusPdf.ShellThumbnail\bin\NexusPdfThumbnail.dll"
 if (-not (Test-Path $thumbDll)) { Write-Error "Не собран обработчик эскизов: $thumbDll"; exit 1 }
 Copy-Item $thumbDll $publishDir -Force
+
+# Среда выполнения Visual C++ рядом с программой. MuPDF (mupdfcpp64.dll,
+# mupdfcsharp.dll) и Tesseract собраны MSVC и требуют msvcp140.dll,
+# vcruntime140.dll и vcruntime140_1.dll; в чистой Windows их может не быть,
+# и тогда программа не откроет ни одного PDF. Microsoft разрешает класть эти
+# библиотеки рядом с приложением; Windows ищет зависимости сначала в папке
+# загружающей их библиотеки, так что их видят и программа, и обработчик
+# эскизов в процессе Проводника. Берутся из той же Visual Studio, что собирает
+# обработчик.
+Write-Host "== Visual C++ runtime (app-local) =="
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+$vs = @(& $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)[0]
+$crt = Get-ChildItem (Join-Path $vs "VC\Redist\MSVC") -Directory -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match '^\d+(\.\d+)+$' } |
+    Sort-Object { [version]$_.Name } -Descending |
+    ForEach-Object { Get-ChildItem (Join-Path $_.FullName "x64") -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue } |
+    Select-Object -First 1
+if (-not $crt) { Write-Error "Не найдена папка Microsoft.VC*.CRT в $vs\VC\Redist\MSVC"; exit 1 }
+foreach ($name in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
+    $file = Join-Path $crt.FullName $name
+    if (-not (Test-Path $file)) { Write-Error "Нет $file"; exit 1 }
+    Copy-Item $file $publishDir -Force
+}
+Write-Host "   из $($crt.FullName)"
 # Полный текст AGPL-3.0, а не краткая заметка: лицензия обязывает поставлять
 # её саму вместе с программой.
 Copy-Item "$root\LICENSE" (Join-Path $publishDir "LICENSE.txt") -Force

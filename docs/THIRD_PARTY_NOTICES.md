@@ -3,8 +3,6 @@
 NexusPDF использует следующие компоненты. Полные тексты лицензий — по ссылкам
 SPDX; при сборке установщика этот файл включается в поставку.
 
-- **PDFium** (только эскизы PDF в Проводнике Windows) — © The PDFium Authors. Лицензии Apache-2.0 и BSD-3-Clause.
-- **pdfium-binaries** (сборки) — © Benoît Blanchon, Apache-2.0.
 - **.NET Runtime / WPF** — © Microsoft, MIT.
 - **CommunityToolkit.Mvvm** — © Microsoft, MIT.
 - **Microsoft.Extensions.DependencyInjection** — © Microsoft, MIT.
@@ -15,8 +13,9 @@ SPDX; при сборке установщика этот файл включа�
 - **Acornima** (разбор JavaScript, зависимость Jint) — © Adam Simon и участники, BSD-3-Clause.
 - **pdf.js** — JavaScript-API форм Acrobat (`pdf.scripting.js` из `pdfjs-dist` 6.5.438),
   © Mozilla Foundation, Apache-2.0; текст лицензии поставляется в `licenses/pdfjs-LICENSE.txt`.
-- **MuPDF** и **MuPDF.NET** — © Artifex Software, Inc., **AGPL-3.0**. Применяется
-  при сжатии документов. AGPL требует предоставлять получателю копии программы
+- **MuPDF** и **MuPDF.NET** — © Artifex Software, Inc., **AGPL-3.0**. Основной
+  движок PDF: отрисовка, текст, правка, формы, сохранение, сжатие, печать и
+  эскизы PDF в Проводнике Windows. AGPL требует предоставлять получателю копии программы
   и её полный исходный код на тех же условиях; альтернатива — коммерческая
   лицензия Artifex. Подробности — в
   [DEPENDENCY_AND_LICENSE_MATRIX.md](DEPENDENCY_AND_LICENSE_MATRIX.md).
@@ -28,6 +27,9 @@ SPDX; при сборке установщика этот файл включа�
 - **Tesseract OCR** (нативные библиотеки) — © Google и участники, Apache-2.0.
 - **Tesseract .NET wrapper** — © Charles Weld и участники, Apache-2.0.
 - **Leptonica** — © Dan Bloomberg и участники, BSD-2-Clause.
+- **Среда выполнения Microsoft Visual C++** (msvcp140.dll, vcruntime140.dll,
+  vcruntime140_1.dll; нужна MuPDF и Tesseract) — © Microsoft, распространяется
+  рядом с программой по условиям лицензии Visual Studio (Distributable Code).
 - **tessdata_fast** (языковые модели rus/eng) — © Google и участники, Apache-2.0.
 - **RapidOcrNet** — © RapidAI и участники, Apache-2.0.
 - **ONNX Runtime** (`Microsoft.ML.OnnxRuntime`) — © Microsoft, MIT.

@@ -10,7 +10,7 @@
 > Решение принято сознательно: прежний движок (PDFium) требовал обходных
 > путей для записи форм и ревизий, терял цвета и градиенты при правке и не
 > умел слои сканов, CCITT G4, урезание шрифтов и дедупликацию объектов.
-> PDFium остался только нативной библиотекой обработчика эскизов Проводника.
+> Эскизы PDF в Проводнике рисует тот же MuPDF; PDFium в поставке больше нет.
 
 Все ОСТАЛЬНЫЕ компоненты совместимы с закрытым коммерческим продуктом.
 Обязательство по ним одно: включить тексты лицензий/уведомления в поставку —
@@ -20,7 +20,7 @@
 | Зависимость | Версия | Назначение | Лицензия | Закрытый комм. продукт | Уведомления | Источник | Проверка поставки |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | .NET 10 (runtime/SDK) | 10.0.400 | платформа | MIT | да | да | dotnet.microsoft.com | подпись Microsoft |
-| bblanchon.PDFium.Win32 | 157.0.8100 | нативный PDFium — только эскизы PDF в Проводнике | Apache-2.0 + BSD-3-Clause | да | да | nuget.org (сборки pdfium-binaries) | SHA-512 NuGet |
+| Microsoft Visual C++ runtime (msvcp140, vcruntime140, vcruntime140_1) | из Visual Studio сборки | нужна нативным MuPDF и Tesseract; кладётся рядом с программой | Visual Studio Distributable Code | да | — | Visual Studio `VC\Redist\MSVC` | подпись Microsoft |
 | CommunityToolkit.Mvvm | 8.4.2 | MVVM-генераторы | MIT | да | да | nuget.org | SHA-512 NuGet |
 | Microsoft.Extensions.DependencyInjection | 10.0.15 | DI | MIT | да | да | nuget.org | SHA-512 NuGet |
 | gong-wpf-dragdrop | 4.0.0 | drag-and-drop сетки страниц | BSD-3-Clause | да | да | nuget.org | SHA-512 NuGet |
@@ -59,7 +59,7 @@ OSMF EULA; закреплена версия 5.0.2.
 ## Обновление зависимостей
 
 NuGet-пакеты обновляются через `dotnet outdated`/PR; нативный MuPDF — вместе
-с MuPDF.NET (пакет MuPDF.NativeAssets той же версии), нативный PDFium для
-эскизов — пакетом bblanchon.PDFium.Win32. Контроль
+с MuPDF.NET (пакет MuPDF.NativeAssets той же версии); его же берёт обработчик
+эскизов Проводника. Контроль
 целостности: NuGet сверяет SHA-512 из lock-графа с nuget.org; qpdf — SHA-256
 пин в скрипте загрузки.
