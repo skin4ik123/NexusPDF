@@ -257,7 +257,7 @@ internal sealed class MuPdfContentModel : IDisposable
         var resources = mupdf.mupdf.pdf_dict_get_inheritable(pageObj, mupdf.mupdf.pdf_new_name("Resources"));
         try
         {
-            model.Interpret(model.Data, resources, Affine.Identity, null, [], [], level: 0);
+            model.Interpret(model.Data, resources, new GState(), [], [], level: 0);
         }
         catch
         {
@@ -372,11 +372,11 @@ internal sealed class MuPdfContentModel : IDisposable
 
     // ----- Разбор -----
 
+    /// <param name="gs">Состояние графики на входе: у страницы — исходное, у формы — состояние вызвавшего её потока.</param>
     private void Interpret(
-        byte[] data, PdfObj resources, Affine baseCtm, ContentBox? baseClip,
+        byte[] data, PdfObj resources, GState gs,
         int[] prefix, ContentMarkedSequence[] outerMarks, int level)
     {
-        var gs = new GState { Ctm = baseCtm, Clip = baseClip };
         var stack = new Stack<GState>();
         var marks = new List<ContentMarkedSequence>();
         var index = 0;
@@ -715,8 +715,21 @@ internal sealed class MuPdfContentModel : IDisposable
                             ResourceName = name,
                         });
                         if (_descend)
-                            Descend(xobject, resources, formCtm, formBox is { } fb && gs.Clip is { } c ? c.Intersect(fb) : formBox ?? gs.Clip,
-                                formPath, MarkSnapshot(), level + 1);
+                        {
+                            // Форма рисуется в состоянии графики вызвавшего потока: цвет,
+                            // прозрачность, шрифт и интервалы, не заданные в ней самой, — оттуда.
+                            var inherited = gs.Clone();
+                            inherited.Ctm = formCtm;
+                            inherited.Clip = formBox is { } fb && gs.Clip is { } c ? c.Intersect(fb) : formBox ?? gs.Clip;
+                            if (IsTransparencyGroup(xobject))
+                            {
+                                // Группа прозрачности начинается непрозрачной: прозрачность
+                                // вызвавшего потока ложится на неё целиком, а не на каждый объект.
+                                inherited.FillAlpha = 1;
+                                inherited.StrokeAlpha = 1;
+                            }
+                            Descend(xobject, resources, inherited, formPath, MarkSnapshot(), level + 1);
+                        }
                     }
                     break;
                 }
@@ -1050,7 +1063,13 @@ internal sealed class MuPdfContentModel : IDisposable
         return new Affine(At(0), At(1), At(2), At(3), At(4), At(5));
     }
 
-    private void Descend(PdfObj xobject, PdfObj parentResources, Affine ctm, ContentBox? clip,
+    private static bool IsTransparencyGroup(PdfObj xobject)
+    {
+        var group = mupdf.mupdf.pdf_dict_gets(xobject, "Group");
+        return mupdf.mupdf.pdf_is_dict(group) != 0 && MuPdfInterop.NameOf(group, "S") == "Transparency";
+    }
+
+    private void Descend(PdfObj xobject, PdfObj parentResources, GState inherited,
         int[] prefix, ContentMarkedSequence[] marks, int level)
     {
         // Глубина и цикл (форма, рисующая саму себя) ограничены: такой файл
@@ -1073,7 +1092,7 @@ internal sealed class MuPdfContentModel : IDisposable
             var resources = mupdf.mupdf.pdf_dict_gets(xobject, "Resources");
             if (mupdf.mupdf.pdf_is_dict(resources) == 0)
                 resources = parentResources;
-            Interpret(data, resources, ctm, clip, prefix, marks, level);
+            Interpret(data, resources, inherited, prefix, marks, level);
         }
         finally
         {

@@ -34,22 +34,28 @@ public sealed class NestedTextObjectTests : IAsyncLifetime
     /// сдвинута на странице. Сдвиг важен: он проверяет, что рамка вложенного
     /// объекта пересчитывается матрицей формы, а не берётся как есть.
     /// </summary>
-    private static string WriteNestedPdf(string dir, double formShiftX, double formShiftY)
+    private static string WriteNestedPdf(string dir, double formShiftX, double formShiftY) =>
+        WriteFormPdf(dir,
+            $"q 1 0 0 1 {formShiftX} {formShiftY} cm /X1 Do Q\n",
+            "BT /F1 24 Tf 0 0 Td (NESTEDTEXT) Tj ET\n");
+
+    /// <summary>Страница с содержимым <paramref name="page"/>, рисующая форму /X1 с содержимым <paramref name="form"/>.</summary>
+    /// <param name="formEntries">Дополнительные записи словаря формы (например, /Group).</param>
+    /// <param name="pageResources">Дополнительные записи ресурсов страницы (шрифт /F1 там есть всегда).</param>
+    private static string WriteFormPdf(string dir, string page, string form,
+        string formEntries = "", string pageResources = "")
     {
         var path = Path.Combine(dir, "nested.pdf");
-
-        var form = "BT /F1 24 Tf 0 0 Td (NESTEDTEXT) Tj ET\n";
-        var page = $"q 1 0 0 1 {formShiftX} {formShiftY} cm /X1 Do Q\n";
 
         var objects = new List<string>
         {
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] " +
-            "/Resources << /XObject << /X1 5 0 R >> >> /Contents 4 0 R >>",
+            $"/Resources << /XObject << /X1 5 0 R >> /Font << /F1 6 0 R >> {pageResources} >> /Contents 4 0 R >>",
             $"<< /Length {page.Length} >>\nstream\n{page}endstream",
             "<< /Type /XObject /Subtype /Form /BBox [0 0 300 40] " +
-            "/Resources << /Font << /F1 6 0 R >> >> " +
+            $"/Resources << /Font << /F1 6 0 R >> >> {formEntries} " +
             $"/Length {form.Length} >>\nstream\n{form}endstream",
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
         };
@@ -89,6 +95,57 @@ public sealed class NestedTextObjectTests : IAsyncLifetime
         // Путь обязан быть вложенным: объект страницы, внутри него — текст.
         Assert.True(found.ObjectPath.Count >= 2,
             $"ожидался путь во вложенный объект, получен [{string.Join(", ", found.ObjectPath)}]");
+    }
+
+    [Fact]
+    public async Task Text_Takes_The_Colour_Set_Before_The_Form()
+    {
+        // Цвет задан на странице, форма своего не задаёт: текст в ней синий.
+        var path = WriteFormPdf(NewDir(),
+            "0 0 1 rg q 1 0 0 1 100 600 cm /X1 Do Q\n",
+            "BT /F1 24 Tf 0 0 Td (NESTEDTEXT) Tj ET\n");
+
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
+        var found = await doc.GetTextObjectAtAsync(0, 0, 130, 180, CancellationToken.None);
+
+        Assert.NotNull(found);
+        Assert.Equal(0xFF0000FFu, found!.ColorArgb);
+    }
+
+    [Fact]
+    public async Task Text_Takes_The_Font_Set_Before_The_Form()
+    {
+        // Шрифт и кегль выбраны на странице; в форме оператора Tf нет вовсе.
+        var path = WriteFormPdf(NewDir(),
+            "BT /F1 24 Tf ET q 1 0 0 1 100 600 cm /X1 Do Q\n",
+            "BT 0 0 Td (NESTEDTEXT) Tj ET\n");
+
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
+        var found = await doc.GetTextObjectAtAsync(0, 0, 130, 180, CancellationToken.None);
+
+        Assert.NotNull(found);
+        Assert.Equal("NESTEDTEXT", found!.Text);
+        Assert.Equal(24, found.FontSizePt, 3);
+        Assert.Contains("NESTEDTEXT", await doc.GetPageTextAsync(0, CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("", 0x80u)]
+    [InlineData("/Group << /S /Transparency >>", 0xFFu)]
+    public async Task Transparency_Set_Before_The_Form_Reaches_Its_Text_Unless_It_Is_A_Group(string formEntries, uint alpha)
+    {
+        // Полупрозрачность вызывающего потока: обычная форма рисует ею каждый
+        // свой объект, группа прозрачности — непрозрачно внутри, целиком снаружи.
+        var path = WriteFormPdf(NewDir(),
+            "/GS1 gs q 1 0 0 1 100 600 cm /X1 Do Q\n",
+            "BT /F1 24 Tf 0 0 Td (NESTEDTEXT) Tj ET\n",
+            formEntries, "/ExtGState << /GS1 << /ca 0.5 >> >>");
+
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
+        var found = await doc.GetTextObjectAtAsync(0, 0, 130, 180, CancellationToken.None);
+
+        Assert.NotNull(found);
+        Assert.Equal(alpha, found!.ColorArgb >> 24);
     }
 
     [Fact]
