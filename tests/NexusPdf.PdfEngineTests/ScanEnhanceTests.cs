@@ -98,6 +98,57 @@ public sealed class ScanEnhanceTests : IAsyncLifetime
             $"После выравнивания осталось {after[0].AngleDegrees:0.00}°.");
     }
 
+    /// <summary>
+    /// Страница с /Rotate 90: наклон меряется и правится в том виде, в каком её
+    /// видит пользователь, а поворот идёт вокруг центра видимой рамки —
+    /// содержимое не уезжает с листа.
+    /// </summary>
+    [Fact]
+    public async Task Deskew_Straightens_A_Page_With_Its_Own_Rotation()
+    {
+        var dir = NewDir();
+        var scan = Path.Combine(dir, "tilted.pdf");
+        var source = Path.Combine(dir, "turned.pdf");
+        var target = Path.Combine(dir, "turned-straight.pdf");
+        await _pdfium.CreateImageDocumentAsync(new[] { ScanPage(3.0) }, scan, CancellationToken.None);
+        await using (var handle = await _pdfium.OpenAsync(scan, null, CancellationToken.None))
+            await _pdfium.ComposeAsync(new[] { new ComposedPage(handle, 0, 1, Array.Empty<PageOverlay>()) },
+                source, CancellationToken.None);
+
+        var before = await _pdfium.MeasureSkewAsync(source, null, null, CancellationToken.None);
+        Assert.True(Math.Abs(before[0].AngleDegrees + 3.0) < 0.4, $"Найдено {before[0].AngleDegrees:0.00}°.");
+
+        var stats = await _pdfium.EnhanceScansAsync(source, null, target,
+            new ScanEnhanceOptions(Deskew: true, Despeckle: false), null, CancellationToken.None);
+        Assert.Equal(1, stats.PagesStraightened);
+
+        var after = await _pdfium.MeasureSkewAsync(target, null, null, CancellationToken.None);
+        Assert.True(Math.Abs(after[0].AngleDegrees) < 0.4, $"После выравнивания осталось {after[0].AngleDegrees:0.00}°.");
+
+        // Середина «текста» на месте: поворот шёл вокруг центра видимой страницы.
+        await using var original = await _pdfium.OpenAsync(source, null, CancellationToken.None);
+        await using var result = await _pdfium.OpenAsync(target, null, CancellationToken.None);
+        var (x0, y0) = InkCentre(await original.RenderPageAsync(0, 280, 200, 0, CancellationToken.None));
+        var (x1, y1) = InkCentre(await result.RenderPageAsync(0, 280, 200, 0, CancellationToken.None));
+        Assert.True(Math.Abs(x0 - x1) < 3 && Math.Abs(y0 - y1) < 3,
+            $"Содержимое сдвинулось: ({x0:0.0}; {y0:0.0}) → ({x1:0.0}; {y1:0.0}).");
+    }
+
+    private static (double X, double Y) InkCentre(RenderedPageImage image)
+    {
+        double sx = 0, sy = 0, n = 0;
+        for (var y = 0; y < image.PixelHeight; y++)
+        for (var x = 0; x < image.PixelWidth; x++)
+        {
+            if (image.Bgra[y * image.Stride + x * 4] >= 128) continue;
+            sx += x;
+            sy += y;
+            n++;
+        }
+        Assert.True(n > 0, "На странице нет содержимого.");
+        return (sx / n, sy / n);
+    }
+
     [Fact]
     public async Task A_Straight_Page_Is_Not_Touched()
     {

@@ -158,6 +158,28 @@ internal sealed partial class MuPdfDocumentHandle
         return (bgra, width, height);
     }
 
+    /// <summary>
+    /// Пиксели изображения, только если оно непрозрачно целиком: без маски
+    /// трафарета и цветового ключа, а мягкая маска, если есть, — сплошь
+    /// непрозрачная. Перезапись такой картинки без маски ничего не теряет.
+    /// </summary>
+    internal static (byte[] Bgra, int Width, int Height)? DecodeOpaque(fz_image image)
+    {
+        if (image.imagemask != 0 || image.use_colorkey != 0)
+            return null;
+        if (image.mask is { } mask)
+        {
+            if (DecodeToBgra(mask) is not { } alpha)
+                return null;
+            for (var i = 0; i < alpha.Bgra.Length; i += 4)
+            {
+                if (alpha.Bgra[i] != 255)
+                    return null;
+            }
+        }
+        return DecodeToBgra(image);
+    }
+
     /// <summary>Изображение → BGRA в исходном разрешении.</summary>
     private static (byte[] Bgra, int Width, int Height)? DecodeToBgra(fz_image image)
     {
