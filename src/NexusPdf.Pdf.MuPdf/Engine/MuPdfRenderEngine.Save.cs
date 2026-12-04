@@ -26,13 +26,20 @@ public sealed partial class MuPdfRenderEngine
         using var doc = mupdf.mupdf.pdf_create_document();
         var importer = new MuPdfPageImporter(doc);
         var version = 14;
+        var sources = new List<MuPdfDocumentHandle>();
         foreach (var page in pages)
         {
             ct.ThrowIfCancellationRequested();
             var source = Own(page.Source);
             importer.ImportPage(source.Pdf, CheckedIndex(source, page.SourcePageIndex));
             version = Math.Max(version, mupdf.mupdf.pdf_version(source.Pdf));
+            if (!sources.Contains(source))
+                sources.Add(source);
         }
+        // Слои исходников с их видимостью по умолчанию из файла: иначе
+        // выключенный слой проступал бы в новом файле.
+        foreach (var source in sources)
+            source.CopyLayersTo(doc, group => importer.Graft(source.Pdf, group), live: false);
         // Заголовок файла — не ниже версии исходников: их содержимое может
         // опираться на возможности новых версий.
         doc.m_internal.version = Math.Min(version, 17);

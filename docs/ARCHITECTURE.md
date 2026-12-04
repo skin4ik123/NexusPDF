@@ -22,8 +22,8 @@ Pdf.Abstractions                 — интерфейсы движков и мо
    │                               улучшение сканов, сжатие
    └── Pdf.Qpdf                  — структура/шифрование (qpdf)
 
-ShellThumbnail (C++)             — эскизы PDF в Проводнике; единственный
-                                   пользователь нативной pdfium.dll
+ShellThumbnail (C++)             — эскизы PDF в Проводнике; рисует первую
+                                   страницу той же нативной библиотекой MuPDF
 
 Ocr                              — ITextRecognizer + Tesseract 5 (запасной)
 Ocr.Paddle                       — PaddleOCR PP-OCRv6 через RapidOcrNet,

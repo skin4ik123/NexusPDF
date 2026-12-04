@@ -16,7 +16,10 @@ namespace NexusPdf.App.Desktop.Views;
 public partial class AttachmentsDialog : Window
 {
     /// <summary>Строка списка: имя и человекочитаемый размер.</summary>
-    public sealed record Row(int Index, string Name, string SizeText);
+    public sealed record Row(int Index, string Name, string SizeText, string Description)
+    {
+        public bool HasDescription => Description.Length > 0;
+    }
 
     private IReadOnlyList<PdfAttachment> _attachments = Array.Empty<PdfAttachment>();
     private Func<int, Task<byte[]>>? _read;
@@ -30,7 +33,7 @@ public partial class AttachmentsDialog : Window
         if (owner is { IsLoaded: true })
             dialog.Owner = owner;
         dialog.List.ItemsSource = attachments
-            .Select(a => new Row(a.Index, a.Name, FormatSize(a.SizeBytes)))
+            .Select(a => new Row(a.Index, a.Name, FormatSize(a.SizeBytes), a.Description))
             .ToList();
         dialog.ShowDialog();
     }

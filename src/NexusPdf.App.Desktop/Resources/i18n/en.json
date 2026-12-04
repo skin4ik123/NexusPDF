@@ -528,12 +528,11 @@
   "QpdfMissing": "The qpdf component is missing, so this operation is unavailable. Reinstall NexusPDF.",
   "LayersMenu": "Document layers…",
   "LayersTitle": "Document layers",
-  "LayersHint": "Clear a checkbox to hide a layer. The setting is saved into a copy of the file. A hidden layer stays in the file — use redaction to remove sensitive data.",
+  "LayersHint": "A checkbox shows or hides a layer right away — on screen, in search and in print. The file does not change. To make the layers open this way in any program, save a copy. A hidden layer stays in the file — use redaction to remove sensitive data.",
   "LayersSaveCopy": "Save a copy with these layers…",
   "LayersApplying": "Applying layers…",
   "LayersSaved": "Copy with layers saved: {0}",
   "LayersNone": "This document has no layers.",
-  "LayersNeedSavedFile": "Layers are read from the file on disk — save the document first.",
   "AttachmentsMenu": "Attached files…",
   "AttachmentsTitle": "Attached files",
   "AttachmentsWarning": "Attachments can only be saved to disk, not opened here. Scan a saved file before running it.",
@@ -1238,5 +1237,7 @@
   "PaletteDesc": "Find any action by its name",
   "OrgRotateLeft": "Left",
   "OrgRotateRight": "Right",
-  "OrgDelete": "Delete"
+  "OrgDelete": "Delete",
+  "LayersSaveCopyNeedsFile": "A copy can be saved once the document is saved on disk.",
+  "LayersDone": "Done"
 }

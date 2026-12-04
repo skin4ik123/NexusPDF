@@ -373,7 +373,7 @@ public sealed record PdfBookmark(
 
 /// <summary>
 /// Слой документа (необязательная группа содержимого, OCG): ссылка на объект
-/// PDF («12 0 R»), имя и видимость по умолчанию.
+/// PDF («12 0 R»), имя и видимость.
 /// </summary>
 public sealed record PdfLayer(string Reference, string Name, bool IsVisible);
 
@@ -381,11 +381,14 @@ public sealed record PdfLayer(string Reference, string Name, bool IsVisible);
 /// Вложенный в документ файл. Программа умеет только показать его и сохранить
 /// на диск по явной команде пользователя — открывать вложения она не будет
 /// никогда: это классический способ доставки вредоносного содержимого.
+/// Description — описание из /Desc, которое автор документа дал файлу
+/// («Расчёт к разделу 3»); пустая строка, если его нет.
 /// </summary>
 public sealed record PdfAttachment(
     int Index,
     string Name,
-    long SizeBytes);
+    long SizeBytes,
+    string Description = "");
 
 /// <summary>Ссылка страницы вместе с её рамкой в координатах страницы PDF (для подсветки и наведения).</summary>
 public sealed record PdfPageLink(PdfTextRect RectPt, string? Uri, int TargetPageIndex);

@@ -1362,25 +1362,21 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Слои документа. Видимость записывается в копию файла: движок отрисовки
-    /// читает конфигурацию слоёв при открытии, поэтому переключение прямо в
-    /// текущей вкладке потребовало бы переоткрытия документа и потери истории
-    /// правок — вместо этого честно предлагается сохранить копию.
+    /// Слои документа. Флажки переключают слои сразу в открытой вкладке
+    /// (показ, поиск, печать) — файл при этом не меняется, история правок
+    /// остаётся. Чтобы слои так открывались в любой программе, видимость
+    /// записывается в копию файла.
     /// </summary>
     [RelayCommand]
     private async Task ShowLayers()
     {
         if (ActiveDocument is not { } doc || doc.IsBusy) return;
-        if (doc.FilePath is not { } path)
-        {
-            doc.StatusText = Loc.Get("LayersNeedSavedFile");
-            return;
-        }
 
         try
         {
             doc.IsBusy = true;
-            var layers = await doc.Document.PrimaryHandle.GetLayersAsync(CancellationToken.None);
+            var handle = doc.Document.PrimaryHandle;
+            var layers = await handle.GetLayersAsync(CancellationToken.None);
             doc.IsBusy = false;
             if (layers.Count == 0)
             {
@@ -1388,8 +1384,13 @@ public sealed partial class MainViewModel : ObservableObject
                 return;
             }
 
-            var choice = LayersDialog.Choose(OwnerWindow, layers);
-            if (choice == null)
+            var choice = LayersDialog.Choose(OwnerWindow, layers, doc.FilePath != null,
+                async visibility =>
+                {
+                    await handle.SetLayerVisibilityAsync(visibility, CancellationToken.None);
+                    doc.RefreshAfterLayerChange();
+                });
+            if (choice == null || doc.FilePath is not { } path)
             {
                 doc.StatusText = Loc.Get("Ready");
                 return;

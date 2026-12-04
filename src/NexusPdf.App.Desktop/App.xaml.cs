@@ -13,6 +13,25 @@ public partial class App : System.Windows.Application
     private AppServices? _services;
     private SingleInstanceService? _singleInstance;
 
+    public App()
+    {
+        // Профиль запуска: среда запоминает, какие методы компилировались при
+        // старте, и в следующий раз компилирует их заранее на свободных ядрах,
+        // пока основной поток разбирает разметку и настройки. Работает со
+        // второго запуска; ReadyToRun покрывает не всё (обобщения, лямбды,
+        // часть кода библиотек).
+        try
+        {
+            Directory.CreateDirectory(AppPaths.Root);
+            System.Runtime.ProfileOptimization.SetProfileRoot(AppPaths.Root);
+            System.Runtime.ProfileOptimization.StartProfile("startup.jitprofile");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Нет доступа к папке программы — запуск просто без профиля.
+        }
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);

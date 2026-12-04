@@ -41,14 +41,14 @@ public partial class SetupWindow : Window
             PerUserRadio.IsChecked = true;
             PerMachineRadio.IsEnabled = false;
             ContextNote.Text = "An existing per-user installation was found — it will be upgraded in the same mode, so PDF previews in Explorer stay off. To turn them on, remove the current copy and install for all users.";
-            ContextNote.Visibility = Visibility.Visible;
+            ContextNoteBox.Visibility = Visibility.Visible;
         }
         else if (installed == InstalledContext.PerMachine)
         {
             PerMachineRadio.IsChecked = true;
             PerUserRadio.IsEnabled = false;
             ContextNote.Text = "An existing all-users installation was found — it will be upgraded in the same mode. To change the mode, remove the current copy first.";
-            ContextNote.Visibility = Visibility.Visible;
+            ContextNoteBox.Visibility = Visibility.Visible;
         }
 
         _phraseTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.7) };
@@ -106,7 +106,7 @@ public partial class SetupWindow : Window
         _options.DesktopShortcut = DesktopCheck.IsChecked == true;
         var defaultDir = SetupOptions.DefaultInstallDir(_options.AllUsers);
 
-        PathError.Visibility = Visibility.Collapsed;
+        PathErrorRow.Visibility = Visibility.Collapsed;
         var rawPath = PathBox.Text.Trim();
         if (rawPath.Length == 0)
         {
@@ -124,7 +124,7 @@ public partial class SetupWindow : Window
             catch
             {
                 PathError.Text = "Enter a full path to a folder, for example C:\\Apps\\NexusPDF.";
-                PathError.Visibility = Visibility.Visible;
+                PathErrorRow.Visibility = Visibility.Visible;
                 _installing = false;
                 return;
             }

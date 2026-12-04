@@ -68,38 +68,39 @@ internal sealed class MuPdfXfaHybrid
     /// (нет шаблона, испорченный XML): заполнять такую форму нельзя, иначе
     /// Adobe Reader показал бы прежние данные.
     /// </summary>
-    public static MuPdfXfaHybrid? TryCreate(MuPdfFormSession session, out string? failure)
+    /// <param name="parsed">XFA-часть, разобранная заранее (<see cref="Parse"/>); null — разобрать сейчас.</param>
+    public static MuPdfXfaHybrid? TryCreate(MuPdfFormSession session, Parsed? parsed, out string? failure)
     {
         failure = null;
         try
         {
-            var packets = ReadPackets(session.Document);
-            XfaDataBinding binding;
-            string? packetName;
-            string? wholeXdp = null;
-            if (packets.Count == 1 && packets[0].Name.Length == 0)
-            {
-                wholeXdp = packets[0].Content ?? "";
-                var (template, datasets) = XfaDataBinding.SplitXdp(wholeXdp);
-                if (template == null) { failure = "в XFA нет шаблона"; return null; }
-                binding = XfaDataBinding.Create(template, datasets);
-                packetName = null;
-            }
-            else
-            {
-                var template = packets.FirstOrDefault(p => p.Name == "template").Content;
-                if (template == null) { failure = "в XFA нет шаблона"; return null; }
-                var datasets = packets.FirstOrDefault(p => p.Name == "datasets").Content;
-                binding = XfaDataBinding.Create(template, datasets);
-                packetName = "datasets";
-            }
-            return new MuPdfXfaHybrid(session, binding, packetName, wholeXdp, ReadStates(session, null));
+            parsed ??= Parse(ReadPackets(session.Document));
+            return new MuPdfXfaHybrid(session, parsed.Binding, parsed.PacketName, parsed.WholeXdp, ReadStates(session, null));
         }
         catch (FormatException ex)
         {
             failure = ex.Message;
             return null;
         }
+    }
+
+    /// <summary>Разобранная XFA-часть. От документа не зависит: готовится и на другом потоке.</summary>
+    internal sealed record Parsed(XfaDataBinding Binding, string? PacketName, string? WholeXdp);
+
+    /// <summary>Разбор пакетов XFA. FormatException — нет шаблона или испорченный XML.</summary>
+    internal static Parsed Parse(IReadOnlyList<Packet> packets)
+    {
+        if (packets.Count == 1 && packets[0].Name.Length == 0)
+        {
+            var wholeXdp = packets[0].Content ?? "";
+            var (template, datasets) = XfaDataBinding.SplitXdp(wholeXdp);
+            return new Parsed(XfaDataBinding.Create(template ?? throw NoTemplate(), datasets), null, wholeXdp);
+        }
+        var templatePacket = packets.FirstOrDefault(p => p.Name == "template").Content ?? throw NoTemplate();
+        var datasetsPacket = packets.FirstOrDefault(p => p.Name == "datasets").Content;
+        return new Parsed(XfaDataBinding.Create(templatePacket, datasetsPacket), "datasets", null);
+
+        static FormatException NoTemplate() => new("в XFA нет шаблона");
     }
 
     /// <summary>
@@ -269,7 +270,7 @@ internal sealed class MuPdfXfaHybrid
 
     // ----- Пакеты XFA -----
 
-    private readonly record struct Packet(string Name, string? Content);
+    internal readonly record struct Packet(string Name, string? Content);
 
     private static PdfObj XfaEntry(PdfDocument doc) =>
         mupdf.mupdf.pdf_dict_getp(mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_trailer(doc), "Root"), "AcroForm/XFA");
@@ -279,7 +280,7 @@ internal sealed class MuPdfXfaHybrid
     /// (или у единственного потока со всем XDP): остальные не нужны, а их
     /// объём не должен расходовать память.
     /// </summary>
-    private static List<Packet> ReadPackets(PdfDocument doc)
+    internal static List<Packet> ReadPackets(PdfDocument doc)
     {
         var xfa = XfaEntry(doc);
         if (mupdf.mupdf.pdf_is_stream(xfa) != 0)

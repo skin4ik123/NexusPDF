@@ -1053,6 +1053,21 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         await FormClickAsync(page, xPt, yPt, dpiScale);
     }
 
+    /// <summary>
+    /// Слои документа переключены: страницы и миниатюры перерисовываются, а
+    /// текст для поиска и выделения перечитывается — текст скрытого слоя не
+    /// находится и не выделяется, как и в других программах.
+    /// </summary>
+    public void RefreshAfterLayerChange()
+    {
+        var handle = Document.PrimaryHandle;
+        foreach (var key in _pageTexts.Keys.Where(k => ReferenceEquals(k.Handle, handle)).ToList())
+            _pageTexts.Remove(key);
+        foreach (var source in Pages.Select(p => p.PageRef.SourceId).Distinct())
+            _search.InvalidateSource(source);
+        BumpFormRender();
+    }
+
     private void BumpFormRender()
     {
         FormRenderVersion++;

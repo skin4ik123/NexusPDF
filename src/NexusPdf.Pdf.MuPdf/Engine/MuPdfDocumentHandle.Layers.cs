@@ -8,11 +8,153 @@ namespace NexusPdf.Pdf.MuPdf.Engine;
 /// PDF: список — из /OCProperties каталога, видимость по умолчанию — из его
 /// конфигурации /D. MuPDF при открытии применяет ту же конфигурацию к показу,
 /// поиску и печати, поэтому записанная видимость и есть то, что увидят везде.
+///
+/// Видимость в открытом документе меняется на лету (pdf_enable_layer). Файл
+/// при этом не меняется.
 /// </summary>
 internal sealed partial class MuPdfDocumentHandle
 {
     public Task<IReadOnlyList<PdfLayer>> GetLayersAsync(CancellationToken ct) =>
-        Run<IReadOnlyList<PdfLayer>>(() => ReadLayers(Pdf), ct);
+        Run<IReadOnlyList<PdfLayer>>(() =>
+        {
+            var live = LiveVisibility();
+            return ReadLayers(Pdf)
+                .Select(l => live.TryGetValue(l.Reference, out var on) ? l with { IsVisible = on } : l)
+                .ToList();
+        }, ct);
+
+    public Task SetLayerVisibilityAsync(IReadOnlyDictionary<string, bool> visibility, CancellationToken ct) =>
+        Run(() =>
+        {
+            if (OcProperties(Pdf) is null)
+                throw new PdfEngineException("В документе нет слоёв.");
+            foreach (var (reference, indices) in LayerIndices())
+            {
+                if (!visibility.TryGetValue(reference, out var visible))
+                    continue;
+                foreach (var index in indices)
+                    mupdf.mupdf.pdf_enable_layer(Pdf, index, visible ? 1 : 0);
+            }
+            // Текст страницы читается с учётом слоёв: прежний разбор уже не тот.
+            InvalidateTextCache();
+        }, ct);
+
+    /// <summary>Видимость групп, с которой MuPDF рисует документ сейчас (ключ — ссылка на группу).</summary>
+    private Dictionary<string, bool> LiveVisibility() =>
+        LayerIndices().ToDictionary(
+            pair => pair.Key,
+            pair => mupdf.mupdf.pdf_layer_is_enabled(Pdf, pair.Value[0]) != 0,
+            StringComparer.Ordinal);
+
+    /// <summary>
+    /// Номера слоёв MuPDF для каждой группы (ключ — ссылка на группу).
+    /// MuPDF держит группы из /OCGs отсортированными по номеру объекта по
+    /// убыванию (pdf-layer.c, ocgcmp) — номер слоя не совпадает с местом в
+    /// /OCGs. Соответствие проверяется по имени; если сортировка в новой
+    /// версии MuPDF станет другой, слои с уникальными именами находятся по
+    /// имени, а не переключаются наугад.
+    /// </summary>
+    private Dictionary<string, List<int>> LayerIndices()
+    {
+        var result = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        if (OcProperties(Pdf) is not { } properties)
+            return result;
+        var array = mupdf.mupdf.pdf_dict_gets(properties, "OCGs");
+        var groups = new List<PdfObj>();
+        for (var i = 0; i < mupdf.mupdf.pdf_array_len(array); i++)
+            groups.Add(mupdf.mupdf.pdf_array_get(array, i));
+        var count = mupdf.mupdf.pdf_count_layers(Pdf);
+        if (count != groups.Count)
+            return result;
+        var sorted = groups.OrderByDescending(g => mupdf.mupdf.pdf_to_num(g)).ToList();
+        var names = Enumerable.Range(0, count).Select(i => mupdf.mupdf.pdf_layer_name(Pdf, i) ?? "").ToList();
+        string NameOf(PdfObj group) => MuPdfInterop.TextOf(group, "Name");
+        var matches = Enumerable.Range(0, count).All(i => NameOf(sorted[i]) == names[i]);
+        for (var i = 0; i < count; i++)
+        {
+            int index;
+            if (matches)
+                index = i;
+            else
+            {
+                // Запасной путь: имя группы встречается среди слоёв ровно один раз.
+                var name = NameOf(groups[i]);
+                var found = names.Select((n, k) => (n, k)).Where(p => p.n == name).Select(p => p.k).ToList();
+                if (found.Count != 1)
+                    continue;
+                index = found[0];
+            }
+            var group = matches ? sorted[i] : groups[i];
+            if (mupdf.mupdf.pdf_is_indirect(group) == 0)
+                continue;
+            var reference = Reference(group);
+            if (!result.TryGetValue(reference, out var list))
+                result[reference] = list = [];
+            list.Add(index);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Слои этого документа — в документ, куда перенесены его страницы
+    /// (<paramref name="graft"/> копирует объект туда так же, как перенос
+    /// страниц, — группа на странице и в списке слоёв остаётся одним объектом).
+    /// live — видимость, с которой документ показывается сейчас (страница с
+    /// несохранёнными правками рисуется из такой копии); иначе — видимость по
+    /// умолчанию из файла (новый файл из страниц). Без этого у копии нет
+    /// /OCProperties, а без них скрытых слоёв не бывает: выключенный слой
+    /// проступал на странице с правками и в извлечённых страницах.
+    /// Группы нескольких источников складываются в один список.
+    /// </summary>
+    internal void CopyLayersTo(PdfDocument target, Func<PdfObj, PdfObj> graft, bool live)
+    {
+        if (OcProperties(Pdf) is not { } properties)
+            return;
+        var visibility = live
+            ? LiveVisibility()
+            : ReadLayers(Pdf).ToDictionary(l => l.Reference, l => l.IsVisible, StringComparer.Ordinal);
+        if (visibility.Count == 0)
+            return;
+
+        var root = mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_trailer(target), "Root");
+        var targetProperties = mupdf.mupdf.pdf_dict_gets(root, "OCProperties");
+        if (mupdf.mupdf.pdf_is_dict(targetProperties) == 0)
+        {
+            targetProperties = mupdf.mupdf.pdf_new_dict(target, 2);
+            mupdf.mupdf.pdf_dict_puts(root, "OCProperties", targetProperties);
+        }
+        var ocgs = ArrayIn(target, targetProperties, "OCGs");
+        var config = mupdf.mupdf.pdf_dict_gets(targetProperties, "D");
+        if (mupdf.mupdf.pdf_is_dict(config) == 0)
+        {
+            config = mupdf.mupdf.pdf_new_dict(target, 4);
+            mupdf.mupdf.pdf_dict_puts(targetProperties, "D", config);
+        }
+        mupdf.mupdf.pdf_dict_puts(config, "BaseState", MuPdfInterop.Name("ON"));
+        var on = ArrayIn(target, config, "ON");
+        var off = ArrayIn(target, config, "OFF");
+        var order = ArrayIn(target, config, "Order");
+        foreach (var group in AllGroups(properties))
+        {
+            var copy = graft(group);
+            if (MuPdfInterop.IsNull(copy))
+                continue;
+            mupdf.mupdf.pdf_array_push(ocgs, copy);
+            mupdf.mupdf.pdf_array_push(order, copy);
+            var visible = !visibility.TryGetValue(Reference(group), out var state) || state;
+            mupdf.mupdf.pdf_array_push(visible ? on : off, copy);
+        }
+    }
+
+    private static PdfObj ArrayIn(PdfDocument doc, PdfObj dict, string key)
+    {
+        var array = mupdf.mupdf.pdf_dict_gets(dict, key);
+        if (mupdf.mupdf.pdf_is_array(array) != 0)
+            return array;
+        array = mupdf.mupdf.pdf_new_array(doc, 8);
+        mupdf.mupdf.pdf_dict_puts(dict, key, array);
+        return array;
+    }
 
     public Task SaveWithLayerVisibilityAsync(
         IReadOnlyDictionary<string, bool> visibility, string targetPath, CancellationToken ct) =>

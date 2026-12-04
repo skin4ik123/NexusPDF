@@ -211,6 +211,13 @@ internal sealed class MuPdfPageImporter
     /// Копия значения в документе-приёмнике. Косвенные объекты копируются один
     /// раз (общая карта источника), ссылки на страницы — по правилам выше.
     /// </summary>
+    /// <summary>
+    /// Объект источника, не принадлежащий странице (группа слоя), — в
+    /// приёмник через ту же карту копий: если страница уже ссылается на него,
+    /// возвращается та же копия, а не вторая.
+    /// </summary>
+    public PdfObj Graft(PdfDocument source, PdfObj value) => Copy(source, value, new Dictionary<int, PdfObj>(), 0);
+
     private PdfObj Copy(PdfDocument source, PdfObj value, Dictionary<int, PdfObj> local, int depth)
     {
         if (depth > 256)

@@ -327,7 +327,8 @@ internal static class Program
         if (type == typeof(PrintJobPlan)) return ManualPlan();
         if (type == typeof(Func<string, Task<bool>>)) return new Func<string, Task<bool>>(_ => Task.FromResult(true));
         if (type == typeof(Func<int, Task<byte[]>>)) return new Func<int, Task<byte[]>>(_ => Task.FromResult(new byte[128]));
-        if (type == typeof(IReadOnlyList<PdfAttachment>)) return new[] { new PdfAttachment(0, "Приложение.pdf", 81920), new PdfAttachment(1, "Таблица.xlsx", 15360) };
+        if (type == typeof(Func<IReadOnlyDictionary<string, bool>, Task>)) return new Func<IReadOnlyDictionary<string, bool>, Task>(_ => Task.CompletedTask);
+        if (type == typeof(IReadOnlyList<PdfAttachment>)) return new[] { new PdfAttachment(0, "Приложение.pdf", 81920, "Схема подключения к разделу 3 — подписанная версия для архива"), new PdfAttachment(1, "Таблица.xlsx", 15360) };
         if (type == typeof(IReadOnlyList<PdfLayer>)) return new[] { new PdfLayer("1 0 R", "Основной чертёж", true), new PdfLayer("2 0 R", "Размеры и примечания", true), new PdfLayer("3 0 R", "Дополнительный слой", false) };
         if (type == typeof(IReadOnlyList<DocumentViewModel>)) return new[] { _document };
         if (parameter.HasDefaultValue && parameter.DefaultValue == null) return null;
