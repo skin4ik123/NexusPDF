@@ -109,6 +109,12 @@ internal sealed class MuPdfPageScanner : FzDevice2, IDisposable
     /// <summary>Содержимое страницы без аннотаций и полей — как объекты страницы у PDFium.</summary>
     /// <param name="maxPaths">Предел числа путей: чертёж из САПР может нести миллионы отрезков.</param>
     public static MuPdfPageScanner Scan(MuPdfPage page, bool paths, bool images, int maxPaths = 200_000,
+        CancellationToken ct = default) =>
+        Capture((device, cookie) => mupdf.mupdf.pdf_run_page_contents(page.Pdf, device, Affine.Identity.ToFz(), cookie),
+            paths, images, maxPaths, ct);
+
+    /// <summary>Разбор того, что рисует <paramref name="run"/> (например, отдельный кусок содержимого).</summary>
+    public static MuPdfPageScanner Capture(Action<FzDevice, FzCookie> run, bool paths, bool images, int maxPaths = 200_000,
         CancellationToken ct = default)
     {
         var scanner = new MuPdfPageScanner(paths, images, maxPaths);
@@ -119,7 +125,7 @@ internal sealed class MuPdfPageScanner : FzDevice2, IDisposable
             {
                 try
                 {
-                    mupdf.mupdf.pdf_run_page_contents(page.Pdf, scanner, Affine.Identity.ToFz(), cookie);
+                    run(scanner, cookie);
                 }
                 finally
                 {
