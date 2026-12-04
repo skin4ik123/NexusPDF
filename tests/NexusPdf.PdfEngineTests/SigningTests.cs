@@ -69,6 +69,43 @@ public sealed class SigningTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Signature_Ending_In_Zero_Byte_Is_Valid()
+    {
+        // Заполнитель /Contents после подписи — нули, но и сама подпись RSA
+        // кончается нулевым байтом примерно в одном случае из 256. Такую
+        // верную подпись проверка раньше обрезала вместе с заполнителем и
+        // признавала испорченной («подпись не прошла собственную проверку»).
+        var path = PdfFixture.WriteToTemp("zero-tail.pdf", new PdfFixture.PageSpec(612, 792));
+        using var certificate = MakeSelfSigned();
+        var target = Path.Combine(Path.GetDirectoryName(path)!, "zero-tail-signed.pdf");
+        for (var attempt = 0; attempt < 5000; attempt++)
+        {
+            PdfIncrementalSigner.Sign(path, target, certificate, "r" + attempt, "");
+            var bytes = File.ReadAllBytes(target);
+            if (!EncodedSignatureEndsInZero(bytes))
+                continue;
+            var signature = Assert.Single(PdfSignatureInspector.Inspect(bytes));
+            Assert.True(signature.IsCryptoValid, signature.Error);
+            Assert.True(signature.CoversWholeDocument);
+            return;
+        }
+        Assert.Fail("За 5000 подписей ни одна не кончилась нулевым байтом.");
+    }
+
+    private static bool EncodedSignatureEndsInZero(byte[] bytes)
+    {
+        var text = System.Text.Encoding.Latin1.GetString(bytes);
+        var match = System.Text.RegularExpressions.Regex.Match(text,
+            @"/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+\d+\s*\]");
+        var start = int.Parse(match.Groups[1].Value) + int.Parse(match.Groups[2].Value) + 1;
+        var end = int.Parse(match.Groups[3].Value) - 1;
+        var blob = Convert.FromHexString(text[start..end]);
+        System.Formats.Asn1.AsnDecoder.ReadEncodedValue(blob, System.Formats.Asn1.AsnEncodingRules.DER,
+            out _, out _, out var length);
+        return blob[length - 1] == 0;
+    }
+
+    [Fact]
     public async Task Tampered_Byte_Invalidates_Signature()
     {
         if (!_qpdf.IsAvailable) return;
