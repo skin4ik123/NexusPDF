@@ -35,6 +35,7 @@ internal sealed partial class MuPdfDocumentHandle
                     throw new PdfEngineException($"Страницы {pageIndex + 1} в документе нет.");
                 MuPdfOverlayWriter.Apply(Pdf, pageIndex, overlays, 0, fonts);
             }
+            fonts.Finish();
             InvalidateTextCache();
             MuPdfWriter.SaveLive(Source, Password, targetPath, MuPdfSaveMode.Full, WriteFormStateForSave);
         }, ct);

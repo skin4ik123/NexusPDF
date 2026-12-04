@@ -32,10 +32,117 @@ internal sealed class MuPdfEmbeddedFont(FzFont font, PdfObj dict)
         for (var i = 0; i < text.Length;)
         {
             var rune = Rune.GetRuneAt(text, i);
-            glyphs.Add((Glyph(rune.Value), rune.Value, i));
+            var glyph = Glyph(rune.Value);
+            if (glyph > 0 && _written.TryAdd(glyph, rune.Value))
+                _toUnicodeStale = true;
+            glyphs.Add((glyph, rune.Value, i));
             i += rune.Utf16SequenceLength;
         }
         return glyphs;
+    }
+
+    /// <summary>Буква, которой глиф впервые встал в текст этого документа.</summary>
+    private readonly Dictionary<int, int> _written = [];
+    private bool _toUnicodeStale;
+
+    /// <summary>
+    /// Обратная таблица «глиф → буква» для /ToUnicode. MuPDF строит её сам, но
+    /// при общем глифе побеждает последняя буква: в Times New Roman, Georgia,
+    /// Courier New пробел и неразрывный пробел — один глиф, дефис и мягкий
+    /// перенос — тоже, и вставленный текст копировался и искался с U+00A0 и
+    /// U+00AD вместо обычных знаков. Здесь глиф получает букву, которой он
+    /// реально стоит в тексте, а остальные глифы — наименьшую из своих букв.
+    /// </summary>
+    public void WriteToUnicode(PdfDocument document)
+    {
+        if (!_toUnicodeStale)
+            return;
+        _toUnicodeStale = false;
+        var map = new SortedDictionary<int, int>(BaseToUnicode());
+        foreach (var (glyph, codePoint) in _written)
+            map[glyph] = codePoint;
+        var stream = mupdf.mupdf.pdf_dict_gets(Dict, "ToUnicode");
+        using var buffer = MuPdfInterop.Buffer(Encoding.ASCII.GetBytes(ToUnicodeCMap(map)));
+        if (stream.m_internal != null && mupdf.mupdf.pdf_is_stream(stream) != 0)
+            mupdf.mupdf.pdf_update_stream(document, stream, buffer, 0);
+        else
+            mupdf.mupdf.pdf_dict_puts(Dict, "ToUnicode", mupdf.mupdf.pdf_add_stream(document, buffer, new PdfObj(), 0));
+    }
+
+    private Dictionary<int, int>? _baseToUnicode;
+
+    /// <summary>Глифы основной плоскости Юникода → наименьшая буква каждого глифа.</summary>
+    private Dictionary<int, int> BaseToUnicode()
+    {
+        if (_baseToUnicode != null)
+            return _baseToUnicode;
+        var map = new Dictionary<int, int>();
+        for (var c = 0x20; c <= 0xFFFF; c++)
+        {
+            if (c is >= 0xD800 and <= 0xDFFF)
+                continue;
+            var glyph = Glyph(c);
+            if (glyph > 0)
+                map.TryAdd(glyph, c);
+        }
+        return _baseToUnicode = map;
+    }
+
+    /// <summary>
+    /// CMap Adobe-Identity-UCS: подряд идущие глифы с подряд идущими буквами —
+    /// одним диапазоном (в пределах младшего байта, как требует формат),
+    /// остальные — по одному. Буквы вне основной плоскости — суррогатной парой.
+    /// </summary>
+    internal static string ToUnicodeCMap(IReadOnlyDictionary<int, int> map)
+    {
+        var ranges = new List<(int From, int To, int CodePoint)>();
+        var singles = new List<(int Glyph, int CodePoint)>();
+        foreach (var (glyph, codePoint) in map.OrderBy(p => p.Key))
+        {
+            if (codePoint > 0xFFFF)
+            {
+                singles.Add((glyph, codePoint));
+                continue;
+            }
+            if (ranges.Count > 0 && ranges[^1] is var last &&
+                glyph == last.To + 1 && codePoint == last.CodePoint + (glyph - last.From) &&
+                glyph >> 8 == last.From >> 8 && codePoint >> 8 == last.CodePoint >> 8)
+            {
+                ranges[^1] = (last.From, glyph, last.CodePoint);
+                continue;
+            }
+            ranges.Add((glyph, glyph, codePoint));
+        }
+        foreach (var r in ranges.Where(r => r.From == r.To).ToList())
+        {
+            ranges.Remove(r);
+            singles.Add((r.From, r.CodePoint));
+        }
+
+        var cmap = new StringBuilder()
+            .Append("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n")
+            .Append("/CIDSystemInfo <</Registry(Adobe)/Ordering(UCS)/Supplement 0>> def\n")
+            .Append("/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n")
+            .Append("1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n");
+        foreach (var chunk in ranges.Chunk(100))
+        {
+            cmap.Append(chunk.Length).Append(" beginbfrange\n");
+            foreach (var (from, to, codePoint) in chunk)
+                cmap.Append('<').Append(Hex4(from)).Append("> <").Append(Hex4(to)).Append("> <").Append(Utf16(codePoint)).Append(">\n");
+            cmap.Append("endbfrange\n");
+        }
+        foreach (var chunk in singles.OrderBy(s => s.Glyph).Chunk(100))
+        {
+            cmap.Append(chunk.Length).Append(" beginbfchar\n");
+            foreach (var (glyph, codePoint) in chunk)
+                cmap.Append('<').Append(Hex4(glyph)).Append("> <").Append(Utf16(codePoint)).Append(">\n");
+            cmap.Append("endbfchar\n");
+        }
+        return cmap.Append("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n").ToString();
+
+        static string Hex4(int value) => value.ToString("X4", System.Globalization.CultureInfo.InvariantCulture);
+        static string Utf16(int codePoint) =>
+            string.Concat(char.ConvertFromUtf32(codePoint).Select(ch => Hex4(ch)));
     }
 
     /// <summary>Строка глифов для Tj: Identity-H, по два байта на глиф.</summary>
@@ -94,6 +201,16 @@ internal sealed class MuPdfOverlayFonts(PdfDocument document, Lazy<IFontProvider
 
     /// <summary>Каталог, по которому верстаются текстовые блоки (строится при первом обращении).</summary>
     public IFontProvider Provider => fonts.Value;
+
+    /// <summary>
+    /// Дописать встроенным шрифтам /ToUnicode по буквам, которые в них
+    /// написаны. Вызывается после всех правок, перед сохранением.
+    /// </summary>
+    public void Finish()
+    {
+        foreach (var font in _byFace.Values.Concat(_byPath.Values).OfType<MuPdfEmbeddedFont>().Distinct())
+            font.WriteToUnicode(document);
+    }
 
     /// <summary>Шрифт по умолчанию. null — если в системе нет ни одной гарнитуры каталога.</summary>
     public MuPdfEmbeddedFont? Default =>

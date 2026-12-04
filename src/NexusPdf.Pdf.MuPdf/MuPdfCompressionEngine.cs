@@ -169,14 +169,14 @@ public sealed class MuPdfCompressionEngine : IPdfCompressionEngine
             if (!SameToc(original, result)) return false;
             for (var i = 0; i < expectedPages; i++)
             {
-                var before = original[i];
-                var after = result[i];
+                using var before = original[i];
+                using var after = result[i];
                 foreach (var image in result.GetPageImages(i, false))
                     if (image.Xref > 0 && result.XrefStreamRaw(image.Xref) is not { Length: > 0 })
                         return false;
                 if ((string)before.GetText() != (string)after.GetText()) return false;
                 if (before.GetLinks().Count != after.GetLinks().Count) return false;
-                if (before.ReadContents() is { Length: > 0 } && after.ReadContents() is not { Length: > 0 })
+                if (HasContents(original, before) && !HasContents(result, after))
                     return false;
                 if (touchedPages.Contains(i) && TurnedBlank(before, after)) return false;
             }
@@ -187,6 +187,15 @@ public sealed class MuPdfCompressionEngine : IPdfCompressionEngine
             return false;
         }
     }
+
+    /// <summary>
+    /// Есть ли у страницы непустое содержимое. Через потоки документа, а не
+    /// Page.ReadContents: тот в MuPDF.NET 4.2 держит файл открытым до сборки
+    /// мусора, и на Windows готовый файл нельзя было поставить на место
+    /// результата («файл занят другим процессом»).
+    /// </summary>
+    private static bool HasContents(Document doc, Page page) =>
+        page.GetContents().Any(xref => doc.XrefStream(xref) is { Length: > 0 });
 
     private static bool SameToc(Document a, Document b)
     {
