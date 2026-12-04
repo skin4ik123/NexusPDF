@@ -139,8 +139,7 @@ under the same terms.
 
 | Component | Purpose | Licence |
 | --- | --- | --- |
-| MuPDF, MuPDF.NET | the PDF engine: rendering, text, editing, forms, saving, compression | AGPL-3.0 |
-| PDFium | PDF thumbnails in Windows Explorer | Apache-2.0 / BSD-3-Clause |
+| MuPDF, MuPDF.NET | the PDF engine: rendering, text, editing, forms, saving, compression, printing, Explorer thumbnails | AGPL-3.0 |
 | qpdf | file structure, AES-256 encryption, optimization | Apache-2.0 |
 | PaddleOCR (via RapidOcrNet) + ONNX Runtime | text recognition | Apache-2.0 / MIT |
 | Tesseract + Leptonica | fallback recognition | Apache-2.0 / BSD-2-Clause |

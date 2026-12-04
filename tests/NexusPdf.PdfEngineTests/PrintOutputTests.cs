@@ -128,8 +128,8 @@ public sealed class PrintOutputTests : IAsyncLifetime
             await using var check = await _engine.OpenAsync(target, null, CancellationToken.None);
             Assert.Equal(5, check.Info.PageCount);
             Assert.All(check.Info.Pages, p => Assert.Equal(A4.HeightPt, p.HeightPoints, 0));
-            Assert.Empty(Directory.GetDirectories(Path.GetTempPath(), "NexusPDF-layout-*")
-                .Where(d => Directory.GetLastWriteTimeUtc(d) > DateTime.UtcNow.AddMinutes(-1)));
+            Assert.DoesNotContain(Directory.GetDirectories(Path.GetTempPath(), "NexusPDF-layout-*"),
+                d => Directory.GetLastWriteTimeUtc(d) > DateTime.UtcNow.AddMinutes(-1));
         }
     }
 

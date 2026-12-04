@@ -366,7 +366,7 @@ public sealed class FormRevisionTests : IAsyncLifetime
         using (var mu = new MuDocument(plain))
         {
             mu.SetXmlMetadata(Xmp);
-            mu.Save(path, garbage: 1, encryption: encryption, userPW: "", ownerPW: encryption == Unencrypted ? null : "agency",
+            mu.Save(path, garbage: 1, encryption: encryption, userPW: "", ownerPW: encryption == Unencrypted ? null! : "agency",
                 // Печать, копирование, комментарии, заполнение форм; без правки содержимого и сборки страниц.
                 permissions: 4 | 16 | 32 | 256 | 512 | 2048, useObjstms: objectStreams ? 1 : 0);
         }
