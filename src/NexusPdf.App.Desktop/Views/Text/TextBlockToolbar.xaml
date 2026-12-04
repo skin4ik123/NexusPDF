@@ -1,6 +1,7 @@
 <UserControl x:Class="NexusPdf.App.Desktop.Views.Text.TextBlockToolbar"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ux="clr-namespace:NexusPdf.Ux;assembly=NexusPdf.Ux"
              xmlns:l="clr-namespace:NexusPdf.App.Desktop.Localization"
              xmlns:app="clr-namespace:NexusPdf.App.Desktop"
              xmlns:text="clr-namespace:NexusPdf.App.Desktop.Views.Text"
@@ -60,25 +61,25 @@
                     IsChecked="{Binding TextAlignValue, Mode=OneWay, Converter={StaticResource IsAlign}, ConverterParameter=Left}"
                     Command="{Binding SetTextAlignCommand}" CommandParameter="Left"
                     ToolTip="{l:Loc TextAlignLeft}" AutomationProperties.Name="{l:Loc TextAlignLeft}">
-        <TextBlock Style="{StaticResource ToolGlyph}" Text="&#xE8E4;"/>
+        <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.AlignLeft}"/>
       </ToggleButton>
       <ToggleButton Style="{StaticResource BarButton}"
                     IsChecked="{Binding TextAlignValue, Mode=OneWay, Converter={StaticResource IsAlign}, ConverterParameter=Center}"
                     Command="{Binding SetTextAlignCommand}" CommandParameter="Center"
                     ToolTip="{l:Loc TextAlignCenter}" AutomationProperties.Name="{l:Loc TextAlignCenter}">
-        <TextBlock Style="{StaticResource ToolGlyph}" Text="&#xE8E3;"/>
+        <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.AlignCenter}"/>
       </ToggleButton>
       <ToggleButton Style="{StaticResource BarButton}"
                     IsChecked="{Binding TextAlignValue, Mode=OneWay, Converter={StaticResource IsAlign}, ConverterParameter=Right}"
                     Command="{Binding SetTextAlignCommand}" CommandParameter="Right"
                     ToolTip="{l:Loc TextAlignRight}" AutomationProperties.Name="{l:Loc TextAlignRight}">
-        <TextBlock Style="{StaticResource ToolGlyph}" Text="&#xE8E2;"/>
+        <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.AlignRight}"/>
       </ToggleButton>
       <ToggleButton Style="{StaticResource BarButton}"
                     IsChecked="{Binding TextAlignValue, Mode=OneWay, Converter={StaticResource IsAlign}, ConverterParameter=Justify}"
                     Command="{Binding SetTextAlignCommand}" CommandParameter="Justify"
                     ToolTip="{l:Loc TextAlignJustify}" AutomationProperties.Name="{l:Loc TextAlignJustify}">
-        <TextBlock Style="{StaticResource ToolGlyph}" Text="&#xE700;"/>
+        <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.AlignJustify}"/>
       </ToggleButton>
 
       <Button Style="{StaticResource BarButton}" Margin="6,0,1,0" Content="✓"

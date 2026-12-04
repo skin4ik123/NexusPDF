@@ -1,0 +1,11 @@
+{
+  "source": "https://github.com/microsoft/fluentui-system-icons",
+  "license": "MIT",
+  "commit": "a3de63245b4fa49c30e20d9838593a105affe774",
+  "files": {
+    "FluentSystemIcons-Regular.ttf": "dcbc53cef37733e7b872c9909aec4d09dab7583879ccebc6c8574236280f1efb",
+    "FluentSystemIcons-Regular.json": "0b2a831d13a0601e68298ee806971299e18837bb78815170f3464ed476be6ec6",
+    "FluentSystemIcons-Filled.ttf": "4bca8bf545d00b7a12c226748d78fd483a77fa314c45dbaed1fedd56cb275eaf",
+    "FluentSystemIcons-Filled.json": "8dd85fdb51650da93404583c12e0823cae4633bb252b8b2c7d6ea839840af101"
+  }
+}

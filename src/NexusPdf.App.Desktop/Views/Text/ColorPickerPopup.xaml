@@ -16,7 +16,7 @@
         <TextBox x:Name="Hex" Style="{StaticResource ThemedTextBox}" ToolTip="#RRGGBB"
                  AutomationProperties.Name="{l:Loc TextColorHex}"/>
       </DockPanel>
-      <TextBlock x:Name="HexError" Text="{l:Loc TextColorInvalid}" FontSize="11" Foreground="#DC2626"
+      <TextBlock x:Name="HexError" Text="{l:Loc TextColorInvalid}" FontSize="11" Foreground="{DynamicResource DangerBrush}"
                  Visibility="Collapsed" TextWrapping="Wrap"/>
     </StackPanel>
   </Border>

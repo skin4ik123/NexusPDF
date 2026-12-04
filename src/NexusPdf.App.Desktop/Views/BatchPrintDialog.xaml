@@ -1,6 +1,7 @@
 <Window x:Class="NexusPdf.App.Desktop.Views.BatchPrintDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ux="clr-namespace:NexusPdf.Ux;assembly=NexusPdf.Ux"
         xmlns:l="clr-namespace:NexusPdf.App.Desktop.Localization"
         xmlns:app="clr-namespace:NexusPdf.App.Desktop"
         Title="{l:Loc BpTitle}"
@@ -21,7 +22,7 @@
     </Grid.RowDefinitions>
 
     <StackPanel Orientation="Horizontal">
-      <TextBlock Text="&#xE749;" FontFamily="{StaticResource IconFont}" FontSize="20"
+      <TextBlock Text="{x:Static ux:Icons.BatchPrint}" FontFamily="{StaticResource IconFont}" FontSize="20"
                  Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
       <TextBlock Text="{l:Loc BpTitle}" FontSize="16" FontWeight="SemiBold" Margin="10,0,0,0"
                  VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>

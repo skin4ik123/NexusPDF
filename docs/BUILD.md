@@ -40,3 +40,14 @@ dotnet test tests/NexusPdf.PdfEngineTests    # интеграционные те
 
 Кладёт `qpdf.exe` в `tools/qpdf` рядом с приложением; без него функции qpdf
 просто недоступны (и не показываются в UI).
+
+## Значки
+
+Шрифт значков `src/NexusPdf.App.Desktop/Assets/Fonts/NexusPdfIcons.ttf` и класс
+`src/NexusPdf.Ux/Icons.cs` собираются из `tools/icons/icons.tsv` скриптом
+`python3 tools/icons/build_icons.py` (нужен fontTools; исходные файлы Fluent UI
+System Icons скачиваются по закреплённому коммиту и проверяются по SHA-256).
+Значок программы `app.ico` собирает `tools/icons/build_app_icon.sh` из SVG в
+`Assets/AppIcon` (нужны rsvg-convert, ImageMagick и Python). Оба результата
+лежат в репозитории — для обычной сборки скрипты не нужны. Подробнее —
+[UI_REDESIGN_2026-12.md](UI_REDESIGN_2026-12.md).

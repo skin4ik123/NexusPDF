@@ -37,6 +37,7 @@ public partial class MainWindow : Window
         // Реестр команд проверяет себя в конструкторе: команда без обработчика
         // обязана обнаружиться на запуске, а не пустым пунктом меню у пользователя.
         _ = ViewModel.Ux;
+        ViewModel.Ux.PaletteAnchor = CommandSearchAnchor;
         ViewModel.QuickPanel.Items.CollectionChanged += OnQuickPanelItemsChanged;
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         NexusPdf.App.Desktop.Services.Ux.DensityManager.Changed += OnDensityChanged;
@@ -62,6 +63,7 @@ public partial class MainWindow : Window
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(MainViewModel.ShowQuickPanelLabels)) RemeasureQuickPanel();
+        else if (e.PropertyName == nameof(MainViewModel.ShowQuickPanel)) UpdateCommandSearchWidth();
     }
 
     private void OnDensityChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(new Action(RemeasureQuickPanel));
@@ -74,10 +76,74 @@ public partial class MainWindow : Window
 
     private void OnQuickPanelSizeChanged(object sender, SizeChangedEventArgs e) => UpdateQuickPanelLabels();
 
+    /// <summary>Поле поиска команд открывает ту же палитру, что Ctrl+K.</summary>
+    private void OnCommandSearchClick(object sender, RoutedEventArgs e) => OpenCommandPalette();
+
+    private void OpenCommandPalette() =>
+        ViewModel.Ux.Invoke(NexusPdf.Ux.CommandIds.CommandPalette,
+            new Services.Ux.UxTarget
+            {
+                Context = ViewModel.Ux.Snapshot(),
+                Document = ViewModel.ActiveDocument,
+            });
+
+    /// <summary>Середина нижнего края поля поиска — оттуда раскрывается палитра; null — поле скрыто.</summary>
+    private Point? CommandSearchAnchor()
+    {
+        FrameworkElement? box = CommandSearch.IsVisible ? CommandSearch
+            : CommandSearchCompact.IsVisible ? CommandSearchCompact : null;
+        if (box == null || PresentationSource.FromVisual(this) is not { CompositionTarget: { } target })
+            return null;
+        var device = box.PointToScreen(new Point(box.ActualWidth / 2, box.ActualHeight + 6));
+        return target.TransformFromDevice.Transform(device);
+    }
+
+    private void OnTopBarSizeChanged(object sender, SizeChangedEventArgs e) => UpdateCommandSearchWidth();
+
+    /// <summary>
+    /// Поле поиска стоит посередине и занимает четверть окна (от 220 до 340),
+    /// но быстрая панель важнее: поле берёт только то, что остаётся после
+    /// значков панели слева и служебных кнопок справа (боковые колонки равны).
+    /// Где не остаётся и 200, от поля остаётся значок.
+    /// </summary>
+    private void UpdateCommandSearchWidth()
+    {
+        if (TopBar.ActualWidth <= 0) return;
+        var side = Math.Max(ViewModel.ShowQuickPanel ? QuickPanelIconWidth() : 0, TopBarEnd.DesiredSize.Width);
+        var margin = CommandSearch.Margin.Left + CommandSearch.Margin.Right;
+        var width = Math.Min(Math.Clamp(TopBar.ActualWidth * 0.25, 220, 340), TopBar.ActualWidth - 2 * side - margin);
+        var compact = width < 200;
+        CommandSearch.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        CommandSearchCompact.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        if (!compact)
+            CommandSearch.Width = Math.Floor(width);
+    }
+
+    /// <summary>
+    /// Ширина быстрой панели одними значками: настоящая, если панель сейчас без
+    /// подписей и уже разложена, иначе прикидка.
+    /// </summary>
+    private double QuickPanelIconWidth() =>
+        !ShowResponsiveQuickPanelLabels && QuickPanelScroll.ExtentWidth > 0
+            ? Math.Ceiling(QuickPanelScroll.ExtentWidth) + 1
+            : EstimateIconOnlyWidth();
+
+    /// <summary>Прикидка ширины быстрой панели одними значками (с запасом на округление раскладки).</summary>
+    private double EstimateIconOnlyWidth()
+    {
+        var padding = (Thickness)FindResource("UxToolPadding");
+        var margin = (Thickness)FindResource("UxToolMargin");
+        var glyphWidth = (double)FindResource("UxGlyphSize");
+        var targetWidth = (double)FindResource("UxTouchTarget");
+        var button = Math.Ceiling(Math.Max(targetWidth, padding.Left + padding.Right + glyphWidth + 2)) + margin.Left + margin.Right + 1;
+        return 8 + ViewModel.QuickPanel.Items.Sum(item => item.IsSeparator ? 13 : button);
+    }
+
     /// <summary>Состав, шрифт или плотность поменялись — прежняя ширина с подписями уже не та.</summary>
     private void RemeasureQuickPanel()
     {
         _labelledWidth = double.NaN;
+        UpdateCommandSearchWidth();
         UpdateQuickPanelLabels();
     }
 
@@ -100,6 +166,9 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnQuickPanelScrollChanged(object sender, System.Windows.Controls.ScrollChangedEventArgs e)
     {
+        // Значки разложены по-новому — поле поиска уступает им ровно столько, сколько нужно.
+        if (!ShowResponsiveQuickPanelLabels && e.ExtentWidthChange != 0)
+            UpdateCommandSearchWidth();
         if (!ShowResponsiveQuickPanelLabels || (e.ExtentWidthChange == 0 && e.ViewportWidthChange == 0))
             return;
         _labelledWidth = QuickPanelScroll.ExtentWidth;
@@ -189,12 +258,7 @@ public partial class MainWindow : Window
         // она вкладке. Ctrl+K перехватывается до полей ввода намеренно.
         if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)
         {
-            ViewModel.Ux.Invoke(NexusPdf.Ux.CommandIds.CommandPalette,
-                new Services.Ux.UxTarget
-                {
-                    Context = ViewModel.Ux.Snapshot(),
-                    Document = ViewModel.ActiveDocument,
-                });
+            OpenCommandPalette();
             e.Handled = true;
             return;
         }

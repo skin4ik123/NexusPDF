@@ -39,6 +39,7 @@ OSMF EULA; закреплена версия 5.0.2.
 | MuPDF.NativeAssets.Windows.X64 | 1.28.6 | нативная библиотека MuPDF (~48 МБ) | **AGPL-3.0** (или коммерческая Artifex) | **нет** | да | nuget.org (Artifex) | SHA-512 NuGet |
 | MuPDF.Fonts | транзитивно (MuPDF.NET) | встроенные шрифты MuPDF (Noto, Fira и др.) | SIL OFL-1.1 | да | да | nuget.org (Artifex) | SHA-512 NuGet |
 | Markdig, Newtonsoft.Json, SharpZipLib | транзитивно (MuPDF.NET) | служебные библиотеки биндинга | BSD-2-Clause / MIT / MIT | да | да | nuget.org | SHA-512 NuGet |
+| Fluent UI System Icons | коммит a3de632 | значки программы: из них собран шрифт «NexusPDF Icons» (`Assets/Fonts/NexusPdfIcons.ttf`) | MIT | да | да | GitHub microsoft/fluentui-system-icons | SHA-256 пин в `tools/icons/fluent.lock.json` |
 
 ## Запланированные (ещё не поставляются)
 

@@ -24,6 +24,8 @@ SPDX; при сборке установщика этот файл включа�
 - **Markdig** — © Alexandre Mutel, BSD-2-Clause (зависимость MuPDF.NET).
 - **Newtonsoft.Json** — © James Newton-King, MIT (зависимость MuPDF.NET).
 - **SharpZipLib** — © ICSharpCode, MIT (зависимость MuPDF.NET).
+- **Fluent UI System Icons** — © Microsoft Corporation, MIT. Из них собран
+  шрифт значков программы «NexusPDF Icons».
 - **Tesseract OCR** (нативные библиотеки) — © Google и участники, Apache-2.0.
 - **Tesseract .NET wrapper** — © Charles Weld и участники, Apache-2.0.
 - **Leptonica** — © Dan Bloomberg и участники, BSD-2-Clause.

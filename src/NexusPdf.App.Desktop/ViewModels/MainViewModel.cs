@@ -492,6 +492,15 @@ public sealed partial class MainViewModel : ObservableObject
     public string CurrentDensity => _services.Settings.UiDensity;
     public string CurrentTheme => _services.Settings.Theme;
 
+    private IReadOnlyList<Services.Ux.QuickPanelItem>? _startActions;
+
+    /// <summary>
+    /// Плитки стартового экрана — из того же реестра, что меню и палитра:
+    /// названия, значки, подсказки и доступность у них общие.
+    /// </summary>
+    public IReadOnlyList<Services.Ux.QuickPanelItem> StartActions => _startActions ??=
+        NexusPdf.Ux.StartScreenLayout.Actions.Select(id => new Services.Ux.QuickPanelItem(Ux, id)).ToList();
+
     private Services.Ux.QuickPanel? _quickPanel;
 
     /// <summary>Быстрая панель: состав задаёт пользователь, содержимое — реестр команд.</summary>

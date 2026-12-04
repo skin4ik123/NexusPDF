@@ -21,21 +21,21 @@ public static class AppCommands
         // ---------- Файл ----------
         yield return new CommandDescriptor
         {
-            Id = CommandIds.Open, TitleKey = "Open", DescriptionKey = "OpenTooltip", Glyph = "\uE8E5",
+            Id = CommandIds.Open, TitleKey = "Open", DescriptionKey = "OpenTooltip", Glyph = Icons.Open,
             Category = CommandCategory.File, Group = MenuGroup.Primary,
             Danger = CommandDanger.Safe, Shortcut = "Ctrl+O", OpensDialog = true,
             Keywords = new[] { "открыть", "файл", "open", "загрузить" },
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.Save, TitleKey = "Save", DescriptionKey = "SaveTooltip", Glyph = "\uE74E",
+            Id = CommandIds.Save, TitleKey = "Save", DescriptionKey = "SaveTooltip", Glyph = Icons.Save,
             Category = CommandCategory.File, Group = MenuGroup.Primary, Shortcut = "Ctrl+S",
             Keywords = new[] { "сохранить", "save", "записать" },
             Unavailable = NeedsDocument,
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.SaveAs, TitleKey = "SaveAs", DescriptionKey = "SaveAsTooltip", Glyph = "\uE792",
+            Id = CommandIds.SaveAs, TitleKey = "SaveAs", DescriptionKey = "SaveAsTooltip", Glyph = Icons.SaveAs,
             Category = CommandCategory.File, Group = MenuGroup.Primary,
             Danger = CommandDanger.Safe, Shortcut = "Ctrl+Shift+S", OpensDialog = true,
             Keywords = new[] { "сохранить как", "копия", "save as" },
@@ -43,7 +43,7 @@ public static class AppCommands
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.CloseTab, TitleKey = "CloseTab", Glyph = "\uE711",
+            Id = CommandIds.CloseTab, TitleKey = "CloseTab", Glyph = Icons.Close,
             Category = CommandCategory.File, Group = MenuGroup.Dangerous,
             Danger = CommandDanger.Safe, Shortcut = "Ctrl+W",
             Keywords = new[] { "закрыть", "вкладка", "close" },
@@ -51,7 +51,7 @@ public static class AppCommands
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.DocumentProperties, TitleKey = "PropsMenu", Glyph = "\uE946",
+            Id = CommandIds.DocumentProperties, TitleKey = "PropsMenu", Glyph = Icons.DocumentProperties,
             Category = CommandCategory.File, Group = MenuGroup.Properties,
             Danger = CommandDanger.Safe, OpensDialog = true,
             Keywords = new[] { "свойства", "сведения", "метаданные", "properties", "автор" },
@@ -61,21 +61,21 @@ public static class AppCommands
         // ---------- Правка ----------
         yield return new CommandDescriptor
         {
-            Id = CommandIds.Undo, TitleKey = "Undo", DescriptionKey = "UndoTooltip", Glyph = "\uE7A7",
+            Id = CommandIds.Undo, TitleKey = "Undo", DescriptionKey = "UndoTooltip", Glyph = Icons.Undo,
             Category = CommandCategory.Edit, Group = MenuGroup.Quick, Shortcut = "Ctrl+Z",
             Keywords = new[] { "отменить", "назад", "undo" },
             Unavailable = c => !c.CanUndo ? "UxNothingToUndo" : null,
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.Redo, TitleKey = "Redo", DescriptionKey = "RedoTooltip", Glyph = "\uE7A6",
+            Id = CommandIds.Redo, TitleKey = "Redo", DescriptionKey = "RedoTooltip", Glyph = Icons.Redo,
             Category = CommandCategory.Edit, Group = MenuGroup.Quick, Shortcut = "Ctrl+Y",
             Keywords = new[] { "повторить", "вперёд", "redo" },
             Unavailable = c => !c.CanRedo ? "UxNothingToRedo" : null,
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.Copy, TitleKey = "UxCopy", Glyph = "\uE8C8",
+            Id = CommandIds.Copy, TitleKey = "UxCopy", Glyph = Icons.Copy,
             Category = CommandCategory.Edit, Group = MenuGroup.Clipboard,
             Danger = CommandDanger.Safe, Shortcut = "Ctrl+C",
             Keywords = new[] { "копировать", "copy", "буфер обмена" },
@@ -83,7 +83,7 @@ public static class AppCommands
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.SelectAllOnPage, TitleKey = "SelectAll", Glyph = "\uE8B3",
+            Id = CommandIds.SelectAllOnPage, TitleKey = "SelectAll", Glyph = Icons.SelectAll,
             Category = CommandCategory.Edit, Group = MenuGroup.Quick,
             Danger = CommandDanger.Safe, Shortcut = "Ctrl+A",
             Keywords = new[] { "выделить всё", "select all", "весь текст страницы" },
@@ -91,7 +91,7 @@ public static class AppCommands
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.Duplicate, TitleKey = "DuplicatePages", Glyph = "\uF413",
+            Id = CommandIds.Duplicate, TitleKey = "DuplicatePages", Glyph = Icons.DuplicatePages,
             Category = CommandCategory.Pages, Group = MenuGroup.Editing, SupportsMultiSelection = true,
             Keywords = new[] { "дублировать", "копия страницы", "duplicate", "размножить" },
             Unavailable = NeedsEditableDocument,
@@ -100,35 +100,35 @@ public static class AppCommands
         // ---------- Выбранный объект ----------
         yield return new CommandDescriptor
         {
-            Id = CommandIds.Delete, TitleKey = "UxDeleteObject", Glyph = "\uE74D",
+            Id = CommandIds.Delete, TitleKey = "UxDeleteObject", Glyph = Icons.Delete,
             Category = CommandCategory.Edit, Group = MenuGroup.Dangerous, Shortcut = "Delete",
             Keywords = new[] { "удалить объект", "стереть", "delete" },
             Unavailable = c => !c.HasObjectSelection ? "UxNoObjectSelection" : null,
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.DuplicateObject, TitleKey = "UxDuplicateObject", Glyph = "\uE923",
+            Id = CommandIds.DuplicateObject, TitleKey = "UxDuplicateObject", Glyph = Icons.DuplicateObject,
             Category = CommandCategory.Edit, Group = MenuGroup.Editing,
             Keywords = new[] { "дублировать объект", "копия объекта" },
             Unavailable = c => !c.HasObjectSelection ? "UxNoObjectSelection" : null,
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.BringForward, TitleKey = "UxBringForward", Glyph = "\uE74A",
+            Id = CommandIds.BringForward, TitleKey = "UxBringForward", Glyph = Icons.BringForward,
             Category = CommandCategory.Content, Group = MenuGroup.Arrange,
             Keywords = new[] { "вперёд", "поверх", "на передний план" },
             Unavailable = c => !c.HasObjectSelection ? "UxNoObjectSelection" : null,
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.SendBackward, TitleKey = "UxSendBackward", Glyph = "\uE74B",
+            Id = CommandIds.SendBackward, TitleKey = "UxSendBackward", Glyph = Icons.SendBackward,
             Category = CommandCategory.Content, Group = MenuGroup.Arrange,
             Keywords = new[] { "назад", "под низ", "на задний план" },
             Unavailable = c => !c.HasObjectSelection ? "UxNoObjectSelection" : null,
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.ObjectProperties, TitleKey = "UxObjectProperties", Glyph = "\uE713",
+            Id = CommandIds.ObjectProperties, TitleKey = "UxObjectProperties", Glyph = Icons.ObjectProperties,
             Category = CommandCategory.Edit, Group = MenuGroup.Properties,
             Danger = CommandDanger.Safe, OpensDialog = true,
             Keywords = new[] { "свойства объекта", "размер объекта", "положение" },
@@ -136,42 +136,42 @@ public static class AppCommands
         };
 
         // ---------- Просмотр ----------
-        yield return Safe(CommandIds.ZoomIn, "ZoomIn", "\uE8A3", CommandCategory.View,
+        yield return Safe(CommandIds.ZoomIn, "ZoomIn", Icons.ZoomIn, CommandCategory.View,
             "Ctrl++", new[] { "крупнее", "увеличить", "zoom in", "приблизить", "масштаб" });
-        yield return Safe(CommandIds.ZoomOut, "ZoomOut", "\uE71F", CommandCategory.View,
+        yield return Safe(CommandIds.ZoomOut, "ZoomOut", Icons.ZoomOut, CommandCategory.View,
             "Ctrl+-", new[] { "мельче", "уменьшить", "zoom out", "отдалить", "масштаб" });
-        yield return Safe(CommandIds.ZoomActual, "ZoomActual", "\uE9A6", CommandCategory.View,
+        yield return Safe(CommandIds.ZoomActual, "ZoomActual", Icons.ZoomActual, CommandCategory.View,
             "Ctrl+1", new[] { "фактический размер", "100", "actual size" });
-        yield return Safe(CommandIds.FitWidth, "ZoomFitWidth", "\uEA4B", CommandCategory.View,
+        yield return Safe(CommandIds.FitWidth, "ZoomFitWidth", Icons.FitWidth, CommandCategory.View,
             "", new[] { "по ширине", "fit width", "вписать по ширине" });
-        yield return Safe(CommandIds.FitPage, "ZoomFitPage", "\uE73F", CommandCategory.View,
+        yield return Safe(CommandIds.FitPage, "ZoomFitPage", Icons.FitPage, CommandCategory.View,
             "Ctrl+0", new[] { "страница целиком", "fit page", "вписать страницу" });
-        yield return Safe(CommandIds.Find, "Find", "\uE721", CommandCategory.View,
+        yield return Safe(CommandIds.Find, "Find", Icons.Search, CommandCategory.View,
             "Ctrl+F", new[] { "поиск", "найти", "search", "find" });
         yield return new CommandDescriptor
         {
-            Id = CommandIds.FindSelection, TitleKey = "UxFindSelection", Glyph = "\uE773",
+            Id = CommandIds.FindSelection, TitleKey = "UxFindSelection", Glyph = Icons.FindSelection,
             Category = CommandCategory.View, Group = MenuGroup.Quick, Danger = CommandDanger.Safe,
             Keywords = new[] { "найти это", "искать выделенное", "найти такой же текст" },
             Unavailable = c => !c.HasTextSelection ? "UxNoTextSelection" : null,
         };
-        yield return Safe(CommandIds.ToggleOrganize, "OrganizeTooltip", "\uE8A9", CommandCategory.View,
+        yield return Safe(CommandIds.ToggleOrganize, "OrganizeTooltip", Icons.Organize, CommandCategory.View,
             "", new[] { "систематизация", "порядок страниц", "миниатюры", "organize" });
-        yield return Safe(CommandIds.ToggleOutline, "PanelTabOutline", "\uE82D", CommandCategory.View,
+        yield return Safe(CommandIds.ToggleOutline, "PanelTabOutline", Icons.Outline, CommandCategory.View,
             "", new[] { "оглавление", "закладки", "outline", "содержание" });
-        yield return Safe(CommandIds.ToggleCommentsPanel, "CommentsPanel", "\uE8BD", CommandCategory.Comments,
+        yield return Safe(CommandIds.ToggleCommentsPanel, "CommentsPanel", Icons.CommentsPanel, CommandCategory.Comments,
             "", new[] { "панель комментариев", "список замечаний", "comments" });
 
         // ---------- Страницы ----------
-        yield return Page(CommandIds.RotateRight, "RotateRight", "\uE72C",
+        yield return Page(CommandIds.RotateRight, "RotateRight", Icons.RotateRight,
             new[] { "повернуть вправо", "перевернуть", "rotate right", "поворот" });
-        yield return Page(CommandIds.RotateLeft, "RotateLeft", "\uE777",
+        yield return Page(CommandIds.RotateLeft, "RotateLeft", Icons.RotateLeft,
             new[] { "повернуть влево", "перевернуть", "rotate left", "поворот" });
-        yield return Page(CommandIds.Rotate180, "Rotate180", "\uE895",
+        yield return Page(CommandIds.Rotate180, "Rotate180", Icons.Rotate180,
             new[] { "перевернуть", "180", "вверх ногами", "rotate 180" });
         yield return new CommandDescriptor
         {
-            Id = CommandIds.DeletePages, TitleKey = "DeletePages", Glyph = "\uE74D",
+            Id = CommandIds.DeletePages, TitleKey = "DeletePages", Glyph = Icons.DeletePages,
             Category = CommandCategory.Pages, Group = MenuGroup.Dangerous,
             SupportsMultiSelection = true,
             Keywords = new[] { "удалить страницы", "убрать страницы", "delete pages" },
@@ -181,7 +181,7 @@ public static class AppCommands
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.SendPagesToDocument, TitleKey = "SendPagesTo", Glyph = "\uE8AB",
+            Id = CommandIds.SendPagesToDocument, TitleKey = "SendPagesTo", Glyph = Icons.SendPages,
             Category = CommandCategory.Pages, Group = MenuGroup.Special,
             Danger = CommandDanger.Safe, OpensDialog = true, SupportsMultiSelection = true,
             Keywords = new[] { "в другой документ", "в другую вкладку", "перенести страницы",
@@ -190,7 +190,7 @@ public static class AppCommands
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.ExtractPages, TitleKey = "ExtractPages", Glyph = "\uE898",
+            Id = CommandIds.ExtractPages, TitleKey = "ExtractPages", Glyph = Icons.ExtractPages,
             Category = CommandCategory.Pages, Group = MenuGroup.Special,
             Danger = CommandDanger.Safe, OpensDialog = true, SupportsMultiSelection = true,
             Keywords = new[] { "извлечь", "вытащить", "сохранить страницы", "extract pages" },
@@ -198,7 +198,7 @@ public static class AppCommands
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.PageProperties, TitleKey = "UxPageProperties", Glyph = "\uE7C3",
+            Id = CommandIds.PageProperties, TitleKey = "UxPageProperties", Glyph = Icons.PageProperties,
             Category = CommandCategory.Pages, Group = MenuGroup.Properties,
             Danger = CommandDanger.Safe, OpensDialog = true, SupportsMultiSelection = true,
             Keywords = new[] { "свойства страницы", "размер страницы", "page size" },
@@ -206,7 +206,7 @@ public static class AppCommands
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.PrintSelectedPages, TitleKey = "UxPrintSelected", Glyph = "\uE749",
+            Id = CommandIds.PrintSelectedPages, TitleKey = "UxPrintSelected", Glyph = Icons.Print,
             Category = CommandCategory.Print, Group = MenuGroup.Special,
             Danger = CommandDanger.Safe, OpensDialog = true, SupportsMultiSelection = true,
             Keywords = new[] { "печать выбранных", "распечатать страницы" },
@@ -214,7 +214,7 @@ public static class AppCommands
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.PrintCurrentPage, TitleKey = "UxPrintCurrent", Glyph = "\uE749",
+            Id = CommandIds.PrintCurrentPage, TitleKey = "UxPrintCurrent", Glyph = Icons.Print,
             Category = CommandCategory.Print, Group = MenuGroup.Special,
             Danger = CommandDanger.Safe, OpensDialog = true,
             Keywords = new[] { "печать страницы", "распечатать эту страницу" },
@@ -222,21 +222,21 @@ public static class AppCommands
         };
 
         // ---------- Содержимое ----------
-        yield return Content(CommandIds.AddText, "AddTextMenu", "\uE8D2", true,
+        yield return Content(CommandIds.AddText, "AddTextMenu", Icons.AddText, true,
             new[] { "добавить текст", "надпись", "текстовый блок", "add text", "text box" });
-        yield return Content(CommandIds.InsertImage, "InsertImageMenu", "\uEB9F", true,
+        yield return Content(CommandIds.InsertImage, "InsertImageMenu", Icons.InsertImage, true,
             new[] { "вставить изображение", "картинка", "фото", "insert image" });
-        yield return Content(CommandIds.InsertSignatureImage, "InsertSignatureMenu", "\uEB7E", true,
+        yield return Content(CommandIds.InsertSignatureImage, "InsertSignatureMenu", Icons.InsertSignature, true,
             new[] { "подпись картинкой", "факсимиле", "вставить подпись" });
         yield return new CommandDescriptor
         {
-            Id = CommandIds.EditText, TitleKey = "UxEditText", DescriptionKey = "TextEditTool", Glyph = "\uE932", Category = CommandCategory.Content, Group = MenuGroup.Primary,
+            Id = CommandIds.EditText, TitleKey = "UxEditText", DescriptionKey = "TextEditTool", Glyph = Icons.EditText, Category = CommandCategory.Content, Group = MenuGroup.Primary,
             Keywords = new[] { "редактировать текст", "изменить текст", "правка текста", "edit text" },
             Unavailable = NeedsEditableDocument,
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.EditImageInPaint, TitleKey = "PaintEditImageMenu", Glyph = "\uE771",
+            Id = CommandIds.EditImageInPaint, TitleKey = "PaintEditImageMenu", Glyph = Icons.PaintImage,
             Category = CommandCategory.Content, Group = MenuGroup.Special, OpensDialog = true,
             Touch = TouchSuitability.NeedsPrecision,
             Keywords = new[] { "paint", "пейнт", "редактировать изображение", "картинка" },
@@ -244,7 +244,7 @@ public static class AppCommands
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.EditRegionInPaint, TitleKey = "PaintEditRegionMenu", Glyph = "\uE7C4",
+            Id = CommandIds.EditRegionInPaint, TitleKey = "PaintEditRegionMenu", Glyph = Icons.PaintRegion,
             Category = CommandCategory.Content, Group = MenuGroup.Special, OpensDialog = true,
             Touch = TouchSuitability.NeedsPrecision,
             Keywords = new[] { "paint", "пейнт", "редактировать область", "кусок страницы" },
@@ -252,43 +252,43 @@ public static class AppCommands
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.EditPageInPaint, TitleKey = "PaintEditMenu", Glyph = "\uE790",
+            Id = CommandIds.EditPageInPaint, TitleKey = "PaintEditMenu", Glyph = Icons.PaintPage,
             Category = CommandCategory.Content, Group = MenuGroup.Special, OpensDialog = true,
             Touch = TouchSuitability.NeedsPrecision,
             Keywords = new[] { "paint", "пейнт", "редактировать страницу", "внешний редактор" },
             Unavailable = c => NeedsEditableDocument(c) ?? (!c.HasImageEditor ? "UxNoImageEditor" : null),
         };
-        yield return Content(CommandIds.HeaderFooter, "HeaderFooterMenu", "\uE8A1", true,
+        yield return Content(CommandIds.HeaderFooter, "HeaderFooterMenu", Icons.HeaderFooter, true,
             new[] { "колонтитулы", "номера страниц", "header", "footer" });
-        yield return Content(CommandIds.Watermark, "WatermarkMenu", "\uE7B8", true,
+        yield return Content(CommandIds.Watermark, "WatermarkMenu", Icons.Watermark, true,
             new[] { "водяной знак", "watermark", "черновик", "копия" });
 
         // ---------- Комментарии ----------
-        yield return Comment(CommandIds.AddNote, "UxNote", "NoteTool", "\uE90A",
+        yield return Comment(CommandIds.AddNote, "UxNote", "NoteTool", Icons.Note,
             new[] { "заметка", "комментарий", "note", "примечание" });
         yield return new CommandDescriptor
         {
-            Id = CommandIds.Highlight, TitleKey = "UxHighlight", DescriptionKey = "HighlightTool", Glyph = "\uE891", Category = CommandCategory.Comments, Group = MenuGroup.Quick,
+            Id = CommandIds.Highlight, TitleKey = "UxHighlight", DescriptionKey = "HighlightTool", Glyph = Icons.Highlight, Category = CommandCategory.Comments, Group = MenuGroup.Quick,
             Keywords = new[] { "маркер", "выделение", "highlight", "подсветить" },
             Unavailable = NeedsEditableDocument,
         };
-        yield return Markup(CommandIds.Underline, "UxUnderline", "\uE8DC",
+        yield return Markup(CommandIds.Underline, "UxUnderline", Icons.Underline,
             new[] { "подчеркнуть", "underline" });
-        yield return Markup(CommandIds.Strikeout, "UxStrikeout", "\uEDE0",
+        yield return Markup(CommandIds.Strikeout, "UxStrikeout", Icons.Strikeout,
             new[] { "зачеркнуть", "strikeout", "перечеркнуть" });
-        yield return Comment(CommandIds.AddRect, "RectTool", "", "\uE739",
+        yield return Comment(CommandIds.AddRect, "RectTool", "", Icons.Rectangle,
             new[] { "рамка", "прямоугольник", "rectangle" });
-        yield return Comment(CommandIds.AddEllipse, "EllipseTool", "", "\uEA3A",
+        yield return Comment(CommandIds.AddEllipse, "EllipseTool", "", Icons.Ellipse,
             new[] { "овал", "круг", "ellipse" });
-        yield return Comment(CommandIds.DrawPencil, "UxPencil", "DrawPencilTool", "\uE70F",
+        yield return Comment(CommandIds.DrawPencil, "UxPencil", "DrawPencilTool", Icons.Pencil,
             new[] { "карандаш", "рисовать", "pencil", "от руки" });
-        yield return Comment(CommandIds.DrawLine, "UxLine", "DrawLineTool", "\uE738",
+        yield return Comment(CommandIds.DrawLine, "UxLine", "DrawLineTool", Icons.Line,
             new[] { "линия", "line", "прямая" });
-        yield return Comment(CommandIds.DrawArrow, "UxArrow", "DrawArrowTool", "\uE742",
+        yield return Comment(CommandIds.DrawArrow, "UxArrow", "DrawArrowTool", Icons.Arrow,
             new[] { "стрелка", "arrow", "указатель" });
         yield return new CommandDescriptor
         {
-            Id = CommandIds.RestoreStroke, TitleKey = "DrawRestoreFree", Glyph = "\uE845",
+            Id = CommandIds.RestoreStroke, TitleKey = "DrawRestoreFree", Glyph = Icons.RestoreStroke,
             DescriptionKey = "DrawRestoreFreeHint",
             Category = CommandCategory.Comments, Group = MenuGroup.Quick,
             Keywords = new[] { "вернуть штрих", "как было", "от руки", "не выпрямлять" },
@@ -296,16 +296,16 @@ public static class AppCommands
         };
 
         // ---------- Измерение ----------
-        yield return Measure(CommandIds.MeasureDistance, "MeasureDistance", "MeasureDistanceTool", "",
+        yield return Measure(CommandIds.MeasureDistance, "MeasureDistance", "MeasureDistanceTool", Icons.MeasureDistance,
             new[] { "измерить", "расстояние", "длина", "линейка", "размер", "measure", "distance", "ruler" });
-        yield return Measure(CommandIds.MeasurePerimeter, "MeasurePerimeter", "MeasurePerimeterTool", "",
+        yield return Measure(CommandIds.MeasurePerimeter, "MeasurePerimeter", "MeasurePerimeterTool", Icons.MeasurePerimeter,
             new[] { "периметр", "ломаная", "длина контура", "perimeter", "polyline" });
-        yield return Measure(CommandIds.MeasureArea, "MeasureArea", "MeasureAreaTool", "",
+        yield return Measure(CommandIds.MeasureArea, "MeasureArea", "MeasureAreaTool", Icons.MeasureArea,
             new[] { "площадь", "контур", "area", "квадратные метры" });
         yield return new CommandDescriptor
         {
             Id = CommandIds.MeasureCalibrate, TitleKey = "MeasureCalibrate", DescriptionKey = "MeasureCalibrateTool",
-            Glyph = "", Category = CommandCategory.Measure, Group = MenuGroup.Special,
+            Glyph = Icons.MeasureCalibrate, Category = CommandCategory.Measure, Group = MenuGroup.Special,
             Danger = CommandDanger.Safe, OpensDialog = true,
             Keywords = new[] { "масштаб", "калибровка", "калибровать", "1:200", "scale", "calibrate" },
             Unavailable = NeedsDocument,
@@ -314,7 +314,7 @@ public static class AppCommands
         // ---------- Формы ----------
         yield return new CommandDescriptor
         {
-            Id = CommandIds.ToggleFormMode, TitleKey = "FormMode", DescriptionKey = "FormHint", Glyph = "\uE762", Category = CommandCategory.Forms, Group = MenuGroup.Primary,
+            Id = CommandIds.ToggleFormMode, TitleKey = "FormMode", DescriptionKey = "FormHint", Glyph = Icons.FormFill, Category = CommandCategory.Forms, Group = MenuGroup.Primary,
             Danger = CommandDanger.Safe,
             Keywords = new[] { "формы", "заполнить", "анкета", "forms" },
             Unavailable = NeedsDocument,
@@ -323,14 +323,14 @@ public static class AppCommands
         // ---------- Защита ----------
         yield return new CommandDescriptor
         {
-            Id = CommandIds.Redact, TitleKey = "RedactShort", DescriptionKey = "RedactTool", Glyph = "\uE73B", Category = CommandCategory.Security, Group = MenuGroup.Dangerous,
+            Id = CommandIds.Redact, TitleKey = "RedactShort", DescriptionKey = "RedactTool", Glyph = Icons.Redact, Category = CommandCategory.Security, Group = MenuGroup.Dangerous,
             Danger = CommandDanger.Irreversible,
             Keywords = new[] { "вымарать", "удалить секретное", "redaction", "зачернить" },
             Unavailable = NeedsEditableDocument,
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.ProtectWithPassword, TitleKey = "ProtectPdf", Glyph = "\uE72E",
+            Id = CommandIds.ProtectWithPassword, TitleKey = "ProtectPdf", Glyph = Icons.Protect,
             Category = CommandCategory.Security, Group = MenuGroup.Special,
             Danger = CommandDanger.Safe, OpensDialog = true,
             Keywords = new[] { "пароль", "защитить", "шифрование", "protect", "password" },
@@ -338,7 +338,7 @@ public static class AppCommands
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.SignWithCertificate, TitleKey = "SignMenu", Glyph = "\uE8EC",
+            Id = CommandIds.SignWithCertificate, TitleKey = "SignMenu", Glyph = Icons.Sign,
             Category = CommandCategory.Security, Group = MenuGroup.Special,
             Danger = CommandDanger.Safe, OpensDialog = true,
             Keywords = new[] { "подписать", "подпись", "сертификат", "sign" },
@@ -346,7 +346,7 @@ public static class AppCommands
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.VerifySignature, TitleKey = "UxVerifySignature", Glyph = "\uE8D7",
+            Id = CommandIds.VerifySignature, TitleKey = "UxVerifySignature", Glyph = Icons.Signatures,
             Category = CommandCategory.Security, Group = MenuGroup.Primary,
             Danger = CommandDanger.Safe, OpensDialog = true,
             Keywords = new[] { "проверить подпись", "verify signature", "подписи документа" },
@@ -356,21 +356,21 @@ public static class AppCommands
         // ---------- Ссылки и закладки ----------
         yield return new CommandDescriptor
         {
-            Id = CommandIds.OpenLink, TitleKey = "UxOpenLink", Glyph = "\uE71B",
+            Id = CommandIds.OpenLink, TitleKey = "UxOpenLink", Glyph = Icons.Link,
             Category = CommandCategory.View, Group = MenuGroup.Primary, Danger = CommandDanger.Safe,
             Keywords = new[] { "открыть ссылку", "перейти по ссылке" },
             Unavailable = c => c.Kind != SelectionKind.Link ? "UxWrongSelection" : null,
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.CopyLinkAddress, TitleKey = "UxCopyLinkAddress", Glyph = "\uE8C8",
+            Id = CommandIds.CopyLinkAddress, TitleKey = "UxCopyLinkAddress", Glyph = Icons.Copy,
             Category = CommandCategory.Edit, Group = MenuGroup.Clipboard, Danger = CommandDanger.Safe,
             Keywords = new[] { "копировать адрес", "скопировать ссылку" },
             Unavailable = c => c.Kind != SelectionKind.Link ? "UxWrongSelection" : null,
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.GoToBookmark, TitleKey = "UxGoToBookmark", Glyph = "\uE8A4",
+            Id = CommandIds.GoToBookmark, TitleKey = "UxGoToBookmark", Glyph = Icons.Bookmark,
             Category = CommandCategory.View, Group = MenuGroup.Primary, Danger = CommandDanger.Safe,
             Keywords = new[] { "перейти к закладке", "оглавление" },
             Unavailable = c => c.Kind != SelectionKind.Bookmark ? "UxWrongSelection" : null,
@@ -379,7 +379,7 @@ public static class AppCommands
         // ---------- Распознавание и печать ----------
         yield return new CommandDescriptor
         {
-            Id = CommandIds.Ocr, TitleKey = "OcrMenu", Glyph = "\uE8D4",
+            Id = CommandIds.Ocr, TitleKey = "OcrMenu", Glyph = Icons.Ocr,
             Category = CommandCategory.Recognition, Group = MenuGroup.Special,
             Danger = CommandDanger.Safe, OpensDialog = true,
             Keywords = new[] { "распознать", "ocr", "скан", "текст со скана", "оцр" },
@@ -387,7 +387,7 @@ public static class AppCommands
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.Print, TitleKey = "Print", DescriptionKey = "PrintTooltip", Glyph = "\uE749",
+            Id = CommandIds.Print, TitleKey = "Print", DescriptionKey = "PrintTooltip", Glyph = Icons.Print,
             Category = CommandCategory.Print, Group = MenuGroup.Primary,
             Danger = CommandDanger.Safe, Shortcut = "Ctrl+P", OpensDialog = true,
             Keywords = new[] { "печать", "распечатать", "print", "принтер" },
@@ -395,71 +395,82 @@ public static class AppCommands
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.PrintQueue, TitleKey = "PrintQueueTitle", Glyph = "\uE9D5",
+            Id = CommandIds.PrintQueue, TitleKey = "PrintQueueTitle", Glyph = Icons.PrintQueue,
             Category = CommandCategory.Print, Group = MenuGroup.Primary,
             Danger = CommandDanger.Safe, OpensDialog = true,
             Keywords = new[] { "очередь печати", "отменить печать", "что печатается", "print queue" },
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.BatchPrint, TitleKey = "BpTitle", Glyph = "\uE8F1",
+            Id = CommandIds.BatchPrint, TitleKey = "BpTitle", Glyph = Icons.BatchPrint,
+            DescriptionKey = "BatchPrintDesc",
             Category = CommandCategory.Print, Group = MenuGroup.Special,
             Danger = CommandDanger.Safe, OpensDialog = true,
             Keywords = new[] { "пакетная печать", "много файлов", "batch print" },
         };
 
         // ---------- Преобразование ----------
-        yield return Tool(CommandIds.OptimizeDocument, "OptimizeDocMenu", "\uE9F5",
+        yield return Tool(CommandIds.OptimizeDocument, "OptimizeDocMenu", Icons.Optimize,
             new[] { "оптимизировать", "сжать", "уменьшить размер", "compress", "линеаризовать",
                     "быстрый просмотр в сети", "оптимизировать картинки",
                     "скан", "кривой скан", "выровнять наклон", "кривая страница",
                     "убрать шум", "почистить скан", "выровнять фон", "засвет", "серый фон",
                     "качество страниц", "deskew", "despeckle", "optimize" });
-        yield return Tool(CommandIds.ExportImages, "ExportImagesMenu", "\uE898",
+        yield return Tool(CommandIds.ExportImages, "ExportImagesMenu", Icons.ExportImages,
             new[] { "экспорт страниц", "в картинки", "png", "jpeg" });
-        yield return Tool(CommandIds.ExportWord, "ExportWordMenu", "\uE729",
+        yield return Tool(CommandIds.ExportWord, "ExportWordMenu", Icons.ExportWord,
             new[] { "в word", "docx", "ворд", "word", "в текстовый редактор",
                     "редактируемый документ", "конвертировать в word" });
-        yield return Tool(CommandIds.ExportExcel, "ExportExcelMenu", "\uE8EF",
+        yield return Tool(CommandIds.ExportExcel, "ExportExcelMenu", Icons.ExportExcel,
             new[] { "в excel", "таблицы", "xlsx", "эксель", "excel", "таблица в эксель",
                     "распознать таблицы", "выгрузить таблицы" });
-        yield return Tool(CommandIds.ExtractText, "ExtractTextMenu", "\uE8A5",
+        yield return Tool(CommandIds.ExtractText, "ExtractTextMenu", Icons.ExtractText,
             new[] { "текст в файл", "извлечь текст", "txt" });
         yield return new CommandDescriptor
         {
-            Id = CommandIds.CreateFromImages, TitleKey = "FromImagesMenu", Glyph = "\uE91B",
+            Id = CommandIds.CreateFromImages, TitleKey = "FromImagesMenu", Glyph = Icons.FromImages,
+            DescriptionKey = "FromImagesDesc",
             Category = CommandCategory.Convert, Group = MenuGroup.Special,
             Danger = CommandDanger.Safe, OpensDialog = true,
             Keywords = new[] { "pdf из картинок", "собрать из фото", "сканы в pdf" },
         };
-        yield return Tool(CommandIds.MergePdfs, "MergeMenu", "\uE8F1",
-            new[] { "объединить", "склеить", "merge", "несколько файлов" });
-        yield return Tool(CommandIds.CompareDocuments, "CompareMenu", "\uE8AB",
-            new[] { "сравнить", "различия", "compare", "две версии" });
+        // Объединение и сравнение берут файлы с диска: открытый документ им не
+        // нужен, поэтому они доступны и со стартового экрана.
+        yield return Tool(CommandIds.MergePdfs, "MergeMenu", Icons.Merge,
+            new[] { "объединить", "склеить", "merge", "несколько файлов" }) with
+        {
+            DescriptionKey = "MergeDesc", Unavailable = null,
+        };
+        yield return Tool(CommandIds.CompareDocuments, "CompareMenu", Icons.Compare,
+            new[] { "сравнить", "различия", "compare", "две версии" }) with
+        {
+            DescriptionKey = "CompareDesc", Unavailable = null,
+        };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.BatchProcess, TitleKey = "BatchMenu", Glyph = "\uE8FD",
+            Id = CommandIds.BatchProcess, TitleKey = "BatchMenu", Glyph = Icons.Batch,
+            DescriptionKey = "BatchDesc",
             Category = CommandCategory.Convert, Group = MenuGroup.Special,
             Danger = CommandDanger.Safe, OpensDialog = true,
             Keywords = new[] { "пакетная обработка", "много файлов", "batch" },
         };
 
         // ---------- Документ целиком ----------
-        yield return Tool(CommandIds.ShowLayers, "LayersMenu", "\uE81E",
+        yield return Tool(CommandIds.ShowLayers, "LayersMenu", Icons.Layers,
             new[] { "слои", "ocg", "layers", "видимость слоёв" });
-        yield return Tool(CommandIds.ShowAttachments, "AttachmentsMenu", "\uE723",
+        yield return Tool(CommandIds.ShowAttachments, "AttachmentsMenu", Icons.Attachments,
             new[] { "вложения", "приложенные файлы", "attachments" });
 
         // ---------- Окно ----------
         yield return new CommandDescriptor
         {
-            Id = CommandIds.NewWindow, TitleKey = "NewWindow", Glyph = "\uE78B",
+            Id = CommandIds.NewWindow, TitleKey = "NewWindow", Glyph = Icons.NewWindow,
             Category = CommandCategory.Window, Group = MenuGroup.Quick, Danger = CommandDanger.Safe,
             Keywords = new[] { "новое окно", "new window" },
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.NextTab, TitleKey = "UxNextTab", Glyph = "\uE76C",
+            Id = CommandIds.NextTab, TitleKey = "UxNextTab", Glyph = Icons.ChevronRight,
             Category = CommandCategory.Window, Group = MenuGroup.Quick,
             Danger = CommandDanger.Safe, Shortcut = "Ctrl+Tab",
             Keywords = new[] { "следующая вкладка", "next tab" },
@@ -467,7 +478,7 @@ public static class AppCommands
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.PreviousTab, TitleKey = "UxPreviousTab", Glyph = "\uE76B",
+            Id = CommandIds.PreviousTab, TitleKey = "UxPreviousTab", Glyph = Icons.ChevronLeft,
             Category = CommandCategory.Window, Group = MenuGroup.Quick,
             Danger = CommandDanger.Safe, Shortcut = "Ctrl+Shift+Tab",
             Keywords = new[] { "предыдущая вкладка", "previous tab" },
@@ -475,28 +486,29 @@ public static class AppCommands
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.DetachTab, TitleKey = "DetachTab", Glyph = "\uE8A7",
+            Id = CommandIds.DetachTab, TitleKey = "DetachTab", Glyph = Icons.DetachTab,
             Category = CommandCategory.Window, Group = MenuGroup.Special, Danger = CommandDanger.Safe,
             Keywords = new[] { "открепить", "в отдельное окно", "detach" },
             Unavailable = NeedsDocument,
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.CommandPalette, TitleKey = "UxCommandPalette", Glyph = "\uE712",
+            Id = CommandIds.CommandPalette, TitleKey = "UxCommandPalette", Glyph = Icons.AllCommands,
+            DescriptionKey = "PaletteDesc",
             Category = CommandCategory.Window, Group = MenuGroup.Quick,
             Danger = CommandDanger.Safe, Shortcut = "Ctrl+K", OpensDialog = true,
             Keywords = new[] { "все команды", "палитра", "найти команду", "command palette" },
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.About, TitleKey = "About", Glyph = "\uE9CE",
+            Id = CommandIds.About, TitleKey = "About", Glyph = Icons.About,
             Category = CommandCategory.Help, Group = MenuGroup.Properties,
             Danger = CommandDanger.Safe, OpensDialog = true,
             Keywords = new[] { "о программе", "версия", "about", "лицензии" },
         };
         yield return new CommandDescriptor
         {
-            Id = CommandIds.Support, TitleKey = "SupportProject", Glyph = "",
+            Id = CommandIds.Support, TitleKey = "SupportProject", Glyph = Icons.Support,
             Category = CommandCategory.Help, Group = MenuGroup.Properties,
             Danger = CommandDanger.Safe,
             Keywords = new[] { "поддержать", "донат", "кофе", "support", "donate", "coffee" },

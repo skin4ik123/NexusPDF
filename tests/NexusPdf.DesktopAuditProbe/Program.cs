@@ -89,6 +89,12 @@ internal static class Program
         await Task.Delay(350);
         Capture(_main, "main-empty");
         VerifyMainWindowFitsScreen();
+        VerifyIconFont();
+        ThemeManager.Apply("dark");
+        await Task.Delay(200);
+        Capture(_main, "main-empty-dark");
+        ThemeManager.Apply("light");
+        await CaptureAppMenuAsync("menu");
 
         const int width = 600, height = 800;
         _pixels = Enumerable.Repeat((byte)255, width * height * 4).ToArray();
@@ -124,7 +130,31 @@ internal static class Program
         ThemeManager.Apply("dark");
         await Task.Delay(200);
         Capture(_main, "main-dark");
+        await CaptureAppMenuAsync("menu-dark");
         ThemeManager.Apply("light");
+
+        // Каждая группа рельса: строка инструментов с подписями не должна
+        // обрезаться и наезжать на соседей ни в светлой, ни в тёмной теме.
+        foreach (var group in new[] { "Comment", "Edit", "Measure", "Protect" })
+        {
+            await _main.ViewModel.SelectToolGroupCommand.ExecuteAsync(group);
+            await Task.Delay(250);
+            Require(_main.ViewModel.HasToolGroup, $"Группа {group} открывается с рельса");
+            Capture(_main, "group-" + group.ToLowerInvariant());
+            if (group == "Comment")
+            {
+                ThemeManager.Apply("dark");
+                await Task.Delay(200);
+                Capture(_main, "group-comment-dark");
+                ThemeManager.Apply("light");
+            }
+            await _main.ViewModel.SelectToolGroupCommand.ExecuteAsync(group);
+            await Task.Delay(150);
+        }
+        _main.ViewModel.Panels = _main.ViewModel.Panels with { Tools = true };
+        await Task.Delay(200);
+        Require(_main.ViewModel.ShowToolsPanel, "«Все инструменты» на рельсе открывают каталог");
+        _main.ViewModel.Panels = PanelLayout.Default;
 
         _bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, _pixels, width * 4);
         _bitmap.Freeze();
@@ -1236,6 +1266,44 @@ internal static class Program
     {
         for (var i = 0; i < 100 && !condition(); i++) await Task.Delay(50);
         Require(condition(), description);
+    }
+
+    /// <summary>
+    /// Все значки программы — из вшитого шрифта: у каждой константы Icons есть
+    /// знак, иначе кнопка покажет пустой квадрат.
+    /// </summary>
+    private static void VerifyIconFont()
+    {
+        var face = new GlyphTypeface(new Uri("pack://application:,,,/NexusPdf;component/Assets/Fonts/NexusPdfIcons.ttf"));
+        var missing = typeof(NexusPdf.Ux.Icons).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.Name != nameof(NexusPdf.Ux.Icons.FontFamilyName))
+            .Where(f => !face.CharacterToGlyphMap.ContainsKey(((string)f.GetRawConstantValue()!)[0]))
+            .Select(f => f.Name).ToList();
+        Require(missing.Count == 0, "Шрифт значков содержит все значки программы" +
+            (missing.Count == 0 ? "" : ": нет " + string.Join(", ", missing)));
+        var family = (FontFamily)System.Windows.Application.Current.FindResource("IconFont");
+        Require(family.FamilyNames.Values.Concat(new[] { family.Source }).Any(n => n.Contains(NexusPdf.Ux.Icons.FontFamilyName)),
+            "Значки берутся из вшитого шрифта «NexusPDF Icons»");
+    }
+
+    /// <summary>Меню программы — всплывающее окно; снимается само меню, а не окно под ним.</summary>
+    private static async Task CaptureAppMenuAsync(string name)
+    {
+        var menu = AppMenuFactory.Build(_main.ViewModel);
+        menu.PlacementTarget = _main;
+        menu.IsOpen = true;
+        await Task.Delay(300);
+        menu.UpdateLayout();
+        var width = Math.Max(1, (int)Math.Ceiling(menu.ActualWidth));
+        var height = Math.Max(1, (int)Math.Ceiling(menu.ActualHeight));
+        var target = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        target.Render(menu);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(target));
+        using (var stream = File.Create(Path.Combine(_output, name + ".png"))) encoder.Save(stream);
+        Require(width > 200 && height > 100, $"Меню программы раскрывается ({width}×{height})");
+        menu.IsOpen = false;
+        Console.WriteLine("CAPTURE " + name + " " + width + "x" + height);
     }
 
     private static void Capture(Window window, string name)

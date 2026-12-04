@@ -49,11 +49,18 @@ public partial class CommandPaletteDialog : Window
     }
 
     /// <summary>Показывает палитру и возвращает выбранный идентификатор команды или null.</summary>
-    public static string? Pick(Window? owner, UxCommandHub hub, SelectionContext context)
+    public static string? Pick(Window? owner, UxCommandHub hub, SelectionContext context, Point? anchor = null)
     {
         var dialog = new CommandPaletteDialog(hub, context);
         if (owner is { IsLoaded: true })
             dialog.Owner = owner;
+        if (anchor is { } top)
+        {
+            // Палитра раскрывается из поля поиска: под ним и по его середине.
+            dialog.WindowStartupLocation = WindowStartupLocation.Manual;
+            dialog.Left = top.X - dialog.Width / 2;
+            dialog.Top = top.Y;
+        }
         return dialog.ShowDialog() == true ? dialog._chosenId : null;
     }
 
