@@ -55,12 +55,9 @@ public sealed partial class MuPdfRenderEngine : IPdfRenderEngine
     internal static NotSupportedException Pending(string what) =>
         new($"MuPDF: «{what}» ещё не перенесено.");
 
-    public Task ComposeAsync(IReadOnlyList<ComposedPage> pages, string targetPath, CancellationToken ct) => throw Pending(nameof(ComposeAsync));
     public Task<IPdfDocumentHandle> CreateBakedPageAsync(IPdfDocumentHandle source, int sourcePageIndex, int extraQuarterTurns, IReadOnlyList<PageOverlay> overlays, CancellationToken ct) => throw Pending(nameof(CreateBakedPageAsync));
     public Task<RenderedPageImage> RenderPageWithOverlaysAsync(IPdfDocumentHandle source, int sourcePageIndex, int extraQuarterTurns, IReadOnlyList<PageOverlay> overlays, int pixelWidth, int pixelHeight, CancellationToken ct) => throw Pending(nameof(RenderPageWithOverlaysAsync));
     public Task<RenderedPageImage> RenderOverlayLayerAsync(IPdfDocumentHandle source, int sourcePageIndex, int extraQuarterTurns, IReadOnlyList<PageOverlay> overlays, int pixelWidth, int pixelHeight, CancellationToken ct) => throw Pending(nameof(RenderOverlayLayerAsync));
-    public Task SaveCompositionInPlaceAsync(IPdfDocumentHandle workingCopy, IPdfDocumentHandle baseSource, IReadOnlyList<ComposedPage> composition, string targetPath, InPlaceSaveOptions options, CancellationToken ct) => throw Pending(nameof(SaveCompositionInPlaceAsync));
-    public Task CreateImageDocumentAsync(IReadOnlyList<ImagePageSpec> pages, string targetPath, CancellationToken ct) => throw Pending(nameof(CreateImageDocumentAsync));
     public Task<ScanEnhanceStats> EnhanceScansAsync(string sourcePath, string? password, string targetPath, ScanEnhanceOptions options, IProgress<int>? progress, CancellationToken ct) => throw Pending(nameof(EnhanceScansAsync));
     public Task<IReadOnlyList<PageSkew>> MeasureSkewAsync(string sourcePath, string? password, IReadOnlyList<int>? pages, CancellationToken ct) => throw Pending(nameof(MeasureSkewAsync));
 

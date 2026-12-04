@@ -1,0 +1,212 @@
+using mupdf;
+using NexusPdf.Pdf.Abstractions;
+
+namespace NexusPdf.Pdf.MuPdf.Engine;
+
+/// <summary>Как записывать документ.</summary>
+internal enum MuPdfSaveMode
+{
+    /// <summary>Полная перезапись (неиспользуемые объекты выбрасываются).</summary>
+    Full,
+
+    /// <summary>
+    /// Дописать к исходным байтам только изменённые объекты — подписи остаются
+    /// целы. Своё у MuPDF: ни переписанных заново неизменённых объектов, ни
+    /// неполной таблицы ссылок, которые у PDFium приходилось чинить вдогонку.
+    /// </summary>
+    Incremental,
+
+    /// <summary>Полная перезапись без шифрования (для перешифровки другим паролем).</summary>
+    Decrypted,
+}
+
+/// <summary>
+/// Запись документов на диск.
+///
+/// Открытый документ сам НИКОГДА не записывается. MuPDF после записи считает,
+/// что файл документа теперь — записанный: дописанная ревизия становится
+/// «сохранённой», а следующая дописывается уже к ней, со ссылкой /Prev внутрь
+/// файла, которого у программы нет (сохранения идут во временные файлы, а
+/// открытый файл не меняется). Второе сохранение того же документа дало бы
+/// битый PDF. Поэтому изменения открытого документа переносятся в свежую
+/// копию над теми же байтами, и записывается копия: открытый документ остаётся
+/// «открытым файлом плюс все правки сессии», сколько бы раз его ни сохраняли.
+/// </summary>
+internal static class MuPdfWriter
+{
+    /// <summary>Записать изменения открытого документа, не меняя его самого.</summary>
+    /// <param name="prepare">Что дописать в копию перед записью (данные формы, которых нет в объектах документа).</param>
+    public static void SaveLive(MuPdfSource live, string? password, string targetPath, MuPdfSaveMode mode,
+        Action<PdfDocument>? prepare = null)
+    {
+        if (mupdf.mupdf.pdf_was_repaired(live.Pdf) != 0)
+        {
+            // Файл чинился при открытии: дописывать не к чему, а номера
+            // объектов в копии могли бы разойтись. Записывается сам документ —
+            // без чистки мусора, чтобы MuPDF не перестраивал его в памяти.
+            prepare?.Invoke(live.Pdf);
+            Write(live.Pdf, targetPath, mode == MuPdfSaveMode.Decrypted ? "decrypt" : "");
+            return;
+        }
+
+        using var copy = live.Reopen(password);
+        ReplicateChanges(live.Pdf, copy.Pdf);
+        prepare?.Invoke(copy.Pdf);
+        Save(copy.Pdf, targetPath, mode, live);
+    }
+
+    /// <summary>
+    /// Записать документ, который после записи не нужен (рабочая копия, новый
+    /// документ сборки): MuPDF волен менять его в памяти как угодно.
+    /// </summary>
+    public static void Save(PdfDocument doc, string targetPath, MuPdfSaveMode mode, MuPdfSource? original)
+    {
+        if (mode == MuPdfSaveMode.Incremental &&
+            (original == null || mupdf.mupdf.pdf_can_be_saved_incrementally(doc) == 0))
+        {
+            // Файл при открытии чинился: дописывать не к чему, такой файл
+            // можно только переписать.
+            mode = MuPdfSaveMode.Full;
+        }
+
+        if (mode == MuPdfSaveMode.Incremental)
+        {
+            using (var output = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                original!.CopyTo(output);
+            // Ничего не менялось — файл и есть исходные байты, без пустой ревизии.
+            if (mupdf.mupdf.pdf_has_unsaved_changes(doc) != 0)
+                Write(doc, targetPath, "incremental");
+            else
+                Flush(targetPath);
+            return;
+        }
+
+        // Подпись прав Reader (/Perms /UR3) после перезаписи заведомо нарушена:
+        // с ней Reader сообщает, что документ изменён, и отключает форму.
+        // Без неё форма открывается как обычная.
+        RemoveUsageRights(doc);
+        Write(doc, targetPath, mode == MuPdfSaveMode.Decrypted ? "garbage,compress,decrypt" : "garbage,compress");
+    }
+
+    private static void Write(PdfDocument doc, string targetPath, string options)
+    {
+        try
+        {
+            using var writeOptions = new PdfWriteOptions();
+            if (options.Length > 0)
+                mupdf.mupdf.pdf_parse_write_options(writeOptions, options);
+            mupdf.mupdf.pdf_save_document(doc, targetPath, writeOptions);
+        }
+        catch (Exception ex) when (ex is not PdfEngineException and not OperationCanceledException)
+        {
+            throw new PdfEngineException($"Не удалось записать PDF ({ex.Message}).", ex);
+        }
+        Flush(targetPath);
+    }
+
+    /// <summary>
+    /// MuPDF закрывает файл без сброса на диск; сохранение обязано пережить
+    /// выключение питания сразу после «Готово».
+    /// </summary>
+    private static void Flush(string targetPath)
+    {
+        using var written = new FileStream(targetPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        written.Flush(flushToDisk: true);
+    }
+
+    /// <summary>
+    /// Все объекты, изменённые, созданные или удалённые в <paramref name="source"/>
+    /// с момента открытия, — в <paramref name="target"/>, открытый из тех же
+    /// байтов. Номера объектов у обоих одинаковы, поэтому ссылки переносятся
+    /// как есть.
+    /// </summary>
+    internal static void ReplicateChanges(PdfDocument source, PdfDocument target)
+    {
+        if (mupdf.mupdf.pdf_count_unsaved_versions(source) == 0)
+            return;
+        var length = mupdf.mupdf.pdf_xref_len(source);
+        for (var num = 1; num < length; num++)
+        {
+            if (mupdf.mupdf.pdf_xref_is_incremental(source, num) == 0)
+                continue;
+            while (mupdf.mupdf.pdf_xref_len(target) <= num)
+                mupdf.mupdf.pdf_create_object(target);
+            if (mupdf.mupdf.pdf_object_exists(source, num) == 0)
+            {
+                mupdf.mupdf.pdf_delete_object(target, num);
+                continue;
+            }
+            var obj = mupdf.mupdf.pdf_load_object(source, num);
+            var isStream = mupdf.mupdf.pdf_obj_num_is_stream(source, num) != 0;
+            mupdf.mupdf.pdf_update_object(target, num, Literal(target, obj, isStream, 0));
+            if (isStream)
+            {
+                // Данные — как есть, со своими фильтрами; шифрует MuPDF при записи.
+                using var raw = mupdf.mupdf.pdf_load_raw_stream_number(source, num);
+                using var reference = mupdf.mupdf.pdf_new_indirect(target, num, 0);
+                mupdf.mupdf.pdf_update_stream(target, reference, raw, 1);
+            }
+        }
+
+        // Ключи концевика, которые правка документа может заменить.
+        foreach (var key in new[] { "Root", "Info" })
+        {
+            var value = mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_trailer(source), key);
+            var current = mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_trailer(target), key);
+            if (mupdf.mupdf.pdf_is_indirect(value) != 0 &&
+                mupdf.mupdf.pdf_to_num(value) != mupdf.mupdf.pdf_to_num(current))
+            {
+                mupdf.mupdf.pdf_dict_puts(mupdf.mupdf.pdf_trailer(target), key,
+                    mupdf.mupdf.pdf_new_indirect(target, mupdf.mupdf.pdf_to_num(value), mupdf.mupdf.pdf_to_gen(value)));
+            }
+        }
+    }
+
+    /// <summary>Копия значения с теми же номерами косвенных ссылок.</summary>
+    private static PdfObj Literal(PdfDocument target, PdfObj value, bool isStreamDict, int depth)
+    {
+        if (depth > 512)
+            throw new PdfEngineException("Слишком глубокая вложенность объектов документа.");
+        if (mupdf.mupdf.pdf_is_indirect(value) != 0)
+            return mupdf.mupdf.pdf_new_indirect(target, mupdf.mupdf.pdf_to_num(value), mupdf.mupdf.pdf_to_gen(value));
+        if (mupdf.mupdf.pdf_is_dict(value) != 0)
+        {
+            var count = mupdf.mupdf.pdf_dict_len(value);
+            var dict = mupdf.mupdf.pdf_new_dict(target, count);
+            for (var i = 0; i < count; i++)
+            {
+                var key = mupdf.mupdf.pdf_to_name(mupdf.mupdf.pdf_dict_get_key(value, i));
+                if (isStreamDict && key == "Length")
+                    continue; // длину пишет MuPDF по данным
+                mupdf.mupdf.pdf_dict_puts(dict, key, Literal(target, mupdf.mupdf.pdf_dict_get_val(value, i), false, depth + 1));
+            }
+            return dict;
+        }
+        if (mupdf.mupdf.pdf_is_array(value) != 0)
+        {
+            var count = mupdf.mupdf.pdf_array_len(value);
+            var array = mupdf.mupdf.pdf_new_array(target, count);
+            for (var i = 0; i < count; i++)
+                mupdf.mupdf.pdf_array_push(array, Literal(target, mupdf.mupdf.pdf_array_get(value, i), false, depth + 1));
+            return array;
+        }
+        return mupdf.mupdf.pdf_graft_object(target, value);
+    }
+
+    /// <summary>Убирает подпись прав Reader (UR3, и старую UR) из каталога.</summary>
+    internal static void RemoveUsageRights(PdfDocument doc)
+    {
+        var root = mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_trailer(doc), "Root");
+        var perms = mupdf.mupdf.pdf_dict_gets(root, "Perms");
+        if (mupdf.mupdf.pdf_is_dict(perms) == 0)
+            return;
+        var hasRights = !MuPdfInterop.IsNull(mupdf.mupdf.pdf_dict_gets(perms, "UR3")) ||
+                        !MuPdfInterop.IsNull(mupdf.mupdf.pdf_dict_gets(perms, "UR"));
+        if (!hasRights)
+            return;
+        mupdf.mupdf.pdf_dict_dels(perms, "UR3");
+        mupdf.mupdf.pdf_dict_dels(perms, "UR");
+        if (mupdf.mupdf.pdf_dict_len(perms) == 0)
+            mupdf.mupdf.pdf_dict_dels(root, "Perms");
+    }
+}

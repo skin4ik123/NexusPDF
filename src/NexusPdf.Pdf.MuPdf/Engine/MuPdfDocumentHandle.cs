@@ -75,6 +75,9 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
         }
     }
 
+    /// <summary>Документ уже закрыт на потоке движка (для операций движка над чужими дескрипторами).</summary>
+    internal bool Closed { get; private set; }
+
     /// <summary>Страница документа с её геометрией. Только на потоке движка.</summary>
     internal MuPdfPage LoadPage(int pageIndex)
     {
@@ -608,6 +611,7 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
             _disposed = true;
             close = _thread.InvokeAsync(() =>
             {
+                Closed = true;
                 DisposeForms();
                 Source.Dispose();
             }, CancellationToken.None);
