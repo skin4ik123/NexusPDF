@@ -21,6 +21,11 @@ SPDX; при сборке установщика этот файл включа�
   и её полный исходный код на тех же условиях; альтернатива — коммерческая
   лицензия Artifex. Подробности — в
   [DEPENDENCY_AND_LICENSE_MATRIX.md](DEPENDENCY_AND_LICENSE_MATRIX.md).
+- **MuPDF.Fonts** — шрифты, встроенные в MuPDF.NET (FiraGO, Noto Sans и др.),
+  © Carrois Corporate GbR, HERE Europe B.V., The Mozilla Foundation и другие авторы, SIL OFL-1.1.
+- **Markdig** — © Alexandre Mutel, BSD-2-Clause (зависимость MuPDF.NET).
+- **Newtonsoft.Json** — © James Newton-King, MIT (зависимость MuPDF.NET).
+- **SharpZipLib** — © ICSharpCode, MIT (зависимость MuPDF.NET).
 - **Tesseract OCR** (нативные библиотеки) — © Google и участники, Apache-2.0.
 - **Tesseract .NET wrapper** — © Charles Weld и участники, Apache-2.0.
 - **Leptonica** — © Dan Bloomberg и участники, BSD-2-Clause.

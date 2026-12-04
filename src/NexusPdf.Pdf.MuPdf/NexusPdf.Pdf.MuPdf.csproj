@@ -9,7 +9,7 @@
   <ItemGroup>
     <!-- Официальный биндинг Artifex: тот же rewrite_images, что в PyMuPDF.
          Лицензия AGPL-3.0 — см. docs/LICENSES.md. -->
-    <PackageReference Include="MuPDF.NET" Version="3.28.1.6" />
+    <PackageReference Include="MuPDF.NET" Version="4.2.0" />
   </ItemGroup>
 
   <ItemGroup>

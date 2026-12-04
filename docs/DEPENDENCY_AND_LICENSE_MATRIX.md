@@ -19,12 +19,12 @@
 | Зависимость | Версия | Назначение | Лицензия | Закрытый комм. продукт | Уведомления | Источник | Проверка поставки |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | .NET 10 (runtime/SDK) | 10.0.400 | платформа | MIT | да | да | dotnet.microsoft.com | подпись Microsoft |
-| PDFiumCore | 153.0.7999 | биндинги PDFium | MIT | да | да | nuget.org | SHA-512 NuGet |
-| bblanchon.PDFium.Win32 | 152.0.7961 | нативный PDFium | Apache-2.0 + BSD-3-Clause | да | да | nuget.org (сборки pdfium-binaries) | SHA-512 NuGet |
+| PDFiumCore | 157.0.8100 | биндинги PDFium | MIT | да | да | nuget.org | SHA-512 NuGet |
+| bblanchon.PDFium.Win32 | 157.0.8100 | нативный PDFium | Apache-2.0 + BSD-3-Clause | да | да | nuget.org (сборки pdfium-binaries) | SHA-512 NuGet |
 | CommunityToolkit.Mvvm | 8.4.2 | MVVM-генераторы | MIT | да | да | nuget.org | SHA-512 NuGet |
-| Microsoft.Extensions.DependencyInjection | 10.0.11 | DI | MIT | да | да | nuget.org | SHA-512 NuGet |
+| Microsoft.Extensions.DependencyInjection | 10.0.15 | DI | MIT | да | да | nuget.org | SHA-512 NuGet |
 | gong-wpf-dragdrop | 4.0.0 | drag-and-drop сетки страниц | BSD-3-Clause | да | да | nuget.org | SHA-512 NuGet |
-| Serilog + Sinks.File | 4.4.0 / 7.0.0 | журналирование | Apache-2.0 | да | да | nuget.org | SHA-512 NuGet |
+| Serilog + Sinks.File | 4.4.1 / 7.0.0 | журналирование | Apache-2.0 | да | да | nuget.org | SHA-512 NuGet |
 | xunit (только dev) | 2.x | тесты | Apache-2.0 | не поставляется | — | nuget.org | SHA-512 NuGet |
 | WiX Toolset (только сборка) | 5.0.2 | MSI-установщик | MS-RL | инструмент сборки, в поставку не входит | — | nuget.org (dotnet tool) | SHA-512 NuGet |
 
@@ -35,8 +35,10 @@ OSMF EULA; закреплена версия 5.0.2.
 | Acornima | транзитивно (Jint) | разбор JavaScript | BSD-3-Clause | да | да | nuget.org | SHA-512 NuGet |
 | pdf.js `pdf.scripting.js` | 6.5.438 | JavaScript-API форм Acrobat | Apache-2.0 | да | да | npm `pdfjs-dist` (вложен в исходники) | SHA-256 в `src/NexusPdf.FormScripts/ThirdParty/pdfjs/README.md` |
 | qpdf | 12.4.0 | структура, оптимизация, AES-шифрование | Apache-2.0 | да | да | официальные бинарники GitHub qpdf/qpdf | SHA-256 пин в `tools/qpdf.lock.json` |
-| MuPDF.NET | 3.28.1.6 | сжатие: изображения, шрифты, структура | **AGPL-3.0** (или коммерческая Artifex) | **нет** — см. предупреждение выше | да | nuget.org (Artifex) | SHA-512 NuGet |
-| MuPDF.NativeAssets.Windows.X64 | 1.28.2 | нативная библиотека MuPDF (~48 МБ) | **AGPL-3.0** (или коммерческая Artifex) | **нет** | да | nuget.org (Artifex) | SHA-512 NuGet |
+| MuPDF.NET | 4.2.0 | сжатие: изображения, шрифты, структура | **AGPL-3.0** (или коммерческая Artifex) | **нет** — см. предупреждение выше | да | nuget.org (Artifex) | SHA-512 NuGet |
+| MuPDF.NativeAssets.Windows.X64 | 1.28.6 | нативная библиотека MuPDF (~48 МБ) | **AGPL-3.0** (или коммерческая Artifex) | **нет** | да | nuget.org (Artifex) | SHA-512 NuGet |
+| MuPDF.Fonts | транзитивно (MuPDF.NET) | встроенные шрифты MuPDF (Noto, Fira и др.) | SIL OFL-1.1 | да | да | nuget.org (Artifex) | SHA-512 NuGet |
+| Markdig, Newtonsoft.Json, SharpZipLib | транзитивно (MuPDF.NET) | служебные библиотеки биндинга | BSD-2-Clause / MIT / MIT | да | да | nuget.org | SHA-512 NuGet |
 
 ## Запланированные (ещё не поставляются)
 
