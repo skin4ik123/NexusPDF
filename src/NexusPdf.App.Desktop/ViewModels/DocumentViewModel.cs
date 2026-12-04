@@ -1076,6 +1076,14 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         if (combo != null)
         {
             _formActivePage = page;
+            // В редактируемый список можно вписать своё: курсор ставится в
+            // поле, а пункты под ним остаются подсказкой.
+            if (combo.IsEditable)
+            {
+                await Document.PrimaryHandle.FormClickAsync(
+                    page.PageRef.SourcePageIndex, page.PageRef.RotationOffset, xPt, yPt, CancellationToken.None);
+                await RefreshFormPageAsync(page, dpiScale);
+            }
             FormComboRequested?.Invoke(this, new FormComboRequest(page, combo, dpiScale));
             return;
         }

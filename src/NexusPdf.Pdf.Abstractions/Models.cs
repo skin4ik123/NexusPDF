@@ -382,11 +382,6 @@ public sealed record PdfLayer(string Reference, string Name, bool IsVisible);
 /// на диск по явной команде пользователя — открывать вложения она не будет
 /// никогда: это классический способ доставки вредоносного содержимого.
 /// </summary>
-/// <remarks>
-/// Описания у вложения нет намеренно: FPDFAttachment_GetStringValue в
-/// сборке pdfium прежних версий возвращал пустую строку и для /Desc, и для
-/// ключей /Params (проверено тестом), поэтому поле было бы вечно пустым.
-/// </remarks>
 public sealed record PdfAttachment(
     int Index,
     string Name,
@@ -490,7 +485,8 @@ public sealed record PdfComboInfo(
     double YPt,
     double WidthPt,
     double HeightPt,
-    bool IsListBox);
+    bool IsListBox,
+    bool IsEditable = false);
 
 /// <summary>
 /// Существующая аннотация документа (для панели комментариев; только чтение).

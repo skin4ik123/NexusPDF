@@ -164,6 +164,32 @@ public sealed class XfaFormTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Shared_Field_On_Every_Page_Of_A_Large_Form_Commits_Without_A_Pause()
+    {
+        // Общее поле на каждой из 120 страниц (как номер документа в бланке
+        // SF-86): уход из него переносит значение на 119 других. Раньше каждое
+        // из них искалось перебором всех 1920 виджетов документа — после любой
+        // правки такого поля программа замирала на секунды.
+        var path = PdfFixture.WriteManyPageHybridToTemp("many.pdf", pages: 120, notesPerPage: 15);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
+        Assert.Equal(3, await doc.GetFormTypeAsync(CancellationToken.None));
+        Assert.True(await doc.InitFormsAsync(CancellationToken.None));
+
+        // Code — [100 40 400 60]: центр на экране (250, 792-50).
+        Assert.Equal(PdfFormFieldKind.Text, await doc.FormClickAsync(0, 0, 250, 742, CancellationToken.None));
+        foreach (var c in "X-17")
+            await doc.FormCharAsync(c, CancellationToken.None);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await doc.FormKillFocusAsync(CancellationToken.None);
+        watch.Stop();
+
+        var last = await doc.GetFormFieldValuesAsync(119, CancellationToken.None);
+        Assert.Contains(last, v => v.Name == "form1[0].Page120[0].Code[0]" && v.Value == "X-17");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1),
+            $"уход из общего поля занял {watch.Elapsed.TotalMilliseconds:0} мс");
+    }
+
+    [Fact]
     public async Task Values_From_Another_Page_Reach_Xfa_Data_And_Shared_Fields()
     {
         // Случай с бланка CBP: флажок отмечен на первой странице, а при

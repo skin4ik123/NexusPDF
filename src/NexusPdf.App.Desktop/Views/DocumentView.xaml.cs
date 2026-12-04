@@ -156,12 +156,14 @@ public partial class DocumentView : UserControl
     // ----- Собственный попап выпадающего списка формы -----
 
     private System.Windows.Controls.Primitives.Popup? _comboPopup;
+    private bool _comboPopupEditable; // в список можно вписать своё: набор закрывает подсказку
 
     private void OnFormComboRequested(object? sender, DocumentViewModel.FormComboRequest request)
     {
         CloseComboPopup();
         var vm = _vm;
         if (vm == null) return;
+        _comboPopupEditable = request.Combo.IsEditable;
 
         var list = new ListBox
         {
@@ -201,6 +203,7 @@ public partial class DocumentView : UserControl
 
     private void CloseComboPopup()
     {
+        _comboPopupEditable = false;
         if (_comboPopup != null)
         {
             _comboPopup.IsOpen = false;
@@ -1805,6 +1808,9 @@ public partial class DocumentView : UserControl
     {
         if (_vm is not { IsFormMode: true, HasActiveFormPage: true }) return;
         var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        // Вписывают своё в редактируемый список — подсказка с пунктами больше не нужна.
+        if (_comboPopupEditable)
+            CloseComboPopup();
         foreach (var c in e.Text)
         {
             if (!char.IsControl(c))
@@ -1906,6 +1912,7 @@ public partial class DocumentView : UserControl
         // заполнение — так же, как у линейки.
         if (_vm.IsFormMode && e.Key == Key.Escape)
         {
+            CloseComboPopup();
             _ = _vm.EscapeFormAsync(VisualTreeHelper.GetDpi(this).DpiScaleX);
             e.Handled = true;
             return;
@@ -1915,6 +1922,8 @@ public partial class DocumentView : UserControl
         // остаётся у прокрутки и навигации.
         if (_vm is not { IsFormMode: true, HasActiveFormPage: true }) return;
         var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        if (_comboPopupEditable && e.Key is Key.Back or Key.Delete)
+            CloseComboPopup();
         switch (e.Key)
         {
             case Key.Tab:

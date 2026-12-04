@@ -32,8 +32,12 @@ internal static class GlyphCache
             }.Uri;
             typeface = new GlyphTypeface(uri);
         }
+        // NullReferenceException бросает сам WPF (FontFaceLayoutInfo) на файле
+        // шрифта, таблицы которого он не понял: из OnRender оно уронило бы
+        // программу, а кусок текста без начертания просто не рисуется.
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
-                                       or NotSupportedException or FileFormatException or UriFormatException)
+                                       or NotSupportedException or FileFormatException or UriFormatException
+                                       or NullReferenceException)
         {
             Serilog.Log.Debug(ex, "Шрифт {Path} для блока не открылся", face.Path);
         }

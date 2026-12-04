@@ -162,8 +162,13 @@ public static class PdfFixture
     }
 
     /// <summary>Одностраничный PDF с выпадающим списком (combobox, /FT /Ch + флаг Combo).</summary>
-    public static byte[] BuildWithComboField(string fieldName, params string[] options)
+    public static byte[] BuildWithComboField(string fieldName, params string[] options) =>
+        BuildWithComboField(fieldName, editable: false, options);
+
+    /// <param name="editable">флаг Edit (1&lt;&lt;18): в список можно вписать своё значение</param>
+    public static byte[] BuildWithComboField(string fieldName, bool editable, params string[] options)
     {
+        var flags = editable ? 131072 | 262144 : 131072;
         var opt = string.Join(" ", options.Select(o => $"({o})"));
         var objects = new List<string>
         {
@@ -173,7 +178,7 @@ public static class PdfFixture
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] " +
             "/Resources << /Font << /Helv 5 0 R >> >> >>",
             // /Ff 131072 = бит Combo (1<<17)
-            $"<< /Type /Annot /Subtype /Widget /FT /Ch /Ff 131072 /T ({fieldName}) " +
+            $"<< /Type /Annot /Subtype /Widget /FT /Ch /Ff {flags} /T ({fieldName}) " +
             $"/Opt [{opt}] /Rect [100 600 400 640] /F 4 /DA (/Helv 12 Tf 0 g) >>",
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
         };
@@ -373,12 +378,15 @@ public static class PdfFixture
         return path;
     }
 
-    public static string WriteComboFieldToTemp(string fileName, string fieldName, params string[] options)
+    public static string WriteComboFieldToTemp(string fileName, string fieldName, params string[] options) =>
+        WriteComboFieldToTemp(fileName, fieldName, editable: false, options);
+
+    public static string WriteComboFieldToTemp(string fileName, string fieldName, bool editable, params string[] options)
     {
         var dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, fileName);
-        File.WriteAllBytes(path, BuildWithComboField(fieldName, options));
+        File.WriteAllBytes(path, BuildWithComboField(fieldName, editable, options));
         return path;
     }
 
@@ -705,6 +713,80 @@ public static class PdfFixture
             WriteRaw($"{offsets[i]:0000000000} 00000 n \n");
         WriteRaw($"trailer\n<< /Size {objects.Count + 1} /Root 1 0 R >>\nstartxref\n{xrefPosition}\n%%EOF\n");
         return buffer.ToArray();
+    }
+
+    /// <summary>
+    /// Большая гибридная анкета: на каждой из <paramref name="pages"/> страниц —
+    /// <paramref name="notesPerPage"/> обычных полей и поле «Code» с привязкой
+    /// global (как номер документа внизу каждой страницы федеральных бланков).
+    /// </summary>
+    public static string WriteManyPageHybridToTemp(string fileName, int pages, int notesPerPage)
+    {
+        var template = new StringBuilder(
+            "<template xmlns=\"http://www.xfa.org/schema/xfa-template/3.3/\"><subform name=\"form1\">");
+        var data = new StringBuilder();
+        var objects = new List<string> { "", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>" };
+        var pageRefs = new List<string>();
+        var fieldRefs = new List<string>();
+        for (var p = 1; p <= pages; p++)
+        {
+            template.Append($"<subform name=\"Page{p}\">");
+            data.Append($"<Page{p}>");
+            var annots = new List<string>();
+            void Widget(string name, double bottom)
+            {
+                objects.Add($"<< /Type /Annot /Subtype /Widget /FT /Tx /T ({name}) /V () " +
+                            $"/Rect [100 {bottom} 400 {bottom + 20}] /F 4 /DA (/Helv 10 Tf 0 g) >>");
+                annots.Add($"{objects.Count} 0 R");
+                fieldRefs.Add($"{objects.Count} 0 R");
+            }
+            for (var n = 0; n < notesPerPage; n++)
+            {
+                template.Append("<field name=\"Note\"><ui><textEdit/></ui></field>");
+                data.Append("<Note/>");
+                Widget($"form1[0].Page{p}[0].Note[{n}]", 700 - n * 30);
+            }
+            template.Append("<field name=\"Code\"><ui><textEdit/></ui><bind match=\"global\"/></field></subform>");
+            data.Append($"</Page{p}>");
+            Widget($"form1[0].Page{p}[0].Code[0]", 40);
+            objects.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] " +
+                        $"/Annots [{string.Join(" ", annots)}] /Resources << /Font << /Helv 3 0 R >> >> >>");
+            pageRefs.Add($"{objects.Count} 0 R");
+        }
+        template.Append("</subform></template>");
+        var datasets = "<xfa:datasets xmlns:xfa=\"http://www.xfa.org/schema/xfa-data/1.0/\"><xfa:data><form1>" +
+                       data + "<Code/></form1></xfa:data></xfa:datasets>";
+        var packets = new List<string>();
+        foreach (var packet in new[] { "<xdp:xdp xmlns:xdp=\"http://ns.adobe.com/xdp/\">", template.ToString(), datasets, "</xdp:xdp>" })
+        {
+            objects.Add($"<< /Length {packet.Length} >>\nstream\n{packet}\nendstream");
+            packets.Add($"{objects.Count} 0 R");
+        }
+        objects[0] = $"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [{string.Join(" ", fieldRefs)}] " +
+                     "/NeedAppearances true /DA (/Helv 10 Tf 0 g) /DR << /Font << /Helv 3 0 R >> >> " +
+                     $"/XFA [(preamble) {packets[0]} (template) {packets[1]} (datasets) {packets[2]} (postamble) {packets[3]}] >> >>";
+        objects[1] = $"<< /Type /Pages /Kids [{string.Join(" ", pageRefs)}] /Count {pages} >>";
+
+        var buffer = new MemoryStream();
+        void WriteRaw(string s) => buffer.Write(Encoding.ASCII.GetBytes(s));
+        WriteRaw("%PDF-1.7\n");
+        var offsets = new long[objects.Count + 1];
+        for (var i = 0; i < objects.Count; i++)
+        {
+            offsets[i + 1] = buffer.Position;
+            WriteRaw($"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
+        }
+        var xrefPosition = buffer.Position;
+        WriteRaw($"xref\n0 {objects.Count + 1}\n0000000000 65535 f \n");
+        for (var i = 1; i <= objects.Count; i++)
+            WriteRaw($"{offsets[i]:0000000000} 00000 n \n");
+        WriteRaw($"trailer\n<< /Size {objects.Count + 1} /Root 1 0 R >>\nstartxref\n{xrefPosition}\n%%EOF\n");
+
+        var dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, fileName);
+        File.WriteAllBytes(path, buffer.ToArray());
+        return path;
     }
 
     public static string WriteTwoPageHybridToTemp(string fileName)
