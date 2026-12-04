@@ -753,4 +753,227 @@ public sealed class FormLookTests : IAsyncLifetime
         await using var again = await _engine.OpenAsync(saved, null, None);
         Assert.Equal("kept", await ValueAsync(again, LowerName(shared: true)));
     }
+
+    // ----- Шрифт набранного -----
+
+    // Кириллицу и греческий движок пишет в поле шрифтами «Helvetica с другими
+    // буквами»: самого шрифта в файле нет, а буквы названы именами, которых
+    // другие программы не знают («Acyrillic», «Omegagreek»), — там вместо таких
+    // букв пусто. В файл шрифт идёт целиком, с именами букв как в нём самом.
+    private const string TwoScripts = "Привет, Ёжик! Ωμέγα";
+
+    /// <summary>
+    /// Шрифты с собственным набором букв в виде первого поля первой страницы:
+    /// имена букв, которых нет в шрифте, приложенном к файлу; null — шрифт не
+    /// приложен.
+    /// </summary>
+    private static Dictionary<string, string[]?> LookFonts(string path)
+    {
+        using var doc = mupdf.mupdf.pdf_open_document(path);
+        var field = mupdf.mupdf.pdf_array_get(
+            mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_lookup_page_obj(doc, 0), "Annots"), 0);
+        var fonts = mupdf.mupdf.pdf_dict_getp(field, "AP/N/Resources/Font");
+        var result = new Dictionary<string, string[]?>();
+        for (var i = 0; i < mupdf.mupdf.pdf_dict_len(fonts); i++)
+        {
+            var font = mupdf.mupdf.pdf_dict_get_val(fonts, i);
+            var letters = mupdf.mupdf.pdf_dict_getp(font, "Encoding/Differences");
+            if (mupdf.mupdf.pdf_is_array(letters) == 0)
+                continue;
+            var name = mupdf.mupdf.pdf_to_name(mupdf.mupdf.pdf_dict_get_key(fonts, i));
+            var file = mupdf.mupdf.pdf_dict_getp(font, "FontDescriptor/FontFile3");
+            if (mupdf.mupdf.pdf_is_stream(file) == 0)
+            {
+                result[name] = null;
+                continue;
+            }
+            Assert.Equal("Type1C", mupdf.mupdf.pdf_to_name(mupdf.mupdf.pdf_dict_gets(file, "Subtype")));
+            using var data = mupdf.mupdf.pdf_load_stream(file);
+            using var attached = mupdf.mupdf.fz_new_font_from_buffer("attached", data, 0, 0);
+            var known = Enumerable.Range(0, attached.m_internal.glyph_count).Select(attached.fz_get_glyph_name2).ToHashSet();
+            result[name] = Enumerable.Range(0, mupdf.mupdf.pdf_array_len(letters))
+                .Select(n => mupdf.mupdf.pdf_array_get(letters, n))
+                .Where(n => mupdf.mupdf.pdf_is_name(n) != 0)
+                .Select(n => mupdf.mupdf.pdf_to_name(n))
+                .Where(n => !known.Contains(n)).ToArray();
+        }
+        return result;
+    }
+
+    /// <summary>Оба шрифта набранного приложены к файлу, и каждая буква в них находится по имени.</summary>
+    private static void AssertBothFontsCame(string path)
+    {
+        var fonts = LookFonts(path);
+        Assert.Equal(2, fonts.Count);
+        Assert.All(fonts, font =>
+        {
+            Assert.True(font.Value != null, $"шрифт {font.Key} к файлу не приложен");
+            Assert.Empty(font.Value!);
+        });
+    }
+
+    /// <summary>Текст первой страницы вместе с написанным в полях — как его читает программа просмотра.</summary>
+    private static string TextWithFields(string path)
+    {
+        using var doc = mupdf.mupdf.fz_open_document(path);
+        using var page = mupdf.mupdf.fz_load_page(doc, 0);
+        using var text = new mupdf.FzStextPage(mupdf.mupdf.fz_bound_page(page));
+        using var options = new mupdf.FzStextOptions();
+        using (var device = mupdf.mupdf.fz_new_stext_device(text, options))
+        {
+            using var cookie = new mupdf.FzCookie();
+            mupdf.mupdf.fz_run_page(page, device, new mupdf.FzMatrix(), cookie);
+            mupdf.mupdf.fz_close_device(device);
+        }
+        using var buffer = mupdf.mupdf.fz_new_buffer_from_stext_page(text);
+        return System.Text.Encoding.UTF8.GetString(MuPDF.NET.Utils.BinFromBuffer(buffer));
+    }
+
+    private static async Task<byte[]> PaperPictureAsync(IPdfDocumentHandle doc) =>
+        (await doc.RenderPageForPrintAsync(0, 800, 400, 0, PrintContentOptions.Default, None)).Bgra;
+
+    [Theory]
+    [InlineData("Helv", false)]
+    [InlineData("Helv", true)]
+    [InlineData("TiRo", false)]
+    [InlineData("Cour", false)]
+    public async Task Cyrillic_And_Greek_Typed_Into_A_Field_Bring_Their_Font_Into_The_File(string fieldFont, bool incremental)
+    {
+        var path = WriteTwoFields($"/FT /Tx /T (text) /F 4 /DA (/{fieldFont} 12 Tf 0 g)", "/FT /Tx /T (other) /F 4");
+        var saved = Beside(path, "saved.pdf");
+        byte[] shown;
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.FormClickAsync(0, 0, FieldX, UpperY, None);
+            await TypeAsync(doc, TwoScripts);
+            await doc.FormKillFocusAsync(None);
+            shown = await PaperPictureAsync(doc);
+            await doc.SaveCurrentAsync(saved, incremental, None);
+            // Открытый документ запись не меняет.
+            Assert.Equal(shown, await PaperPictureAsync(doc));
+        }
+
+        AssertBothFontsCame(saved);
+        // Картинка и текст — те же, что до записи.
+        await using var again = await _engine.OpenAsync(saved, null, None);
+        Assert.Equal(shown, await PaperPictureAsync(again));
+        Assert.Contains(TwoScripts, TextWithFields(saved));
+    }
+
+    [Fact]
+    public async Task Cyrillic_Typed_Into_A_Field_Keeps_Its_Font_On_A_Page_Put_Into_Another_Document()
+    {
+        var path = WriteTwoFields("/FT /Tx /T (text) /F 4", "/FT /Tx /T (other) /F 4");
+        var assembled = Beside(path, "assembled.pdf");
+        byte[] shown;
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.FormClickAsync(0, 0, FieldX, UpperY, None);
+            await TypeAsync(doc, TwoScripts);
+            await doc.FormKillFocusAsync(None);
+            shown = await PaperPictureAsync(doc);
+            await _engine.ComposeAsync([new ComposedPage(doc, 0, 0, [])], assembled, None);
+        }
+
+        AssertBothFontsCame(assembled);
+        await using var again = await _engine.OpenAsync(assembled, null, None);
+        Assert.Equal(shown, await PaperPictureAsync(again));
+        Assert.Contains(TwoScripts, TextWithFields(assembled));
+    }
+
+    [Fact]
+    public async Task A_Font_Left_Without_Text_Is_Not_Brought_Into_The_File()
+    {
+        // Набрали не в той раскладке и исправили: шрифт для кириллицы движок
+        // уже завёл, но им ничего не написано — тащить его в файл незачем.
+        var path = WriteTwoFields("/FT /Tx /T (text) /F 4", "/FT /Tx /T (other) /F 4");
+        var saved = Beside(path, "saved.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.FormClickAsync(0, 0, FieldX, UpperY, None);
+            await TypeAsync(doc, "Руддщ");
+            await doc.FormKillFocusAsync(None);
+            await PaperPictureAsync(doc);
+            await doc.FormClickAsync(0, 0, FieldX, UpperY, None);
+            for (var i = 0; i < 5; i++)
+                await doc.FormCharAsync('\b', None);
+            await TypeAsync(doc, "Hello");
+            await doc.FormKillFocusAsync(None);
+            await doc.SaveCurrentAsync(saved, true, None);
+        }
+
+        Assert.Equal("Hello", FieldText(saved, "V"));
+        Assert.DoesNotContain("FontFile", Everything(saved));
+    }
+
+    /// <summary>Файл, заполненный движком без программы: шрифты набранного к нему не приложены.</summary>
+    private static string WriteFilledElsewhere()
+    {
+        var path = WriteTwoFields("/FT /Tx /T (text) /F 4", "/FT /Tx /T (other) /F 4");
+        var filled = Beside(path, "filled.pdf");
+        using var doc = mupdf.mupdf.pdf_open_document(path);
+        using var page = mupdf.mupdf.pdf_load_page(doc, 0);
+        mupdf.mupdf.pdf_set_text_field_value(mupdf.mupdf.pdf_first_widget(page), TwoScripts);
+        mupdf.mupdf.pdf_update_page(page);
+        using var options = new mupdf.PdfWriteOptions();
+        mupdf.mupdf.pdf_save_document(doc, filled, options);
+        return filled;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_File_Filled_Without_Its_Fonts_Gets_Them_Only_Where_It_Is_Typed_Anew(bool incremental)
+    {
+        var path = WriteFilledElsewhere();
+        Assert.All(LookFonts(path).Values, Assert.Null);
+        var untouched = Beside(path, "untouched.pdf");
+        var retyped = Beside(path, "retyped.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.FormClickAsync(0, 0, FieldX, LowerY, None);
+            await TypeAsync(doc, "abc");
+            await doc.FormKillFocusAsync(None);
+            await doc.SaveCurrentAsync(untouched, incremental, None);
+
+            await doc.FormClickAsync(0, 0, FieldX, UpperY, None);
+            await TypeAsync(doc, "!");
+            await doc.FormKillFocusAsync(None);
+            await doc.SaveCurrentAsync(retyped, incremental, None);
+        }
+
+        // Того, чего не меняла, программа не трогает — в том числе шрифтов.
+        var kept = LookFonts(untouched);
+        Assert.Equal(2, kept.Count);
+        Assert.All(kept.Values, Assert.Null);
+        AssertBothFontsCame(retyped);
+        await using var again = await _engine.OpenAsync(retyped, null, None);
+        Assert.Equal("abc", await ValueAsync(again, "other"));
+        Assert.Equal(TwoScripts + "!", await ValueAsync(again, "text"));
+    }
+
+    [Fact]
+    public async Task A_Font_With_Letters_Of_Its_Own_That_The_Engine_Did_Not_Make_Stays_As_It_Is()
+    {
+        // Чужой шрифт без программы, буквы названы общепринятыми именами: его
+        // показывает шрифт той программы, которая открыла файл.
+        var path = WriteForm(
+            ["/Rect [50 130 350 160] /FT /Tx /T (text) /F 4 /V (abc) /AP << /N 6 0 R >>"],
+            extra:
+            [
+                RawPdf.Stream("/Type /XObject /Subtype /Form /BBox [0 0 300 30] /Resources << /Font << /F1 7 0 R >> >>",
+                    "BT /F1 12 Tf 2 10 Td (abc) Tj ET"),
+                "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica " +
+                "/Encoding << /BaseEncoding /WinAnsiEncoding /Differences [128 /Euro /bullet] >> >>",
+            ]);
+        var assembled = Beside(path, "assembled.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+            await _engine.ComposeAsync([new ComposedPage(doc, 0, 0, [])], assembled, None);
+
+        Assert.Equal([null], LookFonts(assembled).Values);
+    }
 }
