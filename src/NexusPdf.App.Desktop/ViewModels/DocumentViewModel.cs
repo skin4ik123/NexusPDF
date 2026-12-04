@@ -472,9 +472,10 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
 
     /// <summary>
     /// Что сказать, когда править в точке нечего. Ставит MainViewModel: там
-    /// живут диалоги и запуск распознавания.
+    /// живут диалоги и запуск распознавания. Второй аргумент — под курсором
+    /// скрытый слой распознавания поверх скана (текст есть, но он не виден).
     /// </summary>
-    public Action<PageViewModel>? ExplainNothingToEdit { get; set; }
+    public Action<PageViewModel, bool>? ExplainNothingToEdit { get; set; }
 
     /// <summary>
     /// Строка под курсором, готовая к правке на месте. Их три вида: надпись,
@@ -493,11 +494,18 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     /// строку движок не видит — она живёт в правках сессии, — поэтому правится
     /// заменой самой правки.
     /// </param>
+    /// <param name="Bold">Жирность строки сейчас: с неё начинает кнопка панели.</param>
+    /// <param name="Italic">Курсив строки сейчас.</param>
+    /// <param name="Hidden">
+    /// Строка невидима: это слой распознавания поверх скана, а буквы на
+    /// странице — часть изображения. Правка такой строки на странице ничего
+    /// бы не изменила, поэтому поле ввода для неё не открывается.
+    /// </param>
     public sealed record InlineTextTarget(
         string Text, Rect RectPt, double FontSizePt,
         IReadOnlyList<int> ObjectPath, OcrEditableTextOverlay? Layer, int LineIndex,
         string FontName = "", uint ColorArgb = 0xFF000000, bool NeedsRasterErase = false,
-        TextOverlay? Draft = null);
+        TextOverlay? Draft = null, bool Bold = false, bool Italic = false, bool Hidden = false);
 
     /// <summary>
     /// Ищет правимую строку в точке страницы. Порядок — сверху вниз по тому,
@@ -535,20 +543,12 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         // стирается растеризацией страницы, а новая пишется поверх настоящим
         // текстом. Цена — страница становится изображением, поэтому решение
         // за человеком; спрашивает представление.
-        if (!found.CanEdit)
-        {
-            return new InlineTextTarget(
-                found.Text,
-                new Rect(found.XPt, found.YPt, found.WidthPt, found.HeightPt),
-                found.FontSizePt, found.ObjectPath, null, -1,
-                found.FontName, found.ColorArgb, NeedsRasterErase: true);
-        }
-
         return new InlineTextTarget(
             found.Text,
             new Rect(found.XPt, found.YPt, found.WidthPt, found.HeightPt),
             found.FontSizePt, found.ObjectPath, null, -1,
-            found.FontName, found.ColorArgb);
+            found.FontName, found.ColorArgb, NeedsRasterErase: !found.CanEdit,
+            Bold: found.Bold, Italic: found.Italic, Hidden: found.Invisible);
     }
 
     /// <summary>
@@ -576,7 +576,8 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
                 original.Text,
                 new Rect(box.XPt, box.YPt, box.WidthPt, box.HeightPt),
                 original.FontSizePt, Array.Empty<int>(), null, -1,
-                original.FontFamily, original.ColorArgb, Draft: original);
+                original.FontFamily, original.ColorArgb, Draft: original,
+                Bold: original.Bold, Italic: original.Italic);
         }
         return null;
     }
@@ -605,7 +606,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
                     line.Text,
                     new Rect(line.XPt, line.YPt, line.WidthPt, line.HeightPt),
                     line.HeightPt, Array.Empty<int>(), layer, j,
-                    Loc.Get("OcrRecognizedLine"), line.InkArgb);
+                    Loc.Get("OcrRecognizedLine"), line.InkArgb, Bold: line.Bold);
             }
         }
         return null;
@@ -687,16 +688,19 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
 
     /// <summary>
     /// Применяет правку строки. Неизменившийся текст ничего не делает.
-    /// dpiScale приходит из представления: масштаб экрана знает окно, а не
-    /// модель, и перерисовать страницу надо именно в нём.
+    /// Незаданное в оформлении (пустая гарнитура, null у начертания, 0 у кегля
+    /// и цвета) остаётся прежним. dpiScale приходит из представления: масштаб
+    /// экрана знает окно, а не модель, и перерисовать страницу надо именно в нём.
     /// </summary>
+    /// <param name="doneStatusKey">Что сказать в строке состояния вместо обычного «текст изменён».</param>
     public void ApplyInlineText(
         PageViewModel page, InlineTextTarget target, string newText,
-        string fontFamily, bool bold, bool italic, double fontSizePt, uint colorArgb,
-        double dpiScale)
+        NexusPdf.Ux.InlineStyleChoice style, double dpiScale, string? doneStatusKey = null)
     {
-        var styleChanged = fontFamily.Length > 0;
-        if (IsBusy || (newText == target.Text && !styleChanged))
+        var (fontFamily, fontSizePt, colorArgb) = (style.FontFamily, style.FontSizePt, style.ColorArgb);
+        var bold = style.Bold ?? target.Bold;
+        var italic = style.Italic ?? target.Italic;
+        if (IsBusy || (newText == target.Text && !style.Changed))
             return;
 
         if (target.Draft is { } draft)
@@ -710,8 +714,8 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
                 FontSizePt = fontSizePt > 0 ? fontSizePt : draft.FontSizePt,
                 ColorArgb = colorArgb != 0 ? colorArgb : draft.ColorArgb,
                 FontFamily = fontFamily.Length > 0 ? fontFamily : draft.FontFamily,
-                Bold = fontFamily.Length > 0 ? bold : draft.Bold,
-                Italic = fontFamily.Length > 0 ? italic : draft.Italic,
+                Bold = bold,
+                Italic = italic,
             };
             Document.Session.Apply(new ReplaceOverlayOperation(page.LogicalIndex, draft, updated));
             // Выделение держало ПРЕЖНИЙ объект: без обновления рамка осталась
@@ -721,11 +725,14 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         else if (target.Layer is { } layer)
         {
             // У распознанной строки своё представление: цвет чернил и высота
-            // строки живут в самом слое, гарнитура у него всегда системная.
+            // строки живут в самом слое (кегль — это высота строки скана),
+            // гарнитура у него всегда системная.
             var lines = layer.Lines.ToList();
-            var line = lines[target.LineIndex] with { Text = newText };
-            if (styleChanged && colorArgb != 0)
+            var line = lines[target.LineIndex] with { Text = newText, Bold = bold };
+            if (colorArgb != 0)
                 line = line with { InkArgb = colorArgb };
+            if (fontFamily.Length > 0)
+                line = line with { FontFamily = fontFamily };
             lines[target.LineIndex] = line;
             Document.Session.Apply(new ReplaceOverlayOperation(
                 page.LogicalIndex, layer, layer with { Lines = lines }));
@@ -741,12 +748,15 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
                     target.RectPt.X, target.RectPt.Y,
                     target.RectPt.Width, target.RectPt.Height, fill)));
 
+            // Гарнитуру не выбирали — берётся гарнитура самой строки (если она
+            // установлена; иначе запись сама откатится на шрифт по умолчанию).
             var size = fontSizePt > 0 ? fontSizePt : target.FontSizePt;
+            var family = fontFamily.Length > 0 ? fontFamily : PdfFontCatalog.FamilyOfDocumentFont(target.FontName);
             Document.Session.Apply(new AddOverlayOperation(page.LogicalIndex,
                 new TextOverlay(
                     newText, target.RectPt.X, target.RectPt.Y, size,
                     colorArgb != 0 ? colorArgb : target.ColorArgb, 0,
-                    fontFamily.Length > 0 ? fontFamily : PdfFontCatalog.DefaultFamily,
+                    family.Length > 0 ? family : PdfFontCatalog.DefaultFamily,
                     bold, italic)));
             page.ForceRefresh(dpiScale);
         }
@@ -755,10 +765,10 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
             Document.Session.Apply(new AddOverlayOperation(page.LogicalIndex,
                 new TextObjectReplacement(
                     target.ObjectPath, newText,
-                    fontFamily, bold, italic, fontSizePt, colorArgb)));
+                    fontFamily, style.Bold, style.Italic, fontSizePt, colorArgb)));
             page.ForceRefresh(dpiScale);
         }
-        StatusText = Loc.Get("TextEditDone");
+        StatusText = Loc.Get(doneStatusKey ?? "TextEditDone");
     }
 
     public void PlacePendingOverlay(PageViewModel page, double xPt, double yPt)

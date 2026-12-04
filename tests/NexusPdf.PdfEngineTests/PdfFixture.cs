@@ -14,9 +14,10 @@ public static class PdfFixture
     /// фигурами (проверка геометрии); null — обычный текст.
     /// </param>
     /// <param name="ExtraResources">Дополнительные записи словаря /Resources страницы (например, /Properties).</param>
+    /// <param name="ExtraFonts">Дополнительные записи словаря /Font страницы (например, «/F2 &lt;&lt; … &gt;&gt;»).</param>
     public sealed record PageSpec(
         double Width, double Height, int Rotate = 0, string Text = "Hello NexusPDF", string? RawContent = null,
-        string? ExtraResources = null);
+        string? ExtraResources = null, string? ExtraFonts = null);
 
     public static byte[] Build(params PageSpec[] pages)
     {
@@ -38,7 +39,7 @@ public static class PdfFixture
             var h = p.Height.ToString("0.##", CultureInfo.InvariantCulture);
             objects.Add(
                 $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Rotate {p.Rotate} " +
-                $"/Contents {contentObj} 0 R /Resources << /Font << /F1 {fontObjNumber} 0 R >> {p.ExtraResources} >> >>");
+                $"/Contents {contentObj} 0 R /Resources << /Font << /F1 {fontObjNumber} 0 R {p.ExtraFonts} >> {p.ExtraResources} >> >>");
 
             var text = p.Text.Replace("\\", "\\\\").Replace("(", "\\(").Replace(")", "\\)");
             var stream = p.RawContent ?? $"BT /F1 24 Tf 72 72 Td ({text}) Tj ET";

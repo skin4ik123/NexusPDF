@@ -45,6 +45,20 @@ internal static class PdfContentValues
         return Encoding.UTF8.GetString(bytes.ToArray());
     }
 
+    /// <summary>Имя для записи в поток: с косой чертой, особые байты — через #xx.</summary>
+    public static string NameToken(string name)
+    {
+        var token = new StringBuilder("/", name.Length + 1);
+        foreach (var b in Encoding.UTF8.GetBytes(name))
+        {
+            if (b is > 0x20 and < 0x7F && "()<>[]{}/%#".IndexOf((char)b) < 0)
+                token.Append((char)b);
+            else
+                token.Append('#').Append(b.ToString("X2", CultureInfo.InvariantCulture));
+        }
+        return token.ToString();
+    }
+
     /// <summary>Байты строки — литеральной (с экранированием) или шестнадцатеричной.</summary>
     public static byte[] StringBytes(byte[] data, ContentToken token) => token.Kind switch
     {

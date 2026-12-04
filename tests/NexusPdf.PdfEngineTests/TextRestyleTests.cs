@@ -110,6 +110,8 @@ public sealed class TextRestyleTests : IAsyncLifetime
         Assert.NotNull(after);
         // Кегль просили другой — он и обязан стать другим.
         Assert.InRange(after!.FontSizePt, 34, 38);
+        // А шрифт не просили — он остаётся шрифтом документа.
+        Assert.Contains("Helvetica", after.FontName, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

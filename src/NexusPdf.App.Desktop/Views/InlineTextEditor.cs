@@ -11,12 +11,11 @@ using NexusPdf.Pdf.Abstractions;
 
 namespace NexusPdf.App.Desktop.Views;
 
-/// <summary>Что человек задал строке: буквы и оформление.</summary>
-internal sealed record InlineTextResult(
-    string Text, string FontFamily, bool Bold, bool Italic, double FontSizePt, uint ColorArgb)
+/// <summary>Что человек задал строке: буквы и то из оформления, что он действительно поменял.</summary>
+internal sealed record InlineTextResult(string Text, NexusPdf.Ux.InlineStyleChoice Style)
 {
-    /// <summary>Менялось ли оформление. Пустая гарнитура — «оставить как было».</summary>
-    public bool StyleChanged => FontFamily.Length > 0;
+    /// <summary>Менялось ли оформление.</summary>
+    public bool StyleChanged => Style.Changed;
 }
 
 /// <summary>
@@ -42,6 +41,8 @@ internal sealed class InlineTextEditor
     private readonly string _keepFamily;
 
     private readonly string _originalFamily;
+    private readonly bool _originalBold;
+    private readonly bool _originalItalic;
     private readonly double _originalSize;
     private readonly uint _originalColor;
     private uint _color;
@@ -57,10 +58,12 @@ internal sealed class InlineTextEditor
 
     private InlineTextEditor(
         UIElement adorned, Rect rect, string text,
-        string family, double fontSizePt, uint colorArgb, double scale, FontPickerContext? fonts)
+        string family, bool bold, bool italic, double fontSizePt, uint colorArgb, double scale, FontPickerContext? fonts)
     {
         _rect = rect;
         _originalFamily = family;
+        _originalBold = bold;
+        _originalItalic = italic;
         _originalSize = fontSizePt;
         _originalColor = colorArgb;
         _color = colorArgb;
@@ -87,8 +90,12 @@ internal sealed class InlineTextEditor
             VerticalContentAlignment = VerticalAlignment.Center,
         };
 
+        // Кнопки начертания начинают с того, каким строка написана сейчас:
+        // иначе смена одного цвета у жирного заголовка снимала бы жирность.
         _bold = MakeToggle("Ж", FontWeights.Bold, FontStyles.Normal, Loc.Get("FontBold"));
         _italic = MakeToggle("К", FontWeights.Normal, FontStyles.Italic, Loc.Get("FontItalic"));
+        _bold.IsChecked = bold;
+        _italic.IsChecked = italic;
 
         _colors = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 0) };
         foreach (var swatch in Palette)
@@ -120,6 +127,8 @@ internal sealed class InlineTextEditor
             // заголовка.
             MinWidth = Math.Max(rect.Width + 60, 200),
             FontSize = Math.Clamp(fontSizePt * scale, 8, 72),
+            FontWeight = bold ? FontWeights.Bold : FontWeights.Normal,
+            FontStyle = italic ? FontStyles.Italic : FontStyles.Normal,
             AcceptsReturn = false,
             TextWrapping = TextWrapping.NoWrap,
             VerticalContentAlignment = VerticalAlignment.Center,
@@ -133,8 +142,16 @@ internal sealed class InlineTextEditor
         _family.FamilyChanged += (_, _) => _box.Focus();
         // Курсор возвращается в текст: после переключения начертания человек
         // продолжает набирать, а не ищет, куда кликнуть.
-        _bold.Click += (_, _) => _box.Focus();
-        _italic.Click += (_, _) => _box.Focus();
+        _bold.Click += (_, _) =>
+        {
+            _box.FontWeight = _bold.IsChecked == true ? FontWeights.Bold : FontWeights.Normal;
+            _box.Focus();
+        };
+        _italic.Click += (_, _) =>
+        {
+            _box.FontStyle = _italic.IsChecked == true ? FontStyles.Italic : FontStyles.Normal;
+            _box.Focus();
+        };
 
         _root = new Grid();
         _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -226,9 +243,10 @@ internal sealed class InlineTextEditor
     /// <summary>Открывает поле над строкой. Возвращает null, если слой украшений недоступен.</summary>
     public static InlineTextEditor? Open(
         UIElement adorned, Rect rectDiu, string text,
-        string family, double fontSizePt, uint colorArgb, double scale, FontPickerContext? fonts = null)
+        string family, bool bold, bool italic, double fontSizePt, uint colorArgb, double scale,
+        FontPickerContext? fonts = null)
     {
-        var editor = new InlineTextEditor(adorned, rectDiu, text, family, fontSizePt, colorArgb, scale, fonts);
+        var editor = new InlineTextEditor(adorned, rectDiu, text, family, bold, italic, fontSizePt, colorArgb, scale, fonts);
 
         // Панель встаёт НАД строкой, а если сверху нет места — под ней.
         editor._root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -272,32 +290,14 @@ internal sealed class InlineTextEditor
 
     private void Apply()
     {
-        var family = _family.Family;
-        var bold = _bold.IsChecked == true;
-        var italic = _italic.IsChecked == true;
-
-        var size = _originalSize;
-        if (double.TryParse(_size.Text.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out var typed) ||
-            double.TryParse(_size.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out typed))
-        {
-            if (typed is >= 4 and <= 300)
-                size = typed;
-        }
-
-        // Оформление считается изменённым, только если его правда меняли:
-        // иначе строка зря пошла бы по пути замены объекта, а самый безопасный
-        // путь — оставить исходный шрифт нетронутым.
-        var sameFamily = family.Length == 0 ||
-            _originalFamily.Contains(family, StringComparison.OrdinalIgnoreCase);
-        var styleChanged = !sameFamily || bold || italic ||
-            Math.Abs(size - _originalSize) > 0.05 || _color != _originalColor;
-
-        Close(new InlineTextResult(
-            _box.Text,
-            styleChanged ? (family.Length > 0 ? family : PdfFontCatalog.DefaultFamily) : "",
-            bold, italic,
-            styleChanged ? size : 0,
-            styleChanged ? _color : 0));
+        // Оформление считается изменённым, только если его правда меняли, и
+        // каждое свойство — отдельно: строка, которой сменили один цвет,
+        // остаётся при своём шрифте, начертании и кегле.
+        var style = NexusPdf.Ux.InlineTextStyle.Resolve(
+            _originalFamily, _originalBold, _originalItalic, _originalSize, _originalColor,
+            _family.Family, _bold.IsChecked == true, _italic.IsChecked == true,
+            _size.Text, _color, CultureInfo.CurrentCulture);
+        Close(new InlineTextResult(_box.Text, style));
     }
 
     /// <summary>Убирает поле и сообщает результат. Повторные вызовы безвредны.</summary>

@@ -680,7 +680,7 @@ public sealed partial class MainViewModel : ObservableObject
                 vm.DragFileFactory = indices => BuildDragFile(vm, indices);
                 // Диалоги и запуск распознавания живут здесь, а промах по тексту
                 // ловит представление — отдаём ему объяснение как обработчик.
-                vm.ExplainNothingToEdit = page => ExplainNothingToEdit(vm, page);
+                vm.ExplainNothingToEdit = (page, hiddenText) => ExplainNothingToEdit(vm, page, hiddenText);
                 vm.TextDefaults = TextDefaults;
                 vm.RememberTextDefaults = RememberTextDefaults;
                 Documents.Add(vm);
@@ -1484,13 +1484,14 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Править в точке нечего. Страницу могли распознать в поисковом режиме:
+    /// Править в точке нечего. Страницу могли распознать в поисковом режиме —
+    /// в этом сеансе или раньше, в самом файле (<paramref name="hiddenText"/>):
     /// текст там есть, но он невидимый слой поверх скана. Сказать «текста нет»
     /// было бы прямой неправдой — текст как раз есть, он просто другого рода.
     /// </summary>
-    private void ExplainNothingToEdit(DocumentViewModel doc, PageViewModel page)
+    private void ExplainNothingToEdit(DocumentViewModel doc, PageViewModel page, bool hiddenText)
     {
-        if (HasSearchOnlyOcrLayer(doc, page))
+        if (hiddenText || HasSearchOnlyOcrLayer(doc, page))
         {
             if (ConfirmDialog.Ask(OwnerWindow, Loc.Get("TextEditTitle"),
                     Loc.Get("TextEditOcrSearchOnly"),

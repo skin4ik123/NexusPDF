@@ -142,17 +142,25 @@ internal sealed partial class MuPdfOverlayWriter
         if (removals.Contains(obj))
             throw new PdfEngineException(LineInReplacedParagraph);
 
-        if (!replacement.ChangesStyle && text.Font?.Encode(replacement.Text) is { } codes)
+        // Шрифт документа остаётся, пока не сменили гарнитуру или начертание
+        // и в нём есть все буквы: строка выглядит как исходная и с новым
+        // кеглем или цветом.
+        var bold = replacement.Bold ?? text.Font?.Bold ?? false;
+        var italic = replacement.Italic ?? text.Font?.Italic ?? false;
+        var sameFamily = string.IsNullOrWhiteSpace(replacement.FontFamily);
+        var keepFont = sameFamily && text.Font is { } own && bold == own.Bold && italic == own.Italic;
+        if (keepFont && text.Font!.Encode(replacement.Text) is { } codes)
         {
-            editor.Replace(obj.Start, obj.End, Reshow(model, obj, codes));
+            var restyles = replacement.FontSizePt > 0 || replacement.ColorArgb != 0;
+            editor.Replace(obj.Start, obj.End, restyles && RestyleInFont(model, obj, replacement, codes) is { } restyled
+                ? restyled
+                : Reshow(model, obj, codes));
             return;
         }
-        // Новый шрифт: сменили оформление или в шрифте документа нет нужных
-        // букв (урезанный шрифт). Без смены оформления берётся гарнитура и
-        // начертание исходной строки — правка выглядит как можно ближе к ней.
-        var family = replacement.ChangesStyle ? replacement.FontFamily : FamilyOf(text.Font?.BaseFont ?? "");
-        var bold = replacement.ChangesStyle ? replacement.Bold : text.Font?.Bold ?? false;
-        var italic = replacement.ChangesStyle ? replacement.Italic : text.Font?.Italic ?? false;
+        // Новый шрифт: сменили гарнитуру или начертание либо в шрифте документа
+        // нет нужных букв (урезанный шрифт). Без смены гарнитуры берётся
+        // гарнитура исходной строки — правка выглядит как можно ближе к ней.
+        var family = sameFamily ? FamilyOf(text.Font?.BaseFont ?? "") : replacement.FontFamily;
         editor.Replace(obj.Start, obj.End, Restyle(model, obj, replacement, family, bold, italic));
     }
 
@@ -182,19 +190,43 @@ internal sealed partial class MuPdfOverlayWriter
     }
 
     /// <summary>
-    /// Строка новым шрифтом, кеглем или цветом — на том же месте в порядке
-    /// рисования: текстовый объект закрывается, строка пишется своим q…Q с
-    /// матрицей исходной, затем объект открывается снова с прежней матрицей
-    /// строки и точкой после исходного текста.
+    /// Строка тем же шрифтом документа, но другим кеглем или цветом. Пишется
+    /// своим q…Q: кегль и цвет после неё возвращаются сами, а интервалы,
+    /// сжатие, подъём и режим показа строка наследует от исходной. null —
+    /// шрифт объекта задан не оператором Tf (имени ресурса нет), а кегль
+    /// меняют: тогда строка пишется как обычный показ.
+    /// </summary>
+    private string? RestyleInFont(MuPdfContentModel model, ContentObject obj, TextObjectReplacement replacement, byte[] codes)
+    {
+        var text = obj.Text!;
+        var resize = replacement.FontSizePt > 0;
+        if (resize && text.FontResource.Length == 0)
+            return null;
+        var ops = new System.Text.StringBuilder();
+        ops.Append(LinePrefix(model, obj, moveLine: false)).Append("ET q ").Append(Colour(obj, replacement.ColorArgb)).Append("BT ");
+        if (resize)
+        {
+            ops.Append(PdfContentValues.NameToken(text.FontResource)).Append(' ')
+                .Append(Num(RawSize(obj, replacement.FontSizePt))).Append(" Tf ");
+        }
+        ops.Append(Matrix(text.TmStart)).Append(" Tm <").Append(Convert.ToHexString(codes)).Append("> Tj ");
+        return ops.Append(Reopen(obj)).ToString();
+    }
+
+    /// <summary>
+    /// Строка новым шрифтом — на том же месте в порядке рисования: текстовый
+    /// объект закрывается, строка пишется своим q…Q с матрицей исходной, затем
+    /// объект открывается снова с прежней матрицей строки и точкой после
+    /// исходного текста. Режим показа остаётся исходным: скрытый слой
+    /// распознавания не проступает поверх скана, контурный текст — контурный.
     /// </summary>
     private string Restyle(MuPdfContentModel model, ContentObject obj, TextObjectReplacement replacement,
         string family, bool bold, bool italic)
     {
         var text = obj.Text!;
-        var size = replacement.FontSizePt > 0 ? replacement.FontSizePt : text.Size;
-        if (!(size > 0))
+        var size = replacement.FontSizePt > 0 ? RawSize(obj, replacement.FontSizePt) : text.Size;
+        if (Math.Abs(size) < 1e-9)
             size = 12; // у объекта без кегля хоть что-то читаемое
-        var color = replacement.ColorArgb != 0 ? replacement.ColorArgb : obj.FillArgb;
         var font = Fonts.ForText(family, bold, italic, replacement.Text)
                    ?? throw new PdfEngineException("Для смены шрифта нужен системный TTF (Segoe UI/Arial), но он не найден.");
 
@@ -206,12 +238,54 @@ internal sealed partial class MuPdfOverlayWriter
 
         var ops = new System.Text.StringBuilder();
         ops.Append(LinePrefix(model, obj, moveLine: false))
-            .Append("ET q ").Append(Alpha((int)(color >> 24))).Append(Rgb(color)).Append(" rg BT /")
+            .Append("ET q ").Append(Colour(obj, replacement.ColorArgb)).Append("BT /")
             .Append(FontResource(font)).Append(' ').Append(Num(size))
-            .Append(" Tf 0 Tc 0 Tw 100 Tz 0 Ts 0 Tr ").Append(Matrix(local)).Append(" Tm ");
+            .Append(" Tf 0 Tc 0 Tw 100 Tz 0 Ts ").Append(Matrix(local)).Append(" Tm ");
         if (replacement.Text.Length > 0)
             ops.Append(MuPdfEmbeddedFont.Hex(font.Glyphs(replacement.Text).Select(g => g.Glyph).ToList())).Append(" Tj ");
-        ops.Append("ET Q BT ").Append(Matrix(text.Tlm)).Append(" Tm");
+        return ops.Append(Reopen(obj)).ToString();
+    }
+
+    /// <summary>
+    /// Число для Tf, при котором строка видна кеглем <paramref name="visible"/>:
+    /// матрицы строки остаются прежними, поэтому кегль делится на их масштаб
+    /// (у многих программ в Tf стоит 1, а размер задан матрицей). Знак — как у
+    /// исходного: отрицательный кегль в паре с перевёрнутой матрицей — обычная строка.
+    /// </summary>
+    private static double RawSize(ContentObject obj, double visible)
+    {
+        var scale = MuPdfDocumentHandle.EmScale(MuPdfDocumentHandle.TextGeometry(obj).Full);
+        var raw = scale > 1e-9 ? visible / scale : visible;
+        return obj.Text!.Size < 0 ? -raw : raw;
+    }
+
+    /// <summary>
+    /// Операторы нового цвета строки; пусто — цвет не меняли, и строка
+    /// рисуется цветом исходной, в каком бы пространстве он ни был задан.
+    /// Обводка красится вместе с заливкой там, где она и есть буквы: у
+    /// контурного текста и у «жирного» обводкой того же цвета.
+    /// </summary>
+    private string Colour(ContentObject obj, uint argb)
+    {
+        if (argb == 0)
+            return "";
+        var alpha = (int)(argb >> 24);
+        var mode = obj.Text!.RenderMode;
+        var outline = mode is 1 or 5 || (mode is 2 or 6 && obj.StrokeArgb == obj.FillArgb);
+        return outline
+            ? Alpha(alpha, alpha) + Rgb(argb) + " rg " + Rgb(argb) + " RG "
+            : Alpha(alpha) + Rgb(argb) + " rg ";
+    }
+
+    /// <summary>
+    /// Конец строки, написанной своим q…Q: текстовый объект открывается снова
+    /// с прежней матрицей строки, и точка текста встаёт туда, где она была
+    /// после исходной строки, — текст за ней не съезжает.
+    /// </summary>
+    private static string Reopen(ContentObject obj)
+    {
+        var text = obj.Text!;
+        var ops = new System.Text.StringBuilder("ET Q BT ").Append(Matrix(text.Tlm)).Append(" Tm");
 
         // Точка после исходной строки — сдвигом от начала строки вдоль письма.
         var vertical = text.Font?.WMode == 1;
@@ -250,32 +324,7 @@ internal sealed partial class MuPdfOverlayWriter
     }
 
     /// <summary>Гарнитура по имени шрифта PDF: без метки подмножества, начертания и суффиксов PostScript.</summary>
-    internal static string FamilyOf(string baseFont)
-    {
-        var name = baseFont;
-        if (name.Length > 7 && name[6] == '+')
-            name = name[7..];
-        var cut = name.IndexOfAny([',', '-']);
-        if (cut > 0)
-            name = name[..cut];
-        foreach (var suffix in new[] { "PSMT", "PS", "MT" })
-        {
-            if (name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.Ordinal))
-            {
-                name = name[..^suffix.Length];
-                break;
-            }
-        }
-        // «TimesNewRoman» → «Times New Roman».
-        var spaced = new System.Text.StringBuilder(name.Length + 4);
-        for (var i = 0; i < name.Length; i++)
-        {
-            if (i > 0 && char.IsUpper(name[i]) && char.IsLower(name[i - 1]))
-                spaced.Append(' ');
-            spaced.Append(name[i]);
-        }
-        return spaced.ToString();
-    }
+    internal static string FamilyOf(string baseFont) => PdfFontCatalog.FamilyOfDocumentFont(baseFont);
 
     // ----- Картинка на месте -----
 

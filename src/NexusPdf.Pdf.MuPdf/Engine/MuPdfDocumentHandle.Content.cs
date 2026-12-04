@@ -27,14 +27,28 @@ internal sealed partial class MuPdfDocumentHandle
 
     /// <summary>
     /// Матрица текста до страницы (горизонтальный масштаб × Tm × CTM), точка
-    /// начала строки (с подъёмом Ts) и кегль с учётом матриц.
+    /// начала строки (с подъёмом Ts) и кегль, каким строка видна на странице.
     /// </summary>
     internal static (Affine Full, double X, double Y, double FontSize) TextGeometry(ContentObject obj)
     {
         var text = obj.Text!;
         var full = Affine.Scale(text.Th, 1).Then(text.TmStart).Then(obj.Ctm);
         var (x, y) = full.Apply(0, text.Ts);
-        return (full, x, y, text.Size * Math.Sqrt(Math.Abs(full.A * full.D - full.B * full.C)));
+        return (full, x, y, Math.Abs(text.Size) * EmScale(full));
+    }
+
+    /// <summary>
+    /// Во сколько раз матрица строки увеличивает кегль: высота единицы текста
+    /// поперёк базовой линии. Сжатие по ширине (Tz) и наклон матрицей кегль не
+    /// меняют — меняют только ширину и начертание; у равномерного масштаба это
+    /// он сам.
+    /// </summary>
+    internal static double EmScale(Affine full)
+    {
+        var along = Math.Sqrt(full.A * full.A + full.B * full.B);
+        return along > 1e-12
+            ? Math.Abs(full.A * full.D - full.B * full.C) / along
+            : Math.Sqrt(full.C * full.C + full.D * full.D);
     }
 
     internal static string TextFingerprint(ContentObject obj)
@@ -214,19 +228,35 @@ internal sealed partial class MuPdfDocumentHandle
             var (px, py) = page.DisplayedToUser(extraQuarterTurns).Apply(xPt, yPt);
             var toDisplayed = page.UserToDisplayed(extraQuarterTurns);
             // Список — в порядке рисования: под курсором побеждает нарисованный
-            // последним, он и виден сверху.
+            // последним, он и виден сверху. Невидимый текст (слой распознавания
+            // поверх скана) уступает видимому под ним: человек щёлкает по буквам,
+            // которые видит. Он возвращается, только когда видимого в точке нет.
+            ContentObject? hidden = null;
             for (var i = model.Objects.Count - 1; i >= 0; i--)
             {
                 var obj = model.Objects[i];
                 if (obj.Kind != ContentObjectKind.Text || obj.Bounds is not { } bounds || !bounds.Contains(px, py) ||
                     obj.Text!.Value.Length == 0)
                     continue;
-                var box = Displayed(toDisplayed, bounds);
-                var font = obj.Text.Font;
-                return new PdfTextObject(obj.Path, obj.Text.Value, obj.Text.Size, obj.FillArgb,
-                    font?.BaseFont ?? "", font?.Embedded ?? false, box.XPt, box.YPt, box.WidthPt, box.HeightPt);
+                if (obj.Text.RenderMode is TextRenderInvisible or TextRenderClip)
+                {
+                    hidden ??= obj;
+                    continue;
+                }
+                return Found(obj, bounds);
             }
-            return null;
+            return hidden is { Bounds: { } hiddenBounds } ? Found(hidden, hiddenBounds) : null;
+
+            PdfTextObject Found(ContentObject obj, ContentBox bounds)
+            {
+                var box = Displayed(toDisplayed, bounds);
+                var text = obj.Text!;
+                var font = text.Font;
+                return new PdfTextObject(obj.Path, text.Value, TextGeometry(obj).FontSize, obj.FillArgb,
+                    font?.BaseFont ?? "", font?.Embedded ?? false, box.XPt, box.YPt, box.WidthPt, box.HeightPt,
+                    Bold: font?.Bold ?? false, Italic: font?.Italic ?? false,
+                    Invisible: text.RenderMode is TextRenderInvisible or TextRenderClip);
+            }
         }, ct);
 
     public Task<PdfImageObject?> GetImageObjectAtAsync(int pageIndex, int extraQuarterTurns, double xPt, double yPt, CancellationToken ct) =>
