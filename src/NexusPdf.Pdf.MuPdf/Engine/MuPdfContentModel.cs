@@ -133,6 +133,9 @@ internal sealed class ContentText
 
     /// <summary>Перемещение точки текста за весь показ — в пространстве текста.</summary>
     public (double Tx, double Ty) Displacement { get; set; }
+
+    /// <summary>Поток, в котором записан показ: границы объекта — в его байтах (у текста формы это поток формы).</summary>
+    public byte[] Source { get; init; } = [];
 }
 
 /// <summary>
@@ -207,7 +210,9 @@ internal sealed class ContentObject
 internal sealed class MuPdfContentModel : IDisposable
 {
     private const int MaxFormDepth = 8;
-    private const double GapAsSpaceEm = 0.25;
+
+    /// <summary>Сдвиг вправо в TJ на такую долю кегля и больше — промежуток между словами.</summary>
+    internal const double GapAsSpaceEm = 0.25;
 
     private readonly PdfDocument _doc;
     private readonly bool _descend;
@@ -805,8 +810,10 @@ internal sealed class MuPdfContentModel : IDisposable
             RenderMode = gs.Tr,
             TmStart = tm,
             Tlm = tlm,
+            Source = data,
         };
         var start = tm;
+        var afterLetters = tm; // матрица текста сразу за последней буквой, до хвостовых сдвигов
         var vertical = gs.Font?.WMode == 1;
         var value = new StringBuilder();
         var origins = new List<(double X, double Y, int Units)>();
@@ -826,6 +833,7 @@ internal sealed class MuPdfContentModel : IDisposable
                 tm = vertical
                     ? Affine.Translate(0, glyph.VerticalAdvance / 1000.0 * gs.Size + gs.Tc + space).Then(tm)
                     : Affine.Translate((glyph.Width / 1000.0 * gs.Size + gs.Tc + space) * gs.Th, 0).Then(tm);
+                afterLetters = tm;
             }
         }
 
@@ -857,6 +865,11 @@ internal sealed class MuPdfContentModel : IDisposable
                 ShowString(last);
         }
 
+        // Сдвиг после последней буквы — уже не «внутри» показа: промежуток до
+        // следующего объекта виден по их местам, а пробелом внутри он не считается.
+        if (text.SpaceAfter.Count > 0 && text.SpaceAfter[^1] == value.Length - 1)
+            text.SpaceAfter.RemoveAt(text.SpaceAfter.Count - 1);
+
         text.Value = value.ToString();
         text.TmEnd = tm;
         // Сдвиг в пространстве текста: разница матриц, приведённая к их осям.
@@ -867,11 +880,13 @@ internal sealed class MuPdfContentModel : IDisposable
         text.Displacement = Math.Abs(det) > 1e-12 ? linear.Invert().Apply(ex - sx, ey - sy) : (0, 0);
 
         // Сдвиг по буквам — вдоль строки, от точки буквы до точки следующей; у
-        // последней — её собственная ширина.
+        // последней — её собственная ширина (хвостовой сдвиг TJ в неё не входит:
+        // иначе конец строки уезжал бы на промежуток до следующего слова, и
+        // пробел между объектами было бы не разглядеть).
         var full = start.Then(gs.Ctm);
         var length = Math.Sqrt(full.A * full.A + full.B * full.B);
         var (ux, uy) = length > 1e-12 ? (full.A / length, full.B / length) : (1.0, 0.0);
-        var (endX, endY) = new Affine(gs.Size * gs.Th, 0, 0, gs.Size, 0, gs.Ts).Then(tm).Then(gs.Ctm).Apply(0, 0);
+        var (endX, endY) = new Affine(gs.Size * gs.Th, 0, 0, gs.Size, 0, gs.Ts).Then(afterLetters).Then(gs.Ctm).Apply(0, 0);
         for (var k = 0; k < origins.Count; k++)
         {
             var (x, y, units) = origins[k];

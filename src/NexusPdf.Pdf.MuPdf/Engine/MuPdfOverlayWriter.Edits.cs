@@ -149,12 +149,12 @@ internal sealed partial class MuPdfOverlayWriter
         var italic = replacement.Italic ?? text.Font?.Italic ?? false;
         var sameFamily = string.IsNullOrWhiteSpace(replacement.FontFamily);
         var keepFont = sameFamily && text.Font is { } own && bold == own.Bold && italic == own.Italic;
-        if (keepFont && text.Font!.Encode(replacement.Text) is { } codes)
+        if (keepFont && MuPdfTextReshow.Build(obj, replacement.Text) is { } plan)
         {
             var restyles = replacement.FontSizePt > 0 || replacement.ColorArgb != 0;
-            editor.Replace(obj.Start, obj.End, restyles && RestyleInFont(model, obj, replacement, codes) is { } restyled
+            editor.Replace(obj.Start, obj.End, restyles && RestyleInFont(model, obj, replacement, plan) is { } restyled
                 ? restyled
-                : Reshow(model, obj, codes));
+                : Reshow(model, obj, plan));
             return;
         }
         // Новый шрифт: сменили гарнитуру или начертание либо в шрифте документа
@@ -165,28 +165,19 @@ internal sealed partial class MuPdfOverlayWriter
     }
 
     /// <summary>
-    /// Тот же шрифт, новые коды. Сдвиг после строки остаётся прежним (число в
-    /// TJ досчитывает разницу ширин): текст за ней в той же строке не съезжает.
+    /// Тот же шрифт, новый текст: нетронутые начало и конец строки — как в
+    /// исходном показе, со всеми сдвигами. Сдвиг после строки остаётся прежним
+    /// (число в TJ досчитывает разницу ширин): текст за ней в той же строке не
+    /// съезжает.
     /// </summary>
-    private static string Reshow(MuPdfContentModel model, ContentObject obj, byte[] codes)
+    private static string Reshow(MuPdfContentModel model, ContentObject obj, MuPdfTextReshow.Plan plan)
     {
         var text = obj.Text!;
         var vertical = text.Font!.WMode == 1;
-        var advance = 0.0;
-        foreach (var glyph in text.Font.Decode(codes))
-        {
-            var space = glyph.WordSpace ? text.Tw : 0;
-            advance += vertical
-                ? glyph.VerticalAdvance / 1000.0 * text.Size + text.Tc + space
-                : (glyph.Width / 1000.0 * text.Size + text.Tc + space) * text.Th;
-        }
-        var shift = (vertical ? text.Displacement.Ty : text.Displacement.Tx) - advance;
+        var shift = (vertical ? text.Displacement.Ty : text.Displacement.Tx) - plan.Advance;
         var scale = vertical ? text.Size : text.Size * text.Th;
-        var hex = "<" + Convert.ToHexString(codes) + ">";
-        var show = Math.Abs(scale) < 1e-9 || Math.Abs(shift) < 1e-6
-            ? hex + " Tj"
-            : "[" + hex + " " + Num(-shift * 1000 / scale) + "] TJ";
-        return LinePrefix(model, obj, moveLine: true) + show;
+        var tail = Math.Abs(scale) < 1e-9 || Math.Abs(shift) < 1e-6 ? 0 : -shift * 1000 / scale;
+        return LinePrefix(model, obj, moveLine: true) + plan.Show(tail);
     }
 
     /// <summary>
@@ -196,7 +187,8 @@ internal sealed partial class MuPdfOverlayWriter
     /// шрифт объекта задан не оператором Tf (имени ресурса нет), а кегль
     /// меняют: тогда строка пишется как обычный показ.
     /// </summary>
-    private string? RestyleInFont(MuPdfContentModel model, ContentObject obj, TextObjectReplacement replacement, byte[] codes)
+    private string? RestyleInFont(MuPdfContentModel model, ContentObject obj, TextObjectReplacement replacement,
+        MuPdfTextReshow.Plan plan)
     {
         var text = obj.Text!;
         var resize = replacement.FontSizePt > 0;
@@ -209,7 +201,7 @@ internal sealed partial class MuPdfOverlayWriter
             ops.Append(PdfContentValues.NameToken(text.FontResource)).Append(' ')
                 .Append(Num(RawSize(obj, replacement.FontSizePt))).Append(" Tf ");
         }
-        ops.Append(Matrix(text.TmStart)).Append(" Tm <").Append(Convert.ToHexString(codes)).Append("> Tj ");
+        ops.Append(Matrix(text.TmStart)).Append(" Tm ").Append(plan.Show()).Append(' ');
         return ops.Append(Reopen(obj)).ToString();
     }
 

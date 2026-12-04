@@ -19,7 +19,37 @@ public sealed record PageTextObject(
     double OriginXPt, double OriginYPt, double AngleDeg, double FontSizePt, string FontName,
     bool Bold, bool Italic, uint ColorArgb, bool Invisible, bool Type3, bool InForm,
     IReadOnlyList<double> CharAdvancesPt, string Fingerprint,
-    bool Clipped = false, IReadOnlyList<int>? SpaceAfter = null);
+    bool Clipped = false, IReadOnlyList<int>? SpaceAfter = null)
+{
+    /// <summary>
+    /// Текст объекта, как его видит и правит человек: с пробелами на месте
+    /// зазоров, записанных сдвигом. Новый текст строки
+    /// (<see cref="TextObjectReplacement"/>) понимается относительно него.
+    /// </summary>
+    public string EditText => WithGapSpaces(Text, SpaceAfter);
+
+    /// <summary>
+    /// Буквы объекта с пробелами на месте зазоров. Зазор — пробел, только когда
+    /// он разделяет буквы: рядом с настоящим пробелом это просто сдвиг.
+    /// </summary>
+    public static string WithGapSpaces(string text, IReadOnlyList<int>? spaceAfter)
+    {
+        if (spaceAfter is not { Count: > 0 })
+            return text;
+        var result = new StringBuilder(text.Length + spaceAfter.Count);
+        var next = 0;
+        for (var k = 0; k < text.Length; k++)
+        {
+            result.Append(text[k]);
+            while (next < spaceAfter.Count && spaceAfter[next] < k)
+                next++;
+            if (next < spaceAfter.Count && spaceAfter[next] == k && k + 1 < text.Length &&
+                !char.IsWhiteSpace(text[k]) && !char.IsWhiteSpace(text[k + 1]))
+                result.Append(' ');
+        }
+        return result.ToString();
+    }
+}
 
 /// <summary>Тонкая линия страницы (подчёркивание, линия бланка): залитый узкий прямоугольник или отрезок.</summary>
 public sealed record PageLineObject(IReadOnlyList<int> Path, OverlayBox BoundsPt, uint ColorArgb, string Fingerprint = "");
