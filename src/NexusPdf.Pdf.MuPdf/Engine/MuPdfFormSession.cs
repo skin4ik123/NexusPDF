@@ -13,7 +13,7 @@ namespace NexusPdf.Pdf.MuPdf.Engine;
 /// файл и на печать. Проверки, расчёты и формат скриптов формы — при уходе
 /// из поля, как в Acrobat. Всё — на потоке движка.
 /// </summary>
-internal sealed class MuPdfFormSession : IDisposable
+internal sealed partial class MuPdfFormSession : IDisposable
 {
     private const int VkTab = 0x09, VkEnd = 0x23, VkHome = 0x24, VkLeft = 0x25, VkRight = 0x27, VkDelete = 0x2E;
 
@@ -160,11 +160,26 @@ internal sealed class MuPdfFormSession : IDisposable
     internal FormWidget? Focused => _focus;
 
     /// <summary>Текст поля (текстового или списка) — сразу в документ.</summary>
-    internal void SetFieldValue(FormWidget widget, string value)
+    /// <param name="option">Номер выбранного пункта списка, если значение взято из него; -1 — найти по значению.</param>
+    internal void SetFieldValue(FormWidget widget, string value, int option = -1)
     {
         if (widget.Kind is PdfFormFieldKind.ComboBox or PdfFormFieldKind.ListBox)
         {
-            WithAnnot(widget, annot => mupdf.mupdf.pdf_set_choice_field_value(annot, value));
+            var exports = MuPdfFormFields.OptionExports(widget.Obj);
+            if (option < 0 || option >= exports.Count || exports[option] != value)
+                option = exports.IndexOf(value);
+            // Тот же выбор — поле не трогается. MuPDF перерисовал бы его и
+            // при прежнем значении, а вид поля до первой настоящей правки —
+            // тот, каким его сделал автор файла.
+            var chosen = option < 0 ? "" : option.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (ChoiceState(widget.Obj) == value + "\n" + chosen)
+                return;
+            _touched.Add(widget.Name);
+            WithAnnot(widget, annot =>
+            {
+                mupdf.mupdf.pdf_set_choice_field_value(annot, value);
+                MarkChosenOption(widget.Obj, value, option);
+            });
         }
         else
         {
@@ -173,9 +188,38 @@ internal sealed class MuPdfFormSession : IDisposable
         Changed(widget);
         if (_focus != null && _editing && widget.Name == _focus.Name)
         {
-            _text = MuPdfFormFields.Value(_focus.Obj);
+            _text = EditText(_focus);
             _caret = Math.Min(_caret, _text.Length);
         }
+    }
+
+    /// <summary>Значение списка и номера выбранных пунктов — одной строкой, для сравнения.</summary>
+    private static string ChoiceState(PdfObj obj) =>
+        MuPdfFormFields.Value(obj) + "\n" + string.Join(",", MuPdfFormFields.SelectedOptions(obj));
+
+    /// <summary>
+    /// Номера выбранных пунктов (/I) — вслед за значением. Acrobat и poppler
+    /// верят номерам больше, чем значению: со старыми номерами они показали
+    /// бы прежний выбор. Там, где номеров не было, они появляются, только
+    /// если без них выбор не восстановить: выбран не первый из пунктов с
+    /// одним и тем же значением.
+    /// </summary>
+    private void MarkChosenOption(PdfObj obj, string value, int option)
+    {
+        var head = FieldHead(obj);
+        if (Identity(head) != Identity(obj))
+            mupdf.mupdf.pdf_dict_dels(obj, "I");
+        var first = MuPdfFormFields.OptionExports(obj).IndexOf(value);
+        var had = !MuPdfInterop.IsNull(mupdf.mupdf.pdf_dict_gets(head, "I"));
+        if (option < 0 || (!had && option == first))
+        {
+            if (had)
+                mupdf.mupdf.pdf_dict_dels(head, "I");
+            return;
+        }
+        var chosen = mupdf.mupdf.pdf_new_array(_doc, 1);
+        mupdf.mupdf.pdf_array_push(chosen, mupdf.mupdf.pdf_new_int(option));
+        mupdf.mupdf.pdf_dict_puts(head, "I", chosen);
     }
 
     /// <summary>Отметка флажка или переключателя этим виджетом (как щелчком мыши).</summary>
@@ -278,7 +322,7 @@ internal sealed class MuPdfFormSession : IDisposable
             if (Identity(mupdf.mupdf.pdf_annot_obj(annot)) != target)
                 continue;
             action(annot);
-            mupdf.mupdf.pdf_update_page(page);
+            UpdateLooks(page);
             return;
         }
     }
@@ -296,7 +340,7 @@ internal sealed class MuPdfFormSession : IDisposable
         foreach (var pageIndex in _dirtyPages.Order().ToList())
         {
             using var page = mupdf.mupdf.pdf_load_page(_doc, pageIndex);
-            mupdf.mupdf.pdf_update_page(page);
+            UpdateLooks(page);
         }
         _dirtyPages.Clear();
     }
@@ -355,16 +399,32 @@ internal sealed class MuPdfFormSession : IDisposable
         if (_xfa != null) _lastField = widget.Name;
         if (_editing)
         {
-            _text = MuPdfFormFields.Value(widget.Obj);
+            _text = EditText(widget);
             _caret = _text.Length;
         }
         _scripts?.FocusChanged(widget);
         if (_editing)
         {
             // Скрипт мог показать исходное значение вместо отформатированного.
-            _text = MuPdfFormFields.Value(widget.Obj);
+            _text = EditText(widget);
             _caret = at != null ? CaretAt(widget, at.Value.X, at.Value.Y) : _text.Length;
         }
+    }
+
+    /// <summary>Текст поля для правки: у выпадающего списка — название выбранного пункта, как на странице.</summary>
+    private static string EditText(FormWidget widget)
+    {
+        var value = MuPdfFormFields.Value(widget.Obj);
+        return widget.Kind == PdfFormFieldKind.ComboBox ? MuPdfFormFields.ChoiceLabel(widget.Obj, value) : value;
+    }
+
+    /// <summary>Что записать в поле за набранный текст: название пункта списка — значением этого пункта.</summary>
+    private static string StoredValue(FormWidget widget, string text)
+    {
+        if (widget.Kind != PdfFormFieldKind.ComboBox)
+            return text;
+        var index = MuPdfFormFields.OptionLabels(widget.Obj).IndexOf(text);
+        return index < 0 ? text : MuPdfFormFields.OptionExports(widget.Obj)[index];
     }
 
     private static bool IsTextEditable(FormWidget widget) =>
@@ -423,7 +483,7 @@ internal sealed class MuPdfFormSession : IDisposable
             return; // поле заполнено до предела
         if ((widget.FieldFlags & FieldMultiline) == 0)
             text = text.Replace("\r", "").Replace("\n", "");
-        SetFieldValue(widget, text);
+        SetFieldValue(widget, StoredValue(widget, text));
         _text = text;
         _caret = Math.Clamp(caret, 0, _text.Length);
     }
@@ -482,7 +542,7 @@ internal sealed class MuPdfFormSession : IDisposable
             return null;
         var exports = MuPdfFormFields.OptionExports(widget.Obj);
         var value = MuPdfFormFields.Value(widget.Obj);
-        var selected = exports.IndexOf(value);
+        var selected = MuPdfFormFields.SelectedOption(widget.Obj, value);
         if (selected < 0)
             selected = labels.IndexOf(value);
         var (left, top, width, height) = Displayed(pageIndex, extraQuarterTurns, widget.Rect);
@@ -506,7 +566,7 @@ internal sealed class MuPdfFormSession : IDisposable
         var exports = MuPdfFormFields.OptionExports(widget.Obj);
         if (widget.IsReadOnly || optionIndex < 0 || optionIndex >= exports.Count)
             return;
-        SetFieldValue(widget, exports[optionIndex]);
+        SetFieldValue(widget, exports[optionIndex], optionIndex);
         _scripts?.ChoiceSelected(widget);
         SyncPeers(widget.Name);
     }
@@ -694,7 +754,7 @@ internal sealed class MuPdfFormSession : IDisposable
     {
         var result = new List<AppearanceChar>();
         using var page = _handle.LoadPage(widget.Page);
-        mupdf.mupdf.pdf_update_page(page.Pdf);
+        UpdateLooks(page.Pdf);
         var target = Identity(widget.Obj);
         for (var annot = mupdf.mupdf.pdf_first_widget(page.Pdf); annot.m_internal != null; annot = mupdf.mupdf.pdf_next_widget(annot))
         {
