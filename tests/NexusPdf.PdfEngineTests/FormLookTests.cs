@@ -1136,4 +1136,38 @@ public sealed class FormLookTests : IAsyncLifetime
         Assert.InRange(text.Top - UpperY, usual.Top - LowerY - 0.75, usual.Top - LowerY + 0.75);
         Assert.InRange(text.Bottom - UpperY, usual.Bottom - LowerY - 0.75, usual.Bottom - LowerY + 0.75);
     }
+
+    private const string Formatted =
+        "<?xml version=\"1.0\"?><body xmlns=\"http://www.w3.org/1999/xhtml\">" +
+        "<p style=\"font-family:Helvetica;font-size:12pt\">Old <span style=\"font-weight:bold\">text</span></p></body>";
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Typed_Text_Takes_The_Place_Of_A_Formatted_Value(bool onTwoPlaces)
+    {
+        // Поле с форматированным текстом хранит его дважды: значением и
+        // разметкой. Разметка, оставшаяся от прежнего значения, заслоняла бы
+        // набранное — и здесь, и в другой программе.
+        var field = $"/FT /Tx /T (text) /Ff 33554432 /V (Old text) /RV ({Formatted}) /DS (font: Helvetica 12pt)";
+        var path = onTwoPlaces ? WriteFieldTwice(field) : WriteTwoFields(field + " /F 4", "/FT /Tx /T (other) /F 4");
+        var saved = Beside(path, "saved.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.FormClickAsync(0, 0, FieldX, UpperY, None);
+            await doc.FormKeyDownAsync(0x23, false, None); // End
+            await TypeAsync(doc, " and some new words");
+            await doc.FormKillFocusAsync(None);
+
+            Assert.Equal("Old text and some new words", await ValueAsync(doc, "text"));
+            // «Old text» — около 45 пунктов; с набранным — втрое шире.
+            Assert.InRange((await PaperInkAsync(doc, UpperY)).Width, 120, 190);
+            await doc.SaveCurrentAsync(saved, None);
+        }
+
+        Assert.Equal("Old text and some new words", FieldText(saved, "V"));
+        Assert.Null(FieldText(saved, "RV"));
+        Assert.Contains("Old text and some new words", TextWithFields(saved));
+    }
 }
