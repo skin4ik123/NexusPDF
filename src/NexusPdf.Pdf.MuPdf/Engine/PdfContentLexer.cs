@@ -128,7 +128,7 @@ internal static class PdfContentLexer
         return depth;
     }
 
-    private static ContentToken? Next(byte[] data, ref int i)
+    private static ContentToken? Next(byte[] data, ref int i, bool inlineImages = true)
     {
         while (i < data.Length)
         {
@@ -191,7 +191,10 @@ internal static class PdfContentLexer
         var length = i - start;
         if (IsNumber(data, start, length))
             return new ContentToken(ContentTokenKind.Number, start, i);
-        if (length == 2 && data[start] == (byte)'B' && data[start + 1] == (byte)'I')
+        // Внутри словаря встроенного изображения BI — просто слово: иначе
+        // поток «BI BI BI…» из злонамеренного файла уводил бы разбор в
+        // рекурсию без дна и ронял процесс переполнением стека.
+        if (inlineImages && length == 2 && data[start] == (byte)'B' && data[start + 1] == (byte)'I')
         {
             i = SkipInlineImage(data, i);
             return new ContentToken(ContentTokenKind.InlineImage, start, i);
@@ -239,10 +242,10 @@ internal static class PdfContentLexer
     /// </summary>
     private static int SkipInlineImage(byte[] data, int i)
     {
-        // До ID — словарь изображения обычными лексемами.
+        // До ID — словарь изображения обычными лексемами (без вложенных BI).
         while (true)
         {
-            var token = Next(data, ref i);
+            var token = Next(data, ref i, inlineImages: false);
             if (token == null)
                 return data.Length;
             var t = token.Value;
