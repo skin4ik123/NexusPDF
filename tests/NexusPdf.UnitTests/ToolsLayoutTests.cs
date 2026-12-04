@@ -133,7 +133,7 @@ public sealed class ToolsLayoutTests
     public void Every_Tool_Is_Also_In_The_Main_Menu()
     {
         var menu = AppMenuTree.Sections.SelectMany(s => s.CommandIds).ToHashSet();
-        Assert.Empty(ToolsLayout.Default.SelectMany(g => g.Commands).Where(id => !menu.Contains(id)));
+        Assert.All(ToolsLayout.Default.SelectMany(g => g.Commands), id => Assert.Contains(id, menu));
     }
 
     [Fact]
