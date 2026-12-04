@@ -265,7 +265,13 @@ internal sealed unsafe class MuPdfSource : IDisposable
         try
         {
             if (mupdf.mupdf.fz_count_pages(document) <= 0)
-                throw new PdfCorruptedException("В документе нет ни одной страницы.");
+            {
+                // Страниц может не быть видно из-за испорченной таблицы ссылок:
+                // MuPDF перестроит её, дойдя до объекта не на своём месте.
+                ReadEveryObject(pdf);
+                if (mupdf.mupdf.fz_count_pages(document) <= 0)
+                    throw new PdfCorruptedException("В документе нет ни одной страницы.");
+            }
         }
         catch (PdfCorruptedException)
         {
@@ -309,15 +315,19 @@ internal sealed unsafe class MuPdfSource : IDisposable
         var root = _parent ?? this;
         if (root._sound || mupdf.mupdf.pdf_was_repaired(Pdf) != 0)
             return;
-        var length = mupdf.mupdf.pdf_xref_len(Pdf);
-        for (var num = 1; num < length; num++)
-        {
-            // Чтение объекта; нечитаемый — не ошибка, а повод для перестройки.
-            mupdf.mupdf.pdf_obj_num_is_stream(Pdf, num);
-            if (mupdf.mupdf.pdf_was_repaired(Pdf) != 0)
-                return;
-        }
-        root._sound = true;
+        ReadEveryObject(Pdf);
+        root._sound = mupdf.mupdf.pdf_was_repaired(Pdf) == 0;
+    }
+
+    /// <summary>
+    /// Читает объекты документа подряд, пока таблица ссылок не перестроена:
+    /// нечитаемый объект для MuPDF не ошибка, а повод перестроить её.
+    /// </summary>
+    private static void ReadEveryObject(PdfDocument pdf)
+    {
+        var length = mupdf.mupdf.pdf_xref_len(pdf);
+        for (var num = 1; num < length && mupdf.mupdf.pdf_was_repaired(pdf) == 0; num++)
+            mupdf.mupdf.pdf_obj_num_is_stream(pdf, num);
     }
 
     /// <summary>Исходные байты файла — основа для дописывания ревизии.</summary>
