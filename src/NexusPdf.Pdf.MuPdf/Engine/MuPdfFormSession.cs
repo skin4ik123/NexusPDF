@@ -191,7 +191,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
             if (IsPassword(widget.Obj))
                 _typedPasswords.Add(widget.Name);
         }
-        Changed(widget);
+        Changed(widget, isNew);
         if (_focus != null && _editing && widget.Name == _focus.Name)
         {
             _text = EditText(_focus);
@@ -266,11 +266,31 @@ internal sealed partial class MuPdfFormSession : IDisposable
         return obj;
     }
 
-    private void Changed(FormWidget widget)
+    /// <param name="isNewValue">У поля другое значение, а не только отметка или выбор.</param>
+    private void Changed(FormWidget widget, bool isNewValue = false)
     {
         IsModified = true;
         ChangeStamp++;
-        MarkPages(widget.Name);
+        foreach (var w in WidgetsOf(widget.Name))
+        {
+            _dirtyPages.Add(w.Page);
+            if (isNewValue)
+                DropFormatting(w.Obj);
+        }
+        if (isNewValue)
+            DropFormatting(FieldHead(widget.Obj));
+    }
+
+    /// <summary>
+    /// Разметка прежнего значения (/RV) — долой. Поле с форматированным
+    /// текстом хранит его дважды, значением и разметкой, и показывают его по
+    /// разметке — и MuPDF, и Acrobat: оставшаяся от прежнего значения, она
+    /// заслонила бы новое.
+    /// </summary>
+    private static void DropFormatting(PdfObj obj)
+    {
+        if (!MuPdfInterop.IsNull(mupdf.mupdf.pdf_dict_gets(obj, "RV")))
+            mupdf.mupdf.pdf_dict_dels(obj, "RV");
     }
 
     private void MarkPages(string fieldName)
