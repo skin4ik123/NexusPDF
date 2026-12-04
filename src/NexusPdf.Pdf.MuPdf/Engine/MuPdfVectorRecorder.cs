@@ -767,7 +767,7 @@ internal sealed class MuPdfVectorRecorder : FzDevice2
     }
 
     /// <summary>Адреса объектов SWIG и временные нативные буферы (на потоке движка).</summary>
-    private static class Native
+    internal static class Native
     {
         private static readonly Dictionary<Type, MethodInfo?> Getters = new();
 
@@ -828,6 +828,14 @@ internal sealed class MuPdfVectorRecorder : FzDevice2
             public FloatBuffer Reset(int count)
             {
                 _count = Math.Min(count, _values.Length);
+                return this;
+            }
+
+            /// <summary>Записать значения в нативную память.</summary>
+            public FloatBuffer Set(params float[] values)
+            {
+                Reset(values.Length);
+                Marshal.Copy(values, 0, _memory, _count);
                 return this;
             }
 

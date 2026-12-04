@@ -93,6 +93,14 @@ public interface IPdfRenderEngine : IAsyncDisposable
     Task CreateImageDocumentAsync(IReadOnlyList<ImagePageSpec> pages, string targetPath, CancellationToken ct);
 
     /// <summary>
+    /// Создаёт новый PDF из листов печатной раскладки: страницы документов
+    /// ложатся на листы векторами — текст остаётся текстом со шрифтами,
+    /// картинки своими. Возвращает листы, которые записать не удалось (номер →
+    /// причина): в файле на их месте пустые страницы, их надо подменить растром.
+    /// </summary>
+    Task<IReadOnlyDictionary<int, string>> CreateSheetDocumentAsync(IReadOnlyList<SheetSpec> sheets, string targetPath, CancellationToken ct);
+
+    /// <summary>
     /// Копия файла с выровненными и вычищенными сканами. Наклон исправляется
     /// поворотом содержимого страницы, поэтому текстовый слой распознавания и
     /// качество не теряются.

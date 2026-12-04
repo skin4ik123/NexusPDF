@@ -142,8 +142,14 @@ public partial class PrintCenterDialog : Window
             var result = await new PrintToFileService(_services.Engine)
                 .SaveAsync(_document.Document, plan, dialog.FileName, plan.OutputDpi, progress, ct);
 
-            InfoDialog.Show(this, Loc.Get("PrintSaveToFile"),
-                Loc.F("PrintSavedToFile", result.SheetsWritten, Math.Round(result.EffectiveDpi)));
+            var raster = result.SheetsWritten - result.VectorSheets;
+            var message = raster == 0
+                ? Loc.F("PrintSavedToFileVector", result.SheetsWritten)
+                : result.VectorSheets == 0
+                    ? Loc.F("PrintSavedToFile", result.SheetsWritten, Math.Round(result.EffectiveDpi))
+                    : Loc.F("PrintSavedToFileMixed", result.SheetsWritten, result.VectorSheets,
+                        Math.Round(result.EffectiveDpi), raster);
+            InfoDialog.Show(this, Loc.Get("PrintSaveToFile"), message);
             DialogResult = true;
         }
         catch (OperationCanceledException)

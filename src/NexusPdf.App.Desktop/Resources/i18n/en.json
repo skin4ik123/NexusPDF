@@ -109,6 +109,8 @@
   "PrintSignature": "Pages per signature (0 — whole document)",
   "PrintCreep": "Compensate sheet creep",
   "PrintSavedToFile": "Sheets saved: {0}, resolution {1} DPI.",
+  "PrintSavedToFileVector": "Sheets saved: {0}. Text and lines stay vector, as in the document: text can be searched and copied.",
+  "PrintSavedToFileMixed": "Sheets saved: {0}. As vectors: {1}; as images at {2} DPI: {3} (transparency, colour mode or \"as image\").",
   "PrinterState_Paused": "Paused",
   "PrintSheetBack": "Sheet {0}, back",
   "PrintSheets": "Sheets",

@@ -133,6 +133,37 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
             return recorder.Drawing;
         }, ct);
 
+    /// <summary>
+    /// Страница на лист раскладки, на устройство <paramref name="device"/> чужого
+    /// документа (PDF-устройство нового файла). Состав — как при печати. Только
+    /// на потоке движка. Страницу с прозрачностью не пишет (см.
+    /// <see cref="MuPdfTransparencyProbe"/>): исключение — и лист уйдёт растром.
+    /// </summary>
+    internal void DrawPageOnSheet(FzDevice device, SheetPageSpec spec)
+    {
+        var content = ForPrint(spec.Options);
+        using var page = LoadPage(spec.PageIndex);
+        if (content.FormFields)
+            PrepareFormsForRender(page);
+        using (var probe = new MuPdfTransparencyProbe())
+        {
+            RunPage(page, probe, new FzMatrix(), content, hiddenAnnotations: null, over: null);
+            mupdf.mupdf.fz_close_device(probe);
+            if (probe.Found != null)
+                throw new PdfEngineException("на странице " + probe.Found);
+        }
+        var quarters = ((spec.ExtraQuarterTurns % 4) + 4) % 4;
+        var m = spec.ToSheet;
+        var ctm = Affine.PageToDisplayed(quarters, page.Width, page.Height)
+            .Then(new Affine(m.A, m.B, m.C, m.D, m.E, m.F));
+        using var clip = mupdf.mupdf.fz_new_path();
+        clip.fz_rectto((float)spec.ClipX, (float)spec.ClipY,
+            (float)(spec.ClipX + spec.ClipWidth), (float)(spec.ClipY + spec.ClipHeight));
+        device.fz_clip_path(clip, 0, new FzMatrix(), new FzRect(FzRect.Fixed.Fixed_INFINITE));
+        RunPage(page, device, ctm.ToFz(), content, hiddenAnnotations: null, over: null);
+        device.fz_pop_clip();
+    }
+
     private static RenderContent ForPrint(PrintContentOptions options) => new(
         Annotations: options.IncludeAnnotations,
         FormFields: options.IncludeAnnotations && options.IncludeFormFields,

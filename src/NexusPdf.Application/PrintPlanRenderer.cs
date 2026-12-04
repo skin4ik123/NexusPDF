@@ -309,6 +309,85 @@ public sealed class PrintPlanRenderer
     }
 
     /// <summary>
+    /// Лист для файла раскладки: страницы документа векторами (PDF-устройство
+    /// движка, текст остаётся текстом) и метки поверх. null — лист сохраняется
+    /// картинкой, как прежде: «печатать как изображение», только низкое
+    /// качество печати, а также оттенки серого и ч/б — их считает программа.
+    /// </summary>
+    public SheetSpec? DescribeSheetForFile(SheetPlan sheet)
+    {
+        if (sheet.Color is ColorMode.Grayscale or ColorMode.Monochrome)
+            return null;
+        var pages = new List<SheetPageSpec>(sheet.Pages.Count);
+        foreach (var placed in sheet.Pages)
+        {
+            if (placed.Raster != RasterReason.None)
+                return null;
+            var clip = placed.ClipRectPt;
+            var logicalIndex = placed.SourcePageIndex;
+            if (clip.WidthPt <= 0 || clip.HeightPt <= 0
+                || logicalIndex < 0 || logicalIndex >= _document.Session.Model.Pages.Count)
+                continue;
+
+            var (_, source) = Rotated(logicalIndex, placed);
+            pages.Add(_document.SheetPageFor(logicalIndex, QuarterTurns(placed), ContentOptionsOf(placed),
+                ToSheet(source, placed.TargetRectPt), clip.XPt, clip.YPt, clip.WidthPt, clip.HeightPt));
+        }
+        return new SheetSpec(sheet.PaperSizePt.WidthPt, sheet.PaperSizePt.HeightPt, pages, MarksDrawing(sheet));
+    }
+
+    /// <summary>Метки листа записью: линии — обводками, подписи — клетками того же шрифта 5×7, что на растре.</summary>
+    private static VectorDrawing? MarksDrawing(SheetPlan sheet)
+    {
+        if (sheet.Marks.Count == 0)
+            return null;
+        var drawing = new VectorDrawing();
+        var pen = new VectorStrokeStyle(0.5f, VectorLineCap.Butt, VectorLineCap.Butt, VectorLineCap.Butt,
+            VectorLineJoin.Miter, 10, null, 0);
+        void Line(double x0, double y0, double x1, double y1) => drawing.Ops.Add(new VectorStroke(
+            new VectorPath([VectorVerb.Move, VectorVerb.Line], [(float)x0, (float)y0, (float)x1, (float)y1]),
+            VectorMatrix.Identity, pen, 0xFF000000));
+
+        foreach (var mark in sheet.Marks)
+        {
+            var a = mark.AreaPt;
+            switch (mark.Kind)
+            {
+                case "crop":
+                case "trim":
+                case "bleed":
+                case "fold":
+                case "cut":
+                    Line(a.XPt, a.YPt, a.XPt + Math.Max(a.WidthPt, 0), a.YPt + Math.Max(a.HeightPt, 0));
+                    break;
+                case "registration":
+                    Line(a.XPt, a.YPt + a.HeightPt / 2, a.XPt + a.WidthPt, a.YPt + a.HeightPt / 2);
+                    Line(a.XPt + a.WidthPt / 2, a.YPt, a.XPt + a.WidthPt / 2, a.YPt + a.HeightPt);
+                    break;
+                case "page-info":
+                case "overlay":
+                case "tile-label":
+                    if (string.IsNullOrEmpty(mark.Text) || a.HeightPt <= 0)
+                        break;
+                    var size = a.HeightPt / 7.0;
+                    var verbs = new List<VectorVerb>();
+                    var coords = new List<float>();
+                    foreach (var (x, y) in TinyFont.Cells(mark.Text!, a.XPt, a.YPt, size, sheet.PaperSizePt.WidthPt))
+                    {
+                        verbs.AddRange([VectorVerb.Move, VectorVerb.Line, VectorVerb.Line, VectorVerb.Line, VectorVerb.Close]);
+                        coords.AddRange([(float)x, (float)y, (float)(x + size), (float)y,
+                            (float)(x + size), (float)(y + size), (float)x, (float)(y + size)]);
+                    }
+                    if (verbs.Count > 0)
+                        drawing.Ops.Add(new VectorFill(new VectorPath([.. verbs], [.. coords]),
+                            VectorMatrix.Identity, false, 0xFF404040));
+                    break;
+            }
+        }
+        return drawing.Ops.Count == 0 ? null : drawing;
+    }
+
+    /// <summary>
     /// Повёрнутая страница (пункты) → лист: выбранная область ложится в место
     /// на листе — то же соответствие, что у растра листа.
     /// </summary>
