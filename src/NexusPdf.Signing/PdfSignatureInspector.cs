@@ -73,11 +73,10 @@ public static class PdfSignatureInspector
                 "Дыра ByteRange не совпадает со значением /Contents — в файле есть байты, не покрытые подписью.");
 
         var pkcs7 = Convert.FromHexString(contentsHex);
-        // Хвостовые нулевые байты заполнителя допустимы.
-        var realLength = pkcs7.Length;
-        while (realLength > 0 && pkcs7[realLength - 1] == 0)
-            realLength--;
-        pkcs7 = pkcs7[..realLength];
+        // После подписи в /Contents идут нули заполнителя. Отрезать нули с
+        // конца нельзя: сама подпись RSA кончается нулевым байтом примерно в
+        // одном случае из 256, и верная подпись считалась бы испорченной.
+        pkcs7 = pkcs7[..EncodedLength(pkcs7)];
 
         var signedData = new byte[b + d];
         Array.Copy(bytes, a, signedData, 0, b);
@@ -153,6 +152,28 @@ public static class PdfSignatureInspector
             signerName, subject, signTime, reason, location,
             cryptoValid, trusted, coversWhole,
             error.Length > 0 ? error : null);
+    }
+
+    /// <summary>
+    /// Длина PKCS#7 по его собственному заголовку DER/BER (и с неопределённой
+    /// длиной BER). Если заголовок не читается — по старинке без хвостовых
+    /// нулей: тогда разбор всё равно скажет, что не так.
+    /// </summary>
+    private static int EncodedLength(byte[] blob)
+    {
+        try
+        {
+            System.Formats.Asn1.AsnDecoder.ReadEncodedValue(blob, System.Formats.Asn1.AsnEncodingRules.BER,
+                out _, out _, out var consumed);
+            return consumed;
+        }
+        catch (System.Formats.Asn1.AsnContentException)
+        {
+            var length = blob.Length;
+            while (length > 0 && blob[length - 1] == 0)
+                length--;
+            return length;
+        }
     }
 
     private static (long A, long B, long C, long D)? ParseByteRange(byte[] bytes, int byteRangePos)
