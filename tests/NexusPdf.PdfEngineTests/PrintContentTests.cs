@@ -134,6 +134,35 @@ public sealed class PrintContentTests : IAsyncLifetime
         Assert.False(IsInk(screen, PrintableX, RowY), "Пометка «только для печати» видна на экране.");
     }
 
+    /// <summary>
+    /// Слой с отдельным правилом для печати (/Usage /Print /PrintState):
+    /// «Черновик» виден на экране, но не печатается; служебная отметка —
+    /// наоборот. Правило действует и на текст страницы, и на аннотации в этом
+    /// слое: раньше аннотации шли на бумагу по экранному правилу.
+    /// </summary>
+    [Theory]
+    [InlineData("/View << /ViewState /ON >> /Print << /PrintState /OFF >>", true, false)]
+    [InlineData("/View << /ViewState /OFF >> /Print << /PrintState /ON >>", false, true)]
+    public async Task A_Layer_With_Its_Own_Rule_For_Printing_Follows_It_On_Paper(
+        string usage, bool onScreen, bool onPaper)
+    {
+        var path = RawPdf.Write(
+            "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [6 0 R] /D << /Order [6 0 R] " +
+            "/AS [<< /Event /View /OCGs [6 0 R] /Category [/View] >> << /Event /Print /OCGs [6 0 R] /Category [/Print] >>] >> >> >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 300 300] >>",
+            "<< /Type /Page /Parent 2 0 R /Resources << >> /Annots [4 0 R] >>",
+            "<< /Type /Annot /Subtype /Square /Rect [20 220 80 280] /F 4 /OC 6 0 R /AP << /N 5 0 R >> >>",
+            RawPdf.Form("0 0 0 rg 0 0 60 60 re f", "[0 0 60 60]"),
+            $"<< /Type /OCG /Name (Draft) /Usage << {usage} >> >>");
+        await using var handle = await _engine.OpenAsync(path, null, CancellationToken.None);
+
+        var paper = await handle.RenderPageForPrintAsync(0, 300, 300, 0, PrintContentOptions.Default, CancellationToken.None);
+        var screen = await handle.RenderPageAsync(0, 300, 300, 0, CancellationToken.None);
+
+        Assert.Equal(onScreen, IsInk(screen, PrintableX, RowY));
+        Assert.Equal(onPaper, IsInk(paper, PrintableX, RowY));
+    }
+
     [Fact]
     public async Task All_Visible_Annotations_Is_A_Deliberate_Choice_And_Prints_Them()
     {

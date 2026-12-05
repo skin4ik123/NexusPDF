@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO.MemoryMappedFiles;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -112,6 +113,79 @@ internal static class MuPdfInterop
     public static bool IsNull(PdfObj? obj) => obj == null || obj.m_internal == null || mupdf.mupdf.pdf_is_null(obj) != 0;
 
     public static PdfObj Name(string name) => new(name);
+
+    // ----- Обработчик рисования -----
+
+    private static readonly MethodInfo RunProcessorImport =
+        Type.GetType("mupdf.mupdfPINVOKE, " + typeof(PdfObj).Assembly.FullName)
+            ?.GetMethod("pdf_new_run_processor", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+        ?? throw new PdfEngineException("Биндинг MuPDF изменился: нет функции создания обработчика рисования.");
+
+    private static readonly Lazy<IntPtr> RunProcessorExport = new(() =>
+    {
+        var import = RunProcessorImport.GetCustomAttribute<DllImportAttribute>()
+                     ?? throw new PdfEngineException("Биндинг MuPDF изменился: функция создания обработчика не из библиотеки.");
+        var library = NativeLibrary.Load(import.Value, typeof(PdfObj).Assembly, null);
+        return NativeLibrary.GetExport(library, import.EntryPoint ?? RunProcessorImport.Name);
+    });
+
+    private static readonly ConstructorInfo ProcessorCtor =
+        typeof(PdfProcessor).GetConstructor(
+            BindingFlags.NonPublic | BindingFlags.Instance, null, [typeof(IntPtr), typeof(bool)], null)
+        ?? throw new PdfEngineException("Биндинг MuPDF изменился: нет конструктора обработчика рисования.");
+
+    private static readonly Type PendingException =
+        RunProcessorImport.DeclaringType!.GetNestedType("SWIGPendingException", BindingFlags.Public | BindingFlags.NonPublic)
+        ?? throw new PdfEngineException("Биндинг MuPDF изменился: нет передачи ошибок из MuPDF.");
+
+    private static readonly ConcurrentDictionary<Type, FieldInfo> NativePointers = new();
+
+    // Строки назначения — свои, на всё время работы программы (не освобождаются).
+    private static readonly ConcurrentDictionary<string, IntPtr> Usages = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// pdf_new_run_processor — с назначением («View», «Print»), которое
+    /// переживает вызов. MuPDF строку назначения не копирует: запоминает
+    /// указатель и читает по нему всё время рисования. Обёртка же отдаёт ему
+    /// временную копию строки .NET, освобождаемую сразу после вызова, — и
+    /// назначение у обработчика оказывалось мусором: правила слоя для экрана
+    /// и для печати (/Usage, ViewState и PrintState) у аннотаций не действовали.
+    /// </summary>
+    public static unsafe PdfProcessor NewRunProcessor(PdfDocument doc, FzDevice device, FzMatrix ctm, int structParent,
+        string usage, PdfGstate gstate, FzDefaultColorspaces colorspaces, FzCookie cookie, PdfGstate fill, PdfGstate stroke)
+    {
+        var create = (delegate* unmanaged<IntPtr, IntPtr, IntPtr, int, IntPtr, IntPtr, IntPtr, IntPtr, IntPtr, IntPtr, IntPtr>)
+            RunProcessorExport.Value;
+        var pointer = create(NativePointer(doc), NativePointer(device), NativePointer(ctm), structParent,
+            Usages.GetOrAdd(usage, static name => Marshal.StringToCoTaskMemUTF8(name)),
+            NativePointer(gstate), NativePointer(colorspaces), NativePointer(cookie), NativePointer(fill), NativePointer(stroke));
+        GC.KeepAlive(doc);
+        GC.KeepAlive(device);
+        GC.KeepAlive(ctm);
+        GC.KeepAlive(gstate);
+        GC.KeepAlive(colorspaces);
+        GC.KeepAlive(cookie);
+        GC.KeepAlive(fill);
+        GC.KeepAlive(stroke);
+        if (PendingException.GetProperty("Pending")?.GetValue(null) is true &&
+            PendingException.GetMethod("Retrieve")?.Invoke(null, null) is Exception error)
+            throw error;
+        return (PdfProcessor)ProcessorCtor.Invoke([pointer, true]);
+    }
+
+    /// <summary>
+    /// Адрес нативного объекта за обёрткой биндинга — как объекта типа
+    /// <typeparamref name="T"/>, которого ждёт функция. У обёртки-наследника
+    /// (своё устройство рисования) свой указатель — на объект наследника, и
+    /// функции, ждущей базовый тип, он не годится.
+    /// </summary>
+    private static IntPtr NativePointer<T>(T wrapper) where T : class
+    {
+        var field = NativePointers.GetOrAdd(typeof(T), static type =>
+            type.GetField("swigCPtr", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            ?? throw new PdfEngineException($"Биндинг MuPDF изменился: у {type.Name} нет указателя на объект."));
+        return ((HandleRef)field.GetValue(wrapper)!).Handle;
+    }
 
     /// <summary>
     /// Имя PDF из его записи («/A#E9»). Так получается имя с любыми байтами:

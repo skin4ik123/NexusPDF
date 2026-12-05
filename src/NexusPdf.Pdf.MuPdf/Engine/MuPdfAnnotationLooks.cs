@@ -90,7 +90,7 @@ internal sealed class MuPdfAnnotationLooks : IDisposable
             using var noState = new PdfGstate();
             using var noFill = new PdfGstate();
             using var noStroke = new PdfGstate();
-            var processor = mupdf.mupdf.pdf_new_run_processor(_doc, _device, _userToDevice, _structParent, usage,
+            var processor = MuPdfInterop.NewRunProcessor(_doc, _device, _userToDevice, _structParent, usage,
                 noState, _colorspaces, cookie, noFill, noStroke);
             try
             {

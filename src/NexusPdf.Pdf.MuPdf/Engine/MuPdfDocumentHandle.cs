@@ -376,9 +376,11 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
                 if (index >= 0 && hiddenAnnotations.Contains(index))
                     return;
             }
-            // «Не показывать, но печатать» идёт на бумагу как печатное: для
-            // экрана MuPDF такое не рисует вовсе.
-            var usage = content.ForOutput && (flags & AnnotFlagNoView) != 0 ? "Print" : "View";
+            // Печатное идёт на бумагу по правилам печати: «не показывать, но
+            // печатать» для экрана MuPDF не рисует вовсе, а у слоя бывает своё
+            // правило для печати (/Usage /Print). Непечатное (печать «всех
+            // аннотаций») — по экранным: с назначением «Print» MuPDF его пропустит.
+            var usage = content.ForOutput && printable ? "Print" : "View";
             if (isWidget && looks.IsEmptySignature(annot))
             {
                 // Вид, заданный автором бланка, — везде; флажок «SIGN» поверх
