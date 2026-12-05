@@ -1033,7 +1033,9 @@ internal sealed class MuPdfContentModel : IDisposable
                 byte[] lookup;
                 if (mupdf.mupdf.pdf_is_string(lookupObj) != 0)
                 {
-                    lookup = Encoding.Latin1.GetBytes(mupdf.mupdf.pdf_to_str_buf(lookupObj) ?? "");
+                    // Таблица — байты: с нулями и байтами старше 0x7F, которые
+                    // строкой .NET не передать.
+                    lookup = MuPdfInterop.StringBytes(lookupObj);
                 }
                 else if (mupdf.mupdf.pdf_is_stream(lookupObj) != 0)
                 {
