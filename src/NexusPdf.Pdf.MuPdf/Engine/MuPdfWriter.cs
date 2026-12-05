@@ -57,9 +57,10 @@ internal static class MuPdfWriter
     /// Файл чинился при открытии: дописывать не к чему, а копия над теми же
     /// байтами перестроилась бы иначе, и номера объектов разошлись бы. Сам
     /// документ записывается как есть (без чистки мусора, чтобы MuPDF не
-    /// перестраивал его в памяти) во временный файл, а данные формы ложатся уже
-    /// на копию, открытую из него: пароль, набранный в поле, в файл не идёт,
-    /// но и из открытого документа не пропадает.
+    /// перестраивал его в памяти) в память, а данные формы ложатся уже на
+    /// копию, открытую оттуда: пароль, набранный в поле, в файл не идёт, но и
+    /// из открытого документа не пропадает. Не во временный файл — в нём
+    /// пароль оказался бы на диске.
     /// </summary>
     private static void SaveRepaired(MuPdfSource live, string? password, string targetPath, MuPdfSaveMode mode,
         Action<PdfDocument>? prepare)
@@ -70,17 +71,32 @@ internal static class MuPdfWriter
             return;
         }
 
-        var temp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(targetPath))!, Path.GetRandomFileName());
+        using var copy = WrittenCopy(live.Pdf, password);
+        prepare(copy.Pdf);
+        Save(copy.Pdf, targetPath, mode == MuPdfSaveMode.Decrypted ? MuPdfSaveMode.Decrypted : MuPdfSaveMode.Full, null);
+    }
+
+    /// <summary>Документ, записанный в память как есть (шифрование остаётся), и открытый оттуда заново.</summary>
+    private static MuPdfSource WrittenCopy(PdfDocument doc, string? password)
+    {
+        var buffer = mupdf.mupdf.fz_new_buffer(1 << 20);
         try
         {
-            Write(live.Pdf, temp, "");
-            using var copy = MuPdfSource.Open(temp, password);
-            prepare(copy.Pdf);
-            Save(copy.Pdf, targetPath, mode == MuPdfSaveMode.Decrypted ? MuPdfSaveMode.Decrypted : MuPdfSaveMode.Full, null);
+            MuPdfLookFonts.Embed(doc);
+            using (var output = new FzOutput(buffer))
+            {
+                using var options = new PdfWriteOptions();
+                mupdf.mupdf.pdf_write_document(doc, output, options);
+                mupdf.mupdf.fz_close_output(output);
+            }
+            return MuPdfSource.FromBuffer(buffer, password);
         }
-        finally
+        catch (Exception ex)
         {
-            File.Delete(temp);
+            buffer.Dispose();
+            if (ex is PdfEngineException or OperationCanceledException)
+                throw;
+            throw new PdfEngineException($"Не удалось записать PDF ({ex.Message}).", ex);
         }
     }
 
