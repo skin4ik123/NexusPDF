@@ -169,7 +169,7 @@ internal sealed class MuPdfAnnotationLooks : IDisposable
     }
 
     /// <summary>Толщина рамки аннотации: /BS /W, иначе третье число /Border, иначе 1.</summary>
-    private static double BorderWidth(PdfObj obj)
+    internal static double BorderWidth(PdfObj obj)
     {
         var width = mupdf.mupdf.pdf_dict_getp(obj, "BS/W");
         if (mupdf.mupdf.pdf_is_number(width) == 0)

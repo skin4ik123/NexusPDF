@@ -1930,8 +1930,35 @@ public partial class DocumentView : UserControl
         var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         if (_comboPopupEditable && e.Key is Key.Back or Key.Delete)
             CloseComboPopup();
+        // Вставка из буфера обмена: Ctrl+V и Shift+Insert.
+        if ((e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control) ||
+            (e.Key == Key.Insert && Keyboard.Modifiers == ModifierKeys.Shift))
+        {
+            if (ClipboardText() is { Length: > 0 } text)
+            {
+                if (_comboPopupEditable)
+                    CloseComboPopup();
+                _ = _vm.FormPasteAsync(text, dpi);
+            }
+            e.Handled = true;
+            return;
+        }
         switch (e.Key)
         {
+            case Key.Enter:
+                // В поле из нескольких строк Enter начинает новую строку; в
+                // поле из одной строки ему делать нечего.
+                _ = _vm.FormCharAsync('\r', dpi);
+                e.Handled = true;
+                break;
+            case Key.Up:
+                _ = _vm.FormKeyAsync(0x26, dpi);
+                e.Handled = true;
+                break;
+            case Key.Down:
+                _ = _vm.FormKeyAsync(0x28, dpi);
+                e.Handled = true;
+                break;
             case Key.Tab:
                 // Tab — к следующему полю, Shift+Tab — к предыдущему, как в
                 // любой анкете. Без перехвата WPF увёл бы фокус из документа.
@@ -1962,6 +1989,22 @@ public partial class DocumentView : UserControl
                 _ = _vm.FormKeyAsync(0x23, dpi);
                 e.Handled = true;
                 break;
+        }
+    }
+
+    /// <summary>Текст из буфера обмена; null — текста там нет или буфер занят другой программой.</summary>
+    private static string? ClipboardText()
+    {
+        try
+        {
+            return System.Windows.Clipboard.ContainsText(TextDataFormat.UnicodeText)
+                ? System.Windows.Clipboard.GetText(TextDataFormat.UnicodeText)
+                : null;
+        }
+        catch (System.Runtime.InteropServices.ExternalException ex)
+        {
+            Serilog.Log.Debug(ex, "Буфер обмена не прочитался");
+            return null;
         }
     }
 

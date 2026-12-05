@@ -1139,20 +1139,29 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         await RefreshFormPageAsync(page, dpiScale);
     }
 
-    public async Task FormCharAsync(char character, double dpiScale)
-    {
-        if (!IsFormMode || IsBusy || _formActivePage is not { } page) return;
-        await Document.PrimaryHandle.FormCharAsync(character, CancellationToken.None);
-        MarkFormModified();
-        await RefreshFormPageAsync(page, dpiScale);
-    }
+    public Task FormCharAsync(char character, double dpiScale) =>
+        FormInputAsync(handle => handle.FormCharAsync(character, CancellationToken.None), dpiScale);
 
-    public async Task FormKeyAsync(int virtualKey, double dpiScale, bool shift = false)
+    public Task FormKeyAsync(int virtualKey, double dpiScale, bool shift = false) =>
+        FormInputAsync(handle => handle.FormKeyDownAsync(virtualKey, shift, CancellationToken.None), dpiScale);
+
+    /// <summary>Текст из буфера обмена — в поле с курсором.</summary>
+    public Task FormPasteAsync(string text, double dpiScale) =>
+        FormInputAsync(handle => handle.FormPasteAsync(text, CancellationToken.None), dpiScale);
+
+    /// <summary>
+    /// Клавиша или вставка — в поле с курсором. Документ становится изменённым,
+    /// только если от неё изменилось значение поля: стрелки, Backspace в пустом
+    /// поле и отклонённый полем знак его не меняют, а Tab, уводя из поля с
+    /// расчётом, меняет.
+    /// </summary>
+    private async Task FormInputAsync(Func<NexusPdf.Pdf.Abstractions.IPdfDocumentHandle, Task> input, double dpiScale)
     {
         if (!IsFormMode || IsBusy || _formActivePage is not { } page) return;
-        await Document.PrimaryHandle.FormKeyDownAsync(virtualKey, shift, CancellationToken.None);
-        // Стрелки, Home/End и Tab двигают курсор и фокус, а не текст.
-        if (virtualKey is not (0x09 or 0x23 or 0x24 or 0x25 or 0x26 or 0x27 or 0x28))
+        var handle = Document.PrimaryHandle;
+        var before = handle.FormChangeStamp;
+        await input(handle);
+        if (handle.FormChangeStamp != before)
             MarkFormModified();
         await RefreshFormPageAsync(page, dpiScale);
     }
