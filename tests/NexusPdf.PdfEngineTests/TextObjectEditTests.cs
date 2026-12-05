@@ -94,6 +94,59 @@ public sealed class TextObjectEditTests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// Строка внутри метки «настоящий текст» (/ActualText): так пишут буквы,
+    /// которые глифами не выразить, — лигатуры, составные знаки. Программы
+    /// читают такую строку по метке, а не по глифам; после правки метка
+    /// говорила бы о прежних словах, и поиск с копированием находили бы их.
+    /// Остальные свойства метки (номер в структуре документа) остаются.
+    /// </summary>
+    [Theory]
+    [InlineData("/Span << /MCID 0 /ActualText (OLDWORDS) >> BDC", "", "/MCID 0")]
+    [InlineData("/Span /MC0 BDC", "/Properties << /MC0 << /MCID 0 /ActualText (OLDWORDS) >> >>", "/MCID 0")]
+    [InlineData("/Span << /ActualText <FEFF004F004C0044> /Lang (en) >> BDC", "", "/Lang")]
+    public async Task An_Edited_Line_Is_Read_As_Its_New_Words_And_Not_By_Its_Old_Mark(
+        string mark, string resources, string kept)
+    {
+        var dir = NewDir();
+        var source = Path.Combine(dir, "src.pdf");
+        File.WriteAllBytes(source, PdfFixture.Build(new PdfFixture.PageSpec(612, 792,
+            RawContent: $"BT /F1 24 Tf 72 72 Td {mark} (ORIGINALTEXT) Tj EMC ET", ExtraResources: resources)));
+        var saved = Path.Combine(dir, "edited.pdf");
+
+        var document = await OpenedDocument.OpenAsync(_engine, source, null, CancellationToken.None);
+        await using (document)
+        {
+            var line = await document.PrimaryHandle.GetTextObjectAtAsync(0, 0, 110, 703, CancellationToken.None);
+            Assert.NotNull(line);
+            document.Session.Apply(new AddOverlayOperation(0, new TextObjectReplacement(line.ObjectPath, "REPLACEDWORD")));
+            await new SaveService(_engine).SaveCopyAsync(document, saved, CancellationToken.None);
+        }
+
+        await using var result = await _engine.OpenAsync(saved, null, CancellationToken.None);
+        var text = await result.GetPageTextAsync(0, CancellationToken.None);
+        Assert.Contains("REPLACEDWORD", text);
+        Assert.DoesNotContain("OLD", text);
+        Assert.Contains(kept, PageContentAndMarks(saved));
+    }
+
+    /// <summary>Поток содержимого первой страницы, распакованный, и свойства меток из её ресурсов.</summary>
+    private static string PageContentAndMarks(string path)
+    {
+        using var doc = new mupdf.PdfDocument(path);
+        var page = mupdf.mupdf.pdf_lookup_page_obj(doc, 0);
+        using var content = mupdf.mupdf.pdf_load_stream(mupdf.mupdf.pdf_dict_gets(page, "Contents"));
+        using var marks = new mupdf.FzBuffer(256);
+        using (var output = new mupdf.FzOutput(marks))
+        {
+            mupdf.mupdf.pdf_print_obj(output,
+                mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_dict_gets(page, "Resources"), "Properties"), 0, 1);
+            output.fz_close_output();
+        }
+        return System.Text.Encoding.Latin1.GetString(MuPDF.NET.Utils.BinFromBuffer(content)) + "\n" +
+               System.Text.Encoding.Latin1.GetString(MuPDF.NET.Utils.BinFromBuffer(marks));
+    }
+
     [Fact]
     public async Task Font_Coverage_Is_Checked_By_Actually_Drawing_The_Text()
     {

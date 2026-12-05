@@ -73,10 +73,16 @@ internal sealed partial class MuPdfOverlayWriter
             removals.UnionWith(TextBlockObjects(model, block.BlockId));
 
         // Две правки одной строки (картинки) — действует последняя, как раньше.
+        var unmarked = new HashSet<ContentMarkedSequence>(ReferenceEqualityComparer.Instance);
         foreach (var line in lines.GroupBy(l => string.Join(',', l.ObjectPath)).Select(g => g.Last()))
+        {
             ReplaceTextObject(model, editor, line, removals);
+            ForgetActualText(model, editor, line.ObjectPath, unmarked);
+        }
         foreach (var image in images.GroupBy(i => i.ObjectIndex).Select(g => g.Last()))
             ReplaceImageObject(model, editor, image, removals);
+        // Снятой строке метка не мешает: без глифов внутри её текст не читает
+        // ни MuPDF, ни poppler.
         foreach (var obj in removals)
             editor.Remove(obj);
         if (editor.Changed)
@@ -122,6 +128,81 @@ internal sealed partial class MuPdfOverlayWriter
         if (reader.Exhausted || model.Truncated)
             throw new PdfEngineException("Страница перегружена метками блоков: заменить блок на ней нельзя.");
         return found;
+    }
+
+    // ----- Метка «настоящий текст» -----
+
+    /// <summary>
+    /// Строку правят, а метка вокруг неё говорит «настоящий текст
+    /// здесь такой-то» (/ActualText: так пишут лигатуры и знаки, которые
+    /// глифами не выразить). Программы читают такой текст по метке, а не по
+    /// глифам, и после правки поиск и копирование находили бы прежние слова.
+    /// С метки снимается только это свойство: номер в структуре документа,
+    /// язык и прочее остаются.
+    /// </summary>
+    private void ForgetActualText(MuPdfContentModel model, MuPdfContentEditor editor, IReadOnlyList<int> path,
+        HashSet<ContentMarkedSequence> done)
+    {
+        if (path.Count != 1 || TopLevelObject(model, path[0]) is not { Kind: ContentObjectKind.Text } obj)
+            return;
+        foreach (var sequence in obj.Marks)
+        {
+            if (done.Add(sequence) && WithoutActualText(editor.Model.Data, sequence) is { } header)
+                editor.Replace(sequence.Start, sequence.HeaderEnd, header);
+        }
+    }
+
+    /// <summary>Заголовок метки (… BDC) без /ActualText; null — этого свойства у метки нет.</summary>
+    private string? WithoutActualText(byte[] data, ContentMarkedSequence sequence)
+    {
+        if (sequence.InlineProperties is { } tokens)
+        {
+            // Свойства в самом потоке: из записи вырезаются ключ и его значение.
+            var depth = 0;
+            var isKey = true;
+            for (var i = 0; i < tokens.Count; i++)
+            {
+                var token = tokens[i];
+                if (token.Kind is ContentTokenKind.DictStart or ContentTokenKind.ArrayStart)
+                {
+                    depth++;
+                    continue;
+                }
+                if (token.Kind is ContentTokenKind.DictEnd or ContentTokenKind.ArrayEnd)
+                {
+                    depth--;
+                    if (depth == 1)
+                        isKey = !isKey; // закрылось значение-массив или словарь
+                    if (depth == 0)
+                        break;
+                    continue;
+                }
+                if (depth != 1)
+                    continue;
+                if (isKey && token.Kind == ContentTokenKind.Name && i + 1 < tokens.Count &&
+                    tokens[i + 1].Kind is ContentTokenKind.String or ContentTokenKind.HexString &&
+                    PdfContentValues.Name(data, token) == "ActualText")
+                {
+                    return Latin1(data, sequence.Start, token.Start) + Latin1(data, tokens[i + 1].End, sequence.HeaderEnd);
+                }
+                isKey = !isKey;
+            }
+            return null;
+        }
+        if (sequence.NamedProperties is not { } named ||
+            MuPdfInterop.IsNull(mupdf.mupdf.pdf_dict_gets(named, "ActualText")))
+            return null;
+        // Свойства в ресурсах страницы: их могут делить с другими метками, так
+        // что меняется не словарь, а ссылка этой метки — на копию без свойства.
+        var copy = mupdf.mupdf.pdf_copy_dict(named);
+        mupdf.mupdf.pdf_dict_dels(copy, "ActualText");
+        var name = MuPdfContent.AddResource(_doc, _page, "Properties", "NxMc", copy);
+        var header = PdfContentLexer.Operations(data[sequence.Start..sequence.HeaderEnd]).First();
+        var tag = header.Operands[0];
+        return Latin1(data, sequence.Start + tag.Start, sequence.Start + tag.End) + " /" + name + " BDC";
+
+        static string Latin1(byte[] bytes, int start, int end) =>
+            System.Text.Encoding.Latin1.GetString(bytes, start, end - start);
     }
 
     // ----- Строка на месте -----
