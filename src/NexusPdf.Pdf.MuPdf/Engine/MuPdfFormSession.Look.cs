@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using mupdf;
 using NexusPdf.Pdf.Abstractions;
@@ -15,7 +16,9 @@ namespace NexusPdf.Pdf.MuPdf.Engine;
 ///
 /// Строку текста со знаком вне латиницы, греческого и кириллицы («Ł», «№»)
 /// MuPDF не пишет сам, а верстает абзацем: без подбора размера и ниже, чем
-/// обычный текст. Такая строка ставится так же, как обычная.
+/// обычный текст. Такая строка ставится так же, как обычная. Абзацем
+/// свёрстан и список с таким знаком: строки в нём стоят иначе, чем в
+/// обычном, и отметка ставится по ним.
 ///
 /// Вид доводится в самом документе, поэтому экран, файл и бумага показывают
 /// одно и то же. Поля, значение которых не меняли, остаются с видом из
@@ -117,7 +120,7 @@ internal sealed partial class MuPdfFormSession
             var scrolled = false;
             foreach (var list in redrawn)
             {
-                if (!list.IsList || list.Shown == null || !ScrollToChosen(list.Obj))
+                if (!list.IsList || list.Shown == null || !ScrollToChosen(list.Annot, list.Obj))
                     continue;
                 mupdf.mupdf.pdf_annot_request_resynthesis(list.Annot);
                 scrolled = true;
@@ -166,7 +169,7 @@ internal sealed partial class MuPdfFormSession
                 continue;
             }
             if (redraw.IsList)
-                MarkChosenLines(redraw.Obj);
+                MarkChosenLines(redraw.Annot, redraw.Obj);
             else if (redraw.IsLine && !redraw.HasStyle)
                 RaiseParagraph(redraw.Obj);
             _looks[id] = (redraw.Shown, LookStream(redraw.Obj));
@@ -319,6 +322,34 @@ internal sealed partial class MuPdfFormSession
     /// </summary>
     private static (double Length, double Size, double Along, double Across)? LineExtent(PdfAnnot annot)
     {
+        if (LookLines(annot) is not { } look)
+            return null;
+        var (dx, dy, size, lines) = look;
+        var length = (lines.Count - 1) * size * SpaceAtBreak;
+        foreach (var line in lines)
+        {
+            double from = double.MaxValue, to = double.MinValue;
+            foreach (var c in line)
+            {
+                double start = c.LlX * dx + c.LlY * dy, end = c.LrX * dx + c.LrY * dy;
+                (from, to) = (Math.Min(from, Math.Min(start, end)), Math.Max(to, Math.Max(start, end)));
+            }
+            length += to - from;
+        }
+        if (length <= 0)
+            return null;
+        using var box = mupdf.mupdf.pdf_bound_annot(annot);
+        double w = box.x1 - box.x0, h = box.y1 - box.y0;
+        return (length, size, Math.Abs(dx) * w + Math.Abs(dy) * h, Math.Abs(dy) * w + Math.Abs(dx) * h);
+    }
+
+    /// <summary>
+    /// Знаки вида по строкам, как они нарисованы: направление строки,
+    /// наибольший размер шрифта и строки по порядку. Строки абзаца идут одна
+    /// под другой: новая начинается там, где знак встал на другую высоту.
+    /// </summary>
+    private static (double Dx, double Dy, double Size, List<List<LookChar>> Lines)? LookLines(PdfAnnot annot)
+    {
         var chars = LookChars(annot);
         // Направление строки — по первому знаку, у которого есть ширина.
         double dx = 0, dy = 0;
@@ -336,27 +367,81 @@ internal sealed partial class MuPdfFormSession
         if (size <= 0)
             return null;
 
-        // Строки абзаца одна под другой: новая начинается там, где знак встал на другую высоту.
-        double length = 0, from = 0, to = 0, level = 0;
-        var lines = 0;
+        var lines = new List<List<LookChar>>();
+        double level = 0;
         foreach (var c in chars)
         {
-            double start = c.LlX * dx + c.LlY * dy, end = c.LrX * dx + c.LrY * dy, height = c.LlY * dx - c.LlX * dy;
-            if (lines == 0 || Math.Abs(height - level) > size / 2)
+            var height = c.LlY * dx - c.LlX * dy;
+            if (lines.Count == 0 || Math.Abs(height - level) > size / 2)
             {
-                length += to - from;
-                lines++;
-                (from, to, level) = (Math.Min(start, end), Math.Max(start, end), height);
+                lines.Add([]);
+                level = height;
             }
-            else
-                (from, to) = (Math.Min(from, Math.Min(start, end)), Math.Max(to, Math.Max(start, end)));
+            lines[^1].Add(c);
         }
-        length += to - from + (lines - 1) * size * SpaceAtBreak;
-        if (length <= 0)
+        return (dx, dy, size, lines);
+    }
+
+    // Знак, которого MuPDF не опознал: так он отдаёт слитные знаки письма, где буквы соединяются.
+    private const int UnknownChar = 0xFFFD;
+
+    /// <summary>
+    /// Число букв в каждой нарисованной строке, сверху вниз; null — среди
+    /// знаков есть неопознанный, и по буквам строки не сосчитать.
+    /// </summary>
+    private static List<int>? LineLetters(PdfAnnot annot)
+    {
+        if (LookLines(annot) is not { } look)
             return null;
-        using var box = mupdf.mupdf.pdf_bound_annot(annot);
-        double w = box.x1 - box.x0, h = box.y1 - box.y0;
-        return (length, size, Math.Abs(dx) * w + Math.Abs(dy) * h, Math.Abs(dy) * w + Math.Abs(dx) * h);
+        var result = new List<int>(look.Lines.Count);
+        var runes = new List<Rune>();
+        foreach (var line in look.Lines)
+        {
+            runes.Clear();
+            foreach (var c in line)
+            {
+                if (c.Code == UnknownChar || !Rune.TryCreate(c.Code, out var rune))
+                    return null;
+                runes.Add(rune);
+            }
+            result.Add(Letters(runes));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Число букв текста — мера, одна и та же для названия пункта и для того,
+    /// что по нему нарисовано. Пробелы не в счёт: на переносе строки пробел не
+    /// рисуется. Не в счёт и знаки над буквой и под ней: с буквой они могут
+    /// быть слиты в один знак, а могут стоять отдельно. Слитные «fi», «fl» и
+    /// им подобные MuPDF рисует одним знаком, а отдаёт по буквам.
+    /// </summary>
+    private static int Letters(IEnumerable<Rune> text)
+    {
+        var count = 0;
+        foreach (var rune in text)
+        {
+            if (Rune.IsWhiteSpace(rune) || Rune.GetUnicodeCategory(rune) is
+                    UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or
+                    UnicodeCategory.EnclosingMark or UnicodeCategory.Format or UnicodeCategory.Control)
+                continue;
+            count += rune.Value switch
+            {
+                0xFB03 or 0xFB04 => 3,
+                >= 0xFB00 and <= 0xFB06 => 2,
+                _ => 1,
+            };
+        }
+        return count;
+    }
+
+    /// <summary>Матрица с перевёрнутой осью y и без поворота: 1 0 0 −1 и сдвиг.</summary>
+    private static bool IsFlip(byte[] stream, ContentOperation op)
+    {
+        return op.Operands.Length == 6 && Is(0, 1) && Is(1, 0) && Is(2, 0) && Is(3, -1);
+
+        bool Is(int operand, double value) =>
+            Math.Abs(PdfContentValues.Number(stream, op.Operands[operand]) - value) < 1e-6;
     }
 
     /// <summary>
@@ -415,13 +500,10 @@ internal sealed partial class MuPdfFormSession
                 // Обычная строка — текст без переворота.
                 if (op.Operator == "BT")
                     return null;
-                if (op.Operator == "cm" && op.Operands.Length == 6 &&
-                    Is(op.Operands[0], 1) && Is(op.Operands[1], 0) && Is(op.Operands[2], 0) && Is(op.Operands[3], -1))
+                if (op.Operator == "cm" && IsFlip(stream, op))
                     after = op.End;
             }
             return null;
-
-            bool Is(ContentToken operand, double value) => Math.Abs(PdfContentValues.Number(stream, operand) - value) < 1e-6;
         }
     }
 
@@ -458,7 +540,7 @@ internal sealed partial class MuPdfFormSession
     /// Первая выбранная строка — в видимую часть списка, если она вне её.
     /// </summary>
     /// <returns>true — верхняя строка списка сменилась, его нужно нарисовать заново.</returns>
-    private static bool ScrollToChosen(PdfObj obj)
+    private static bool ScrollToChosen(PdfAnnot annot, PdfObj obj)
     {
         var chosen = MuPdfFormFields.SelectedOptions(obj);
         if (chosen.Count == 0)
@@ -468,13 +550,17 @@ internal sealed partial class MuPdfFormSession
         var newTop = first;
         if (first >= top)
         {
-            var layout = ListLayout.Read(LookStream(obj));
+            var layout = ReadList(annot, obj);
             var lines = layout?.Split(MuPdfFormFields.OptionLabels(obj).Skip(top).ToList());
-            if (layout == null || lines == null || first - top >= lines.Count)
+            if (layout == null || lines == null)
                 return false;
-            var (from, to) = lines[first - top];
-            if (layout.IsVisible(from, to))
-                return false;
+            // Пункт, до которого MuPDF список не дорисовал, заведомо не виден.
+            if (first - top < lines.Count)
+            {
+                var (from, to) = lines[first - top];
+                if (layout.IsVisible(from, to))
+                    return false;
+            }
             // Выбранная строка — последней из тех, что видны целиком.
             newTop = first - layout.VisibleLines + 1;
             if (newTop <= top)
@@ -485,15 +571,15 @@ internal sealed partial class MuPdfFormSession
     }
 
     /// <summary>Отметка под выбранными строками — в только что нарисованный вид списка.</summary>
-    private void MarkChosenLines(PdfObj obj)
+    private void MarkChosenLines(PdfAnnot annot, PdfObj obj)
     {
         var normal = mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_dict_gets(obj, "AP"), "N");
         if (mupdf.mupdf.pdf_is_stream(normal) == 0)
             return;
         var stream = LookStream(obj);
         var top = TopLine(obj);
-        // Вид, которого здесь не разобрать (текст со сложной вёрсткой), остаётся без отметки.
-        var layout = ListLayout.Read(stream);
+        // Вид, которого здесь не разобрать (письмо, где буквы соединяются), остаётся без отметки.
+        var layout = ReadList(annot, obj);
         var lines = layout?.Split(MuPdfFormFields.OptionLabels(obj).Skip(top).ToList());
         if (layout == null || lines == null)
             return;
@@ -520,19 +606,43 @@ internal sealed partial class MuPdfFormSession
         WriteLook(normal, marked);
     }
 
+    /// <summary>Строки нарисованного списка; null — такого вида здесь не разобрать.</summary>
+    private static ListLayout? ReadList(PdfAnnot annot, PdfObj obj)
+    {
+        var stream = LookStream(obj);
+        if (ListLayout.Read(stream) is { } layout)
+            return layout;
+        // Абзац: где стоят строки, говорит поток, а сколько в них букв — текст,
+        // каким его отдаёт MuPDF (в потоке буквы записаны номерами знаков шрифта).
+        return ParagraphLook.Read(stream) != null && LineLetters(annot) is { } letters
+            ? ListLayout.ReadParagraph(stream, letters)
+            : null;
+    }
+
     /// <summary>
     /// Строки списка во внешнем виде, который нарисовал MuPDF: рамка
     /// отсечения, затем один текстовый объект, где каждая строка — сдвиг Td
     /// и её текст.
     /// </summary>
-    /// <param name="TextStart">Место в потоке, где начинается текст (BT).</param>
-    /// <param name="Lines">Строки сверху вниз: базовая линия, высота строки и число знаков.</param>
+    /// <param name="TextStart">Место в потоке, куда встают отметки: перед текстом.</param>
+    /// <param name="Lines">
+    /// Строки сверху вниз: базовая линия, высота строки и число знаков (у
+    /// абзаца — букв, см. <see cref="Letters"/>).
+    /// </param>
+    /// <param name="IsParagraph">Список свёрстан абзацем.</param>
+    /// <param name="IsCut">Строки дошли до края абзаца: пункты дальше MuPDF не нарисовал.</param>
     private sealed record ListLayout(
         int TextStart, double ClipX, double ClipY, double ClipWidth, double ClipHeight,
-        List<(double Baseline, double Height, int Glyphs)> Lines)
+        List<(double Baseline, double Height, int Glyphs)> Lines, bool IsParagraph = false, bool IsCut = false)
     {
         // Полоса строки: от нижних выносных элементов букв до просвета над прописными.
         private const double BelowBaseline = 0.22;
+
+        // Абзац: строки идут через 1,2 размера шрифта, базовая линия — на 0,9
+        // размера ниже верха строки, то есть на четверть строки выше её низа.
+        private const double ParagraphLine = 1.2;
+        private const double ParagraphBaseline = 0.9;
+        private const double BelowParagraphBaseline = 0.25;
 
         public static ListLayout? Read(byte[] stream)
         {
@@ -599,8 +709,104 @@ internal sealed partial class MuPdfFormSession
         }
 
         /// <summary>
+        /// Список, свёрстанный абзацем: рамка отсечения, переворот оси y,
+        /// рамка самого абзаца и текст, где строка начинается с Tm или со
+        /// сдвига Td. Пустой пункт — строка, в которой ничего не нарисовано.
+        /// </summary>
+        /// <param name="letters">Число букв в каждой нарисованной строке, сверху вниз.</param>
+        public static ListLayout? ReadParagraph(byte[] stream, IReadOnlyList<int> letters)
+        {
+            var flipStart = -1;
+            double flipHeight = 0, size = 0, y = double.NaN;
+            bool inText = false, hadText = false;
+            (double X, double Y, double W, double H)? clip = null, paragraph = null;
+            ContentOperation? previous = null;
+            // Базовые линии нарисованных строк от верха вида: ось y абзаца смотрит вниз.
+            var drawn = new List<double>();
+            foreach (var op in PdfContentLexer.Operations(stream))
+            {
+                if (!inText)
+                {
+                    if (op.Operator == "W" && previous is { Operator: "re", Operands.Length: 4 } box)
+                    {
+                        var rect = (PdfContentValues.Number(stream, box.Operands[0]), PdfContentValues.Number(stream, box.Operands[1]),
+                            PdfContentValues.Number(stream, box.Operands[2]), PdfContentValues.Number(stream, box.Operands[3]));
+                        if (flipStart < 0)
+                            clip ??= rect;
+                        else
+                            paragraph ??= rect;
+                    }
+                    else if (op.Operator == "cm")
+                    {
+                        if (flipStart >= 0 || !IsFlip(stream, op))
+                            return null;
+                        flipStart = op.Start;
+                        flipHeight = PdfContentValues.Number(stream, op.Operands[5]);
+                    }
+                    else if (op.Operator == "BT")
+                    {
+                        if (hadText || flipStart < 0)
+                            return null;
+                        hadText = inText = true;
+                    }
+                    previous = op;
+                    continue;
+                }
+                switch (op.Operator)
+                {
+                    case "Tf" when op.Operands.Length == 2:
+                        if (size == 0)
+                            size = PdfContentValues.Number(stream, op.Operands[1]);
+                        break;
+                    case "Tm" when IsFlip(stream, op):
+                        y = PdfContentValues.Number(stream, op.Operands[5]);
+                        break;
+                    case "Td" when op.Operands.Length == 2:
+                        y -= PdfContentValues.Number(stream, op.Operands[1]);
+                        break;
+                    case "TJ" or "Tj":
+                        if (double.IsNaN(y) || (drawn.Count > 0 && y < drawn[^1] - 0.01))
+                            return null;
+                        // Другой шрифт посреди строки — тот же текст на той же высоте.
+                        if (drawn.Count == 0 || y > drawn[^1] + 0.01)
+                            drawn.Add(y);
+                        break;
+                    case "g" or "rg" or "k" or "Tr":
+                        break;
+                    case "ET":
+                        inText = false;
+                        break;
+                    default:
+                        return null;
+                }
+            }
+            if (!hadText || inText || clip is not { } c || paragraph is not { } p || size <= 0 ||
+                drawn.Count == 0 || drawn.Count != letters.Count)
+                return null;
+
+            var height = size * ParagraphLine;
+            var first = p.Y + size * ParagraphBaseline;
+            var lines = new List<(double Baseline, double Height, int Glyphs)>();
+            for (var i = 0; i < drawn.Count; i++)
+            {
+                var place = (drawn[i] - first) / height;
+                var index = (int)Math.Round(place);
+                // Строка стоит не там, где ей быть при обычном шаге строк: у абзаца свой шаг.
+                if (Math.Abs(place - index) > 0.02 || index < lines.Count || index > lines.Count + 1000)
+                    return null;
+                while (lines.Count < index)
+                    lines.Add((flipHeight - (first + lines.Count * height), height, 0));
+                lines.Add((flipHeight - drawn[i], height, letters[i]));
+            }
+            // Ещё одна строка в абзац уже не встала бы (с запасом на округление).
+            var isCut = (lines.Count + 1.05) * height > p.H;
+            return new ListLayout(flipStart, c.X, c.Y, c.W, c.H, lines, IsParagraph: true, IsCut: isCut);
+        }
+
+        /// <summary>
         /// Строки каждого пункта (длинный пункт MuPDF переносит на несколько
         /// строк): первая и последняя. null — строки не сошлись с пунктами.
+        /// Пунктов в ответе меньше, чем названий, если список нарисован не весь.
         /// </summary>
         public List<(int From, int To)>? Split(IReadOnlyList<string> labels)
         {
@@ -608,14 +814,26 @@ internal sealed partial class MuPdfFormSession
             var line = 0;
             foreach (var label in labels)
             {
+                var expected = IsParagraph ? Letters(label.EnumerateRunes()) : label.EnumerateRunes().Count();
                 if (line >= Lines.Count)
+                {
+                    // Абзац MuPDF обрывает немного ниже рамки поля. Не рисует он
+                    // и пустую строку в самом конце.
+                    if (IsCut || (IsParagraph && expected == 0))
+                        continue;
                     return null;
-                var expected = label.EnumerateRunes().Count();
+                }
                 var from = line;
                 var glyphs = Lines[line++].Glyphs;
                 while (glyphs < expected && line < Lines.Count)
+                {
+                    // Перенесённый пункт абзаца пустых строк не содержит.
+                    if (IsParagraph && Lines[line].Glyphs == 0)
+                        return null;
                     glyphs += Lines[line++].Glyphs;
-                if (glyphs != expected)
+                }
+                // Последний из нарисованных пунктов абзаца может быть оборван.
+                if (glyphs != expected && !(IsCut && glyphs < expected && line == Lines.Count))
                     return null;
                 result.Add((from, line - 1));
             }
@@ -625,8 +843,9 @@ internal sealed partial class MuPdfFormSession
         /// <summary>Полоса под строками пункта: низ и высота.</summary>
         public (double Bottom, double Height) Band(int from, int to)
         {
-            var bottom = Lines[to].Baseline - BelowBaseline * Lines[to].Height;
-            var top = Lines[from].Baseline + (1 - BelowBaseline) * Lines[from].Height;
+            var below = IsParagraph ? BelowParagraphBaseline : BelowBaseline;
+            var bottom = Lines[to].Baseline - below * Lines[to].Height;
+            var top = Lines[from].Baseline + (1 - below) * Lines[from].Height;
             return (bottom, top - bottom);
         }
 
