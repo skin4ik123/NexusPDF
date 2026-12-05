@@ -319,6 +319,8 @@ internal sealed partial class MuPdfFormSession : IDisposable
     {
         IsModified = true;
         ChangeStamp++;
+        // Вписанное в поле — часть текста страницы (поиск, копирование).
+        _handle.InvalidateTextCache();
         foreach (var w in WidgetsOf(widget.Name))
         {
             Touch(w.Page);

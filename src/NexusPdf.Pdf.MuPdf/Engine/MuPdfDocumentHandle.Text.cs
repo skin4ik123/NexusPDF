@@ -49,7 +49,8 @@ internal sealed partial class MuPdfDocumentHandle
         if (_textCachePage == pageIndex && _textCache != null)
             return _textCache;
         using var page = LoadPage(pageIndex);
-        var model = BuildTextModel(page, accurate: false);
+        PrepareFormsForRender(page);
+        var model = BuildTextModel(page, accurate: false, withFields: true);
         _textCachePage = pageIndex;
         _textCache = model;
         return model;
@@ -66,7 +67,14 @@ internal sealed partial class MuPdfDocumentHandle
     /// (на бланке — 13 из 2647), и экспорт получал пустую страницу. Высота
     /// считается здесь по контуру глифа.
     /// </param>
-    internal static PageTextModel BuildTextModel(MuPdfPage page, bool accurate)
+    /// <param name="withFields">
+    /// За текстом страницы — текст её полей формы, каким он виден: MuPDF
+    /// читает только содержимое страницы, а вписанное в поле — часть
+    /// документа для человека (поиск, копирование, сравнение, текст файла),
+    /// как в Acrobat. Разбору страницы для Word и Excel — без полей: их
+    /// значения он ставит сам, по данным формы.
+    /// </param>
+    internal static PageTextModel BuildTextModel(MuPdfPage page, bool accurate, bool withFields)
     {
         // Флаг MuPDF FZ_STEXT_PRESERVE_LIGATURES: лигатура «ﬁ» приходит одним
         // знаком, и ниже она разворачивается в буквы с долями её рамки. Без
@@ -76,6 +84,37 @@ internal sealed partial class MuPdfDocumentHandle
         using var options = new FzStextOptions(preserveLigatures);
         using var stext = new FzStextPage(page.Fz, options);
         var builder = new TextModelBuilder(accurate);
+        AddBlocks(builder, stext);
+        for (var widget = mupdf.mupdf.pdf_first_widget(page.Pdf);
+             withFields && widget.m_internal != null;
+             widget = mupdf.mupdf.pdf_next_widget(widget))
+        {
+            if (!HasReadableText(widget))
+                continue;
+            using var fieldText = new FzStextPage(widget, options);
+            AddBlocks(builder, fieldText);
+        }
+        return builder.Build();
+    }
+
+    // Флаги аннотации: невидима, скрыта, не показывать на экране.
+    private const int TextHiddenFlags = 1 | 1 << 1 | 1 << 5;
+
+    /// <summary>
+    /// Поле, текст которого читается вместе со страницей: видимое текстовое
+    /// поле или список. Пароль — нет; у флажка и кнопки вместо текста значок.
+    /// </summary>
+    private static bool HasReadableText(PdfAnnot widget)
+    {
+        var obj = mupdf.mupdf.pdf_annot_obj(widget);
+        return (mupdf.mupdf.pdf_annot_flags(widget) & TextHiddenFlags) == 0 &&
+               MuPdfFormFields.Kind(obj) is PdfFormFieldKind.Text or PdfFormFieldKind.ComboBox or PdfFormFieldKind.ListBox &&
+               !MuPdfFormFields.IsPassword(obj) &&
+               !MuPdfInterop.IsNull(mupdf.mupdf.pdf_dict_get_inheritable(obj, MuPdfInterop.Name("T")));
+    }
+
+    private static void AddBlocks(TextModelBuilder builder, FzStextPage stext)
+    {
         for (var block = stext.m_internal.first_block; block != null; block = block.next)
         {
             if (block.type != 0) // FZ_STEXT_BLOCK_TEXT
@@ -106,7 +145,6 @@ internal sealed partial class MuPdfDocumentHandle
                 builder.EndLine();
             }
         }
-        return builder.Build();
     }
 
     /// <summary>Сборка текстового слоя из знаков MuPDF.</summary>
@@ -382,7 +420,7 @@ internal sealed partial class MuPdfDocumentHandle
         Run<IReadOnlyList<PdfTextWord>>(() =>
         {
             using var page = LoadPage(pageIndex);
-            var model = BuildTextModel(page, accurate: true);
+            var model = BuildTextModel(page, accurate: true, withFields: false);
             return TextWordBuilder.Build(model, page.PageToUser, ct);
         }, ct);
 

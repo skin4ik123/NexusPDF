@@ -43,11 +43,14 @@ public sealed class PdfToExcelTests : IAsyncLifetime
         Assert.True(label.Height > label.Width);
         Assert.Contains(words, w => w.Text == "SIDE" && w.RotationQuarters == 1);
 
-        // Значение поля формы в текст страницы не входит — его берут отдельно.
+        // Значение поля формы в слова для разбора страницы не входит — его
+        // берут отдельно, по данным формы. В тексте страницы оно есть: его
+        // находит поиск.
         var field = Assert.Single(fields);
         Assert.Equal("Acme Ltd", field.Value);
         Assert.Equal("Customer", field.Name);
-        Assert.DoesNotContain("Acme", await doc.GetPageTextAsync(0, CancellationToken.None));
+        Assert.DoesNotContain(words, w => w.Text.Contains("Acme"));
+        Assert.Contains("Acme Ltd", await doc.GetPageTextAsync(0, CancellationToken.None));
     }
 
     [Fact]
