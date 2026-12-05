@@ -284,7 +284,9 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
 
         if (content.Annotations || content.FormFields)
         {
-            RunAnnotations(page, device, matrix, content, hiddenAnnotations);
+            // Прокрученный текст поля с курсором — только на экране.
+            var scroll = content.FormFields && !content.ForOutput ? _forms?.ScrollOn(page.Index) : null;
+            RunAnnotations(page, device, matrix, content, hiddenAnnotations, scroll);
             if (over != null)
                 RunAnnotations(over, device, matrix, content, null);
         }
@@ -337,7 +339,7 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
     /// бумагу так не попадают.
     /// </summary>
     private static void RunAnnotations(MuPdfPage page, FzDevice device, FzMatrix ctm, RenderContent content,
-        ISet<int>? hiddenAnnotations)
+        ISet<int>? hiddenAnnotations, MuPdfFormSession.FieldScroll? scroll = null)
     {
         // Недостающие виды аннотаций дорисовываются до показа.
         mupdf.mupdf.pdf_update_page(page.Pdf);
@@ -389,7 +391,11 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
                 if (content.ForOutput)
                     return;
             }
-            looks.Run(annot, usage);
+            if (isWidget && scroll is { } shift &&
+                MuPdfFormSession.Identity(mupdf.mupdf.pdf_annot_obj(annot)) == shift.Field)
+                looks.RunScrolled(annot, usage, shift.FieldToUser, shift.X, shift.Y);
+            else
+                looks.Run(annot, usage);
         }
     }
 

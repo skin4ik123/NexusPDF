@@ -122,6 +122,76 @@ internal sealed class MuPdfAnnotationLooks : IDisposable
     }
 
     /// <summary>
+    /// Вид поля с текстом, сдвинутым внутри рамки поля: прокрутка поля с
+    /// курсором, только для экрана. Сдвиг вставляется сразу за обрезкой по
+    /// рамке, которой вид начинается (… re W n), — фон и рамка остаются на
+    /// месте. Вид без такой обрезки рисуется как есть.
+    /// </summary>
+    /// <param name="fieldToUser">Из координат поля, в которых задан сдвиг, — в координаты PDF.</param>
+    public void RunScrolled(PdfAnnot annot, string usage, Affine fieldToUser, double dx, double dy)
+    {
+        if (!TryRunScrolled(annot, usage, fieldToUser, dx, dy))
+            Run(annot, usage);
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex ClipEnd =
+        new(@"\bW\*?\s+n\b\s*", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private bool TryRunScrolled(PdfAnnot annot, string usage, Affine fieldToUser, double dx, double dy)
+    {
+        var obj = mupdf.mupdf.pdf_annot_obj(annot);
+        if ((mupdf.mupdf.pdf_annot_flags(annot) & (AnnotFlagInvisible | AnnotFlagHidden)) != 0)
+            return false;
+        mupdf.mupdf.pdf_annot_push_local_xref(annot);
+        try
+        {
+            var look = mupdf.mupdf.pdf_annot_ap(annot);
+            if (MuPdfInterop.IsNull(look) || mupdf.mupdf.pdf_is_stream(look) == 0)
+                return false;
+            string content;
+            using (var buffer = mupdf.mupdf.pdf_load_stream(look))
+                content = Encoding.Latin1.GetString(MuPdfInterop.Bytes(buffer));
+            var clip = ClipEnd.Match(content);
+            if (!clip.Success)
+                return false;
+            var matrix = Affine.From(mupdf.mupdf.pdf_xobject_matrix(look));
+            var transform = Affine.From(mupdf.mupdf.pdf_annot_transform(annot));
+            // Сдвиг задан в координатах поля; в пространство потока вида — обратно.
+            var back = matrix.Then(transform).Then(fieldToUser.Invert()).Invert();
+            var (fx, fy) = (dx * back.A + dy * back.C, dx * back.B + dy * back.D);
+            var bbox = mupdf.mupdf.pdf_xobject_bbox(look);
+            var drawing = "q " + Nums(transform) + " cm " + Nums(matrix) + " cm " +
+                          string.Join(' ', new double[] { bbox.x0, bbox.y0, bbox.x1 - bbox.x0, bbox.y1 - bbox.y0 }.Select(MuPdfContent.Num)) +
+                          " re W n\n" +
+                          content[..(clip.Index + clip.Length)] +
+                          "\n1 0 0 1 " + MuPdfContent.Num(fx) + " " + MuPdfContent.Num(fy) + " cm\n" +
+                          content[(clip.Index + clip.Length)..] + "\nQ";
+            var resources = mupdf.mupdf.pdf_xobject_resources(look);
+            if (MuPdfInterop.IsNull(resources))
+                resources = mupdf.mupdf.pdf_page_resources(_page.Pdf);
+            var layer = mupdf.mupdf.pdf_dict_gets(obj, "OC");
+            if (!MuPdfInterop.IsNull(layer))
+            {
+                resources = mupdf.mupdf.pdf_copy_dict(resources);
+                var properties = mupdf.mupdf.pdf_new_dict(_doc, 1);
+                mupdf.mupdf.pdf_dict_puts(properties, "Layer", layer);
+                mupdf.mupdf.pdf_dict_puts(resources, "Properties", properties);
+                drawing = "/OC /Layer BDC " + drawing + " EMC";
+            }
+            using var cookie = new FzCookie();
+            MuPdfContent.Run(_doc, resources, Encoding.Latin1.GetBytes(drawing), _device, _userToDevice, usage, cookie);
+            return true;
+        }
+        finally
+        {
+            mupdf.mupdf.pdf_annot_pop_local_xref(annot);
+        }
+    }
+
+    private static string Nums(Affine m) =>
+        string.Join(' ', new[] { m.A, m.B, m.C, m.D, m.E, m.F }.Select(MuPdfContent.Num));
+
+    /// <summary>
     /// Вид аннотации — так же, как его выводит pdf_process_annot: в рамку
     /// аннотации и в её слое (/OC), — но без отбора по типу.
     /// </summary>
