@@ -1,4 +1,5 @@
 using NexusPdf.Application;
+using NexusPdf.Domain;
 using NexusPdf.Pdf.Abstractions;
 
 namespace NexusPdf.PdfEngineTests;
@@ -74,6 +75,70 @@ public sealed class NonUtf8NameTests : IAsyncLifetime
             await _engine.ComposeAsync([new ComposedPage(doc, 0, 0, [])], target, CancellationToken.None);
 
         Assert.True(await IsBlueInTheMiddleAsync(target), "отметка флажка должна остаться рисунком из документа");
+    }
+
+    /// <summary>
+    /// Шрифт страницы под именем не в UTF-8 — так называют шрифты программы,
+    /// пишущие имя в своей кодировке (/#CB#CE#CC#E5 — «宋体» в GBK). Строку
+    /// таким шрифтом надо и найти, и заменить: после замены она пишется тем
+    /// же шрифтом под тем же именем.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(30)] // новый кегль: имя шрифта пишется в поток страницы заново
+    public async Task A_Line_In_A_Font_Under_Such_A_Name_Is_Found_And_Replaced(double newSize)
+    {
+        const string font = "/#CB#CE#CC#E5";
+        var path = RawPdf.Write(
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 612 792] >>",
+            $"<< /Type /Page /Parent 2 0 R /Resources << /Font << {font} 5 0 R >> >> /Contents 4 0 R >>",
+            RawPdf.Stream("", $"BT {font} 24 Tf 72 72 Td (ORIGINALTEXT) Tj ET"),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+        var target = Path.Combine(Path.GetDirectoryName(path)!, "edited.pdf");
+
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
+        await using (document)
+        {
+            var line = await document.PrimaryHandle.GetTextObjectAtAsync(0, 0, 110, 703, CancellationToken.None);
+            Assert.NotNull(line);
+            Assert.Equal("ORIGINALTEXT", line.Text);
+
+            document.Session.Apply(new AddOverlayOperation(0,
+                new TextObjectReplacement(line.ObjectPath, "REPLACEDWORD", FontSizePt: newSize)));
+            await new SaveService(_engine).SaveCopyAsync(document, target, CancellationToken.None);
+        }
+
+        await using var result = await _engine.OpenAsync(target, null, CancellationToken.None);
+        Assert.Contains("REPLACEDWORD", await result.GetPageTextAsync(0, CancellationToken.None));
+        // Шрифт страницы один, и он прежний: новый текст написан им же.
+        var after = await result.GetTextObjectAtAsync(0, 0, 110, 703, CancellationToken.None);
+        Assert.NotNull(after);
+        Assert.Equal("REPLACEDWORD", after.Text);
+        Assert.Contains("Helvetica", after.FontName);
+        Assert.Equal(newSize > 0 ? newSize : 24, after.FontSizePt, 1);
+        // Других шрифтов на странице не появилось: в ресурсах одно имя, прежнее.
+        var resources = Fonts(target);
+        Assert.Equal([font], resources);
+    }
+
+    /// <summary>Имена шрифтов первой страницы — так, как они записаны в файле.</summary>
+    private static string[] Fonts(string path)
+    {
+        using var doc = new mupdf.PdfDocument(path);
+        var fonts = mupdf.mupdf.pdf_dict_gets(
+            mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_lookup_page_obj(doc, 0), "Resources"), "Font");
+        var names = new string[mupdf.mupdf.pdf_dict_len(fonts)];
+        for (var i = 0; i < names.Length; i++)
+        {
+            // Печать объекта в MuPDF даёт запись имени: байты вне ASCII — через #XX.
+            using var buffer = new mupdf.FzBuffer(64);
+            using var output = new mupdf.FzOutput(buffer);
+            mupdf.mupdf.pdf_print_obj(output, mupdf.mupdf.pdf_dict_get_key(fonts, i), 1, 1);
+            output.fz_close_output();
+            names[i] = System.Text.Encoding.ASCII.GetString(MuPDF.NET.Utils.BinFromBuffer(buffer));
+        }
+        return names;
     }
 
     [Fact]

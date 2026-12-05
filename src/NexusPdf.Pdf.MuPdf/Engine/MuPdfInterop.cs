@@ -113,6 +113,22 @@ internal static class MuPdfInterop
 
     public static PdfObj Name(string name) => new(name);
 
+    /// <summary>
+    /// Имя PDF из его записи («/A#E9»). Так получается имя с любыми байтами:
+    /// из строки .NET выходит только имя-текст в UTF-8.
+    /// </summary>
+    /// <param name="owner">Любой объект того же документа.</param>
+    public static PdfObj ParsedName(PdfObj owner, string token)
+    {
+        using var buffer = Buffer(Encoding.ASCII.GetBytes(token + " "));
+        using var stream = mupdf.mupdf.fz_open_buffer(buffer);
+        using var lex = new PdfLexbuf(SmallLexbuf);
+        return mupdf.mupdf.pdf_parse_stm_obj(mupdf.mupdf.pdf_get_bound_document(owner), stream, lex);
+    }
+
+    // PDF_LEXBUF_SMALL: размер буфера обычного разборщика MuPDF.
+    private const int SmallLexbuf = 256;
+
     public static PdfObj Get(PdfObj dict, string key) => mupdf.mupdf.pdf_dict_gets(dict, key);
 
     public static string NameOf(PdfObj dict, string key)

@@ -963,7 +963,14 @@ internal sealed class MuPdfContentModel : IDisposable
         if (mupdf.mupdf.pdf_is_dict(resources) == 0 || name.Length == 0)
             return new PdfObj();
         var group = mupdf.mupdf.pdf_dict_gets(resources, category);
-        return mupdf.mupdf.pdf_is_dict(group) == 0 ? new PdfObj() : mupdf.mupdf.pdf_dict_gets(group, name);
+        if (mupdf.mupdf.pdf_is_dict(group) == 0)
+            return new PdfObj();
+        // Имя с байтами не в UTF-8 строкой не передать: по дороге оно стало бы
+        // другим именем, и шрифт страницы не нашёлся бы — строку таким
+        // шрифтом нельзя было ни выбрать, ни править.
+        return PdfContentValues.HasRawBytes(name)
+            ? mupdf.mupdf.pdf_dict_get(group, MuPdfInterop.ParsedName(group, PdfContentValues.NameToken(name)))
+            : mupdf.mupdf.pdf_dict_gets(group, name);
     }
 
     private static void ApplyExtGState(PdfObj resources, string name, GState gs)

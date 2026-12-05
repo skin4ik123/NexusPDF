@@ -25,7 +25,14 @@ internal static class PdfContentValues
             : 0;
     }
 
-    /// <summary>Имя без косой черты, #xx раскрыты.</summary>
+    /// <summary>
+    /// Имя без косой черты, #xx раскрыты. Имя в PDF — строка байтов, и не
+    /// всегда это текст в UTF-8: шрифт страницы бывает назван в кодировке
+    /// программы, которая писала файл. Такое имя переносится в строку байт в
+    /// байт — одиночными половинами U+DC80…U+DCFF, которых в настоящем тексте
+    /// не бывает: <see cref="NameToken"/> возвращает из них те же байты, и
+    /// ресурс под таким именем находится (см. <see cref="HasRawBytes"/>).
+    /// </summary>
     public static string Name(byte[] data, ContentToken token)
     {
         if (token.Kind != ContentTokenKind.Name || token.Length < 1)
@@ -42,14 +49,52 @@ internal static class PdfContentValues
             }
             bytes.Add(data[i]);
         }
-        return Encoding.UTF8.GetString(bytes.ToArray());
+        var raw = bytes.ToArray();
+        return System.Text.Unicode.Utf8.IsValid(raw)
+            ? Encoding.UTF8.GetString(raw)
+            : string.Create(raw.Length, raw, static (chars, source) =>
+            {
+                for (var i = 0; i < source.Length; i++)
+                    chars[i] = source[i] < 0x80 ? (char)source[i] : (char)(RawByte | source[i]);
+            });
+    }
+
+    // Байт имени, не разобранного как UTF-8: одиночная младшая половина U+DC80…U+DCFF.
+    private const int RawByte = 0xDC00;
+
+    private static bool IsRawByte(string name, int index) =>
+        name[index] is >= (char)(RawByte | 0x80) and <= (char)(RawByte | 0xFF) &&
+        (index == 0 || !char.IsHighSurrogate(name[index - 1]));
+
+    /// <summary>
+    /// Имя разобрано не как UTF-8 (см. <see cref="Name"/>): строкой в MuPDF его
+    /// не передать, ресурс под ним ищут по имени-объекту.
+    /// </summary>
+    public static bool HasRawBytes(string name)
+    {
+        for (var i = 0; i < name.Length; i++)
+        {
+            if (IsRawByte(name, i))
+                return true;
+        }
+        return false;
+    }
+
+    private static byte[] NameBytes(string name)
+    {
+        if (!HasRawBytes(name))
+            return Encoding.UTF8.GetBytes(name);
+        var bytes = new byte[name.Length];
+        for (var i = 0; i < name.Length; i++)
+            bytes[i] = (byte)name[i];
+        return bytes;
     }
 
     /// <summary>Имя для записи в поток: с косой чертой, особые байты — через #xx.</summary>
     public static string NameToken(string name)
     {
         var token = new StringBuilder("/", name.Length + 1);
-        foreach (var b in Encoding.UTF8.GetBytes(name))
+        foreach (var b in NameBytes(name))
         {
             if (b is > 0x20 and < 0x7F && "()<>[]{}/%#".IndexOf((char)b) < 0)
                 token.Append((char)b);
