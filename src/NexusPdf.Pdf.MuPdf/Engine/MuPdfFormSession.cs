@@ -832,9 +832,9 @@ internal sealed partial class MuPdfFormSession : IDisposable
         return result;
     }
 
-    /// <summary>Знак внешнего вида в пространстве страницы MuPDF: углы его рамки и размер шрифта.</summary>
+    /// <summary>Знак внешнего вида в пространстве страницы MuPDF: углы его рамки, размер шрифта и код знака.</summary>
     private readonly record struct LookChar(
-        double UlX, double UlY, double UrX, double UrY, double LlX, double LlY, double LrX, double LrY, double Size);
+        double UlX, double UlY, double UrX, double UrY, double LlX, double LlY, double LrX, double LrY, double Size, int Code);
 
     /// <summary>Знаки внешнего вида поля по порядку.</summary>
     private static List<LookChar> LookChars(PdfAnnot annot)
@@ -851,7 +851,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
                 for (var ch = line.first_char; ch != null; ch = ch.next)
                 {
                     var q = ch.quad;
-                    result.Add(new LookChar(q.ul.x, q.ul.y, q.ur.x, q.ur.y, q.ll.x, q.ll.y, q.lr.x, q.lr.y, ch.size));
+                    result.Add(new LookChar(q.ul.x, q.ul.y, q.ur.x, q.ur.y, q.ll.x, q.ll.y, q.lr.x, q.lr.y, ch.size, ch.c));
                 }
             }
         }

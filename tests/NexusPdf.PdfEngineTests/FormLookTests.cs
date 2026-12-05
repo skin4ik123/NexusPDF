@@ -1120,6 +1120,87 @@ public sealed class FormLookTests : IAsyncLifetime
         Assert.InRange(height, usual.Height * 0.85, usual.Height * 1.2);
     }
 
+    // Строки списка с таким знаком в поле [50 40 350 160] идут сверху через
+    // 14,4 пт: середина строки k — у 49,2 + 14,4·k пунктов от верха страницы.
+    private static double ParagraphLineY(int line) => 49.2 + 14.4 * line;
+
+    private static string Items(params string[] names) => string.Join(" ", names.Select(Unicode));
+
+    [Fact]
+    public async Task The_Chosen_Line_Of_A_List_With_Such_A_Letter_Is_Marked()
+    {
+        // Во втором пункте «ffi»: эти три буквы MuPDF рисует одним знаком.
+        var path = WriteTallField($"/FT /Ch /T (city) /Opt [{Items("Łódź", "Biuro (office)", "Kraków", "Warszawa")}]");
+        var saved = Beside(path, "saved.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.SetFormComboSelectionAsync(0, 0, FieldX, 100, 2, None);
+            await doc.FormKillFocusAsync(None);
+
+            Assert.True(IsMarked(await PaperAsync(doc, 300, ParagraphLineY(2))), "выбранная строка должна быть отмечена");
+            Assert.Equal((255, 255, 255), await PaperAsync(doc, 300, ParagraphLineY(1)));
+            Assert.Equal((255, 255, 255), await PaperAsync(doc, 300, ParagraphLineY(3)));
+            await doc.SaveCurrentAsync(saved, None);
+        }
+
+        await using var again = await _engine.OpenAsync(saved, null, None);
+        Assert.Equal("Kraków", await ValueAsync(again, "city"));
+        Assert.True(IsMarked(await PaperAsync(again, 300, ParagraphLineY(2))), "отметка должна дойти до файла");
+        Assert.Equal((255, 255, 255), await PaperAsync(again, 300, ParagraphLineY(0)));
+    }
+
+    [Fact]
+    public async Task A_Long_Item_With_Such_A_Letter_Wrapped_Onto_Two_Lines_Does_Not_Shift_The_Mark()
+    {
+        var path = WriteTallField($"/FT /Ch /T (item) /Opt [{Items(PolishLine, "Poznań", "Wrocław")}]");
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.True(await doc.InitFormsAsync(None));
+
+        await doc.SetFormComboSelectionAsync(0, 0, FieldX, 100, 1, None);
+        await doc.FormKillFocusAsync(None);
+
+        Assert.True(IsMarked(await PaperAsync(doc, 300, ParagraphLineY(2))), "отмечена третья строка — второй пункт");
+        Assert.Equal((255, 255, 255), await PaperAsync(doc, 300, ParagraphLineY(1)));
+        Assert.Equal((255, 255, 255), await PaperAsync(doc, 300, ParagraphLineY(3)));
+    }
+
+    [Fact]
+    public async Task An_Empty_Item_In_Such_A_List_Does_Not_Shift_The_Mark()
+    {
+        // Пустой пункт — строка, в которой ничего не нарисовано.
+        var path = WriteTallField($"/FT /Ch /T (city) /Opt [{Items("Łódź", "", "Gdańsk", "Kraków")}]");
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.True(await doc.InitFormsAsync(None));
+
+        await doc.SetFormComboSelectionAsync(0, 0, FieldX, 100, 3, None);
+        await doc.FormKillFocusAsync(None);
+
+        Assert.True(IsMarked(await PaperAsync(doc, 300, ParagraphLineY(3))), "отмечена четвёртая строка");
+        Assert.Equal((255, 255, 255), await PaperAsync(doc, 300, ParagraphLineY(2)));
+        Assert.Equal((255, 255, 255), await PaperAsync(doc, 300, ParagraphLineY(4)));
+    }
+
+    [Fact]
+    public async Task A_Line_With_Such_A_Letter_Chosen_Below_The_Visible_Part_Comes_Into_View()
+    {
+        var names = Items([.. Enumerable.Range(1, 20).Select(i => $"Pozycja № {i}")]);
+        var path = WriteTallField($"/FT /Ch /T (item) /Opt [{names}]");
+        var saved = Beside(path, "saved.pdf");
+        await using (var doc = await _engine.OpenAsync(path, null, None))
+        {
+            Assert.True(await doc.InitFormsAsync(None));
+            await doc.SetFormComboSelectionAsync(0, 0, FieldX, 100, 15, None);
+            await doc.FormKillFocusAsync(None);
+            await doc.SaveCurrentAsync(saved, None);
+        }
+
+        await using var again = await _engine.OpenAsync(saved, null, None);
+        // В поле помещается восемь строк: выбранная шестнадцатая — последняя из них.
+        Assert.True(IsMarked(await PaperAsync(again, 300, ParagraphLineY(7))), "выбранная строка должна быть видна и отмечена");
+        Assert.Equal([8], FieldNumbers(saved, "TI") ?? []);
+    }
+
     [Fact]
     public async Task A_Text_In_A_Field_With_A_Style_Of_Its_Own_Stands_In_The_Middle_Whatever_The_Size_Entry()
     {
