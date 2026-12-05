@@ -29,7 +29,8 @@ public sealed class LazyRepairSaveTests : IAsyncLifetime
     /// записано в таблице со сдвинутым адресом.
     /// </summary>
     /// <param name="freedObject">Объект, который таблица называет удалённым, хотя в файле он есть.</param>
-    private static string WriteDamaged(int brokenObject = 7, int freedObject = 0)
+    /// <param name="field">Добавка к словарю поля (флаги).</param>
+    private static string WriteDamaged(int brokenObject = 7, int freedObject = 0, string field = "")
     {
         var objects = new[]
         {
@@ -37,7 +38,7 @@ public sealed class LazyRepairSaveTests : IAsyncLifetime
             "/DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>",
             "<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 /MediaBox [0 0 612 792] >>",
             "<< /Type /Page /Parent 2 0 R /Annots [4 0 R] /Resources << /Font << /Helv 5 0 R >> >> >>",
-            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name1) /Rect [100 600 400 640] /F 4 /DA (/Helv 12 Tf 0 g) >>",
+            $"<< /Type /Annot /Subtype /Widget /FT /Tx /T (name1) /Rect [100 600 400 640] /F 4 /DA (/Helv 12 Tf 0 g) {field} >>",
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
             "<< /Type /Page /Parent 2 0 R /Resources << >> /Contents 7 0 R >>",
             "<< /Length 28 >>\nstream\n1 0 0 rg 100 100 200 200 re f\nendstream",
@@ -121,6 +122,50 @@ public sealed class LazyRepairSaveTests : IAsyncLifetime
         var (field, _, painted) = await ReadAsync(target);
         Assert.Equal("Hello 123", field);
         Assert.True(painted);
+    }
+
+    /// <summary>
+    /// Пароль в файл не пишется, но из открытого документа он не пропадает:
+    /// после «Сохранить копию» документ остаётся открытым, и поле по-прежнему
+    /// заполнено (на экране — звёздочки). Файл, чинившийся при открытии,
+    /// записывался иначе, и пароль убирался прямо из открытого документа.
+    /// </summary>
+    [Fact]
+    public async Task A_Password_Stays_In_The_Open_Document_After_A_Copy_Is_Saved()
+    {
+        var path = WriteDamaged(brokenObject: 7, freedObject: 1, field: "/Ff 8192");
+        var copy = Path.Combine(Path.GetDirectoryName(path)!, "copy.pdf");
+        var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
+        await using (document)
+        {
+            var handle = document.PrimaryHandle;
+            await TypeAsync(handle, "secret");
+            Assert.True(await HasStarsAsync(handle), "набранный пароль виден звёздочками");
+
+            await new SaveService(_engine).SaveCopyAsync(document, copy, CancellationToken.None);
+
+            Assert.True(await HasStarsAsync(handle), "пароль не должен пропасть из открытого документа");
+        }
+
+        await using var saved = await _engine.OpenAsync(copy, null, CancellationToken.None);
+        // В файле поле пусто — ни значения, ни звёздочек.
+        Assert.Equal("", (await saved.GetAnnotationsAsync(0, CancellationToken.None)).Single(a => a.Subtype == 20).Value ?? "");
+        Assert.False(await HasStarsAsync(saved), "пароль не должен попасть в файл");
+    }
+
+    /// <summary>Есть ли тёмные знаки в поле [100 600 400 640] первой страницы.</summary>
+    private static async Task<bool> HasStarsAsync(IPdfDocumentHandle handle)
+    {
+        // Вдвое крупнее страницы; знаки в поле выходят серыми (около 90), фон и подсветка — светлее 200.
+        var image = await handle.RenderPageAsync(0, 1224, 1584, 0, CancellationToken.None);
+        for (var y = 308; y < 380; y++)
+        for (var x = 204; x < 796; x++)
+        {
+            var i = y * image.Stride + x * 4;
+            if (image.Bgra[i] < 150 && image.Bgra[i + 1] < 150 && image.Bgra[i + 2] < 150)
+                return true;
+        }
+        return false;
     }
 
     [Fact]
