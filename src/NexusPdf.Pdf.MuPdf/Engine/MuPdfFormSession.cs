@@ -21,6 +21,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
     // Флаги полей (таблицы 226, 228 и 230 спецификации).
     private const int FieldMultiline = 1 << 12;
     private const int ChoiceEdit = 1 << 18;
+    private const int RadiosInUnison = 1 << 25;
 
     private readonly MuPdfDocumentHandle _handle;
     private readonly PdfDocument _doc;
@@ -260,8 +261,28 @@ internal sealed partial class MuPdfFormSession : IDisposable
     {
         if (MuPdfFormFields.IsChecked(widget.Obj) == on)
             return;
-        WithAnnot(widget, annot => mupdf.mupdf.pdf_toggle_widget(annot));
+        Toggle(widget);
         Changed(widget);
+    }
+
+    /// <summary>
+    /// Флажок или переключатель — как щелчком по этому виджету. Кнопки группы
+    /// с тем же «включённым» состоянием MuPDF включает вместе; по спецификации
+    /// так только с флагом RadiosInUnison, а без него включается одна нажатая.
+    /// </summary>
+    private void Toggle(FormWidget widget)
+    {
+        WithAnnot(widget, annot => mupdf.mupdf.pdf_toggle_widget(annot));
+        if (widget.Kind != PdfFormFieldKind.RadioButton || (widget.FieldFlags & RadiosInUnison) != 0)
+            return;
+        var on = MuPdfInterop.NameOf(widget.Obj, "AS");
+        if (on is "" or "Off")
+            return;
+        foreach (var other in WidgetsOf(widget.Name))
+        {
+            if (!other.SameAs(widget) && MuPdfInterop.NameOf(other.Obj, "AS") == on)
+                WithAnnot(other, _ => mupdf.mupdf.pdf_dict_puts(other.Obj, "AS", MuPdfInterop.Name("Off")));
+        }
     }
 
     internal void SetFieldFlags(FormWidget widget, int flags)
@@ -445,7 +466,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
         var toggles = kind is PdfFormFieldKind.CheckBox or PdfFormFieldKind.RadioButton;
         if (toggles && !widget.IsReadOnly)
         {
-            WithAnnot(widget, annot => mupdf.mupdf.pdf_toggle_widget(annot));
+            Toggle(widget);
             Changed(widget);
         }
         Focus(widget, (x, y));
@@ -704,7 +725,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
             return;
         if (toggles)
         {
-            WithAnnot(widget, annot => mupdf.mupdf.pdf_toggle_widget(annot));
+            Toggle(widget);
             Changed(widget);
         }
         _scripts?.Clicked(widget);
