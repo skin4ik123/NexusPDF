@@ -602,6 +602,18 @@ public sealed partial class PageViewModel : ObservableObject
         EnsureImage(dpiScale);
     }
 
+    /// <summary>
+    /// Поле этой страницы изменилось не с неё (то же поле на другой странице,
+    /// расчёт): страница на экране перерисовывается сразу, остальные — когда
+    /// до них дойдёт прокрутка.
+    /// </summary>
+    public void RefreshIfShown(double dpiScale)
+    {
+        if (_shown)
+            ForceRefresh(dpiScale);
+        RefreshThumbnailIfStale();
+    }
+
     /// <summary>Миниатюра тоже должна показать новое значение поля.</summary>
     public void ForceRefreshThumbnail()
     {

@@ -123,6 +123,14 @@ internal sealed partial class MuPdfDocumentHandle
 
     public Task FormKillFocusAsync(CancellationToken ct) => Run(() => _forms?.KillFocus(), ct);
 
+    public Task<int?> GetFormFocusPageAsync(CancellationToken ct) => Run(() => _forms?.FocusPage, ct);
+
+    public Task<PdfFormFieldArea?> GetFormFocusAreaAsync(int extraQuarterTurns, CancellationToken ct) =>
+        Run(() => _forms?.FocusArea(extraQuarterTurns), ct);
+
+    public Task<IReadOnlyList<int>> TakeFormChangedPagesAsync(CancellationToken ct) =>
+        Run<IReadOnlyList<int>>(() => _forms?.TakeChangedPages() ?? [], ct);
+
     public Task FormWillSaveAsync(CancellationToken ct) => Run(() => _forms?.RunWillSave(), ct);
 
     /// <summary>Выход из режима заполнения: набранное фиксируется, подсветка гаснет; значения остаются.</summary>
