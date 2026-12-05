@@ -746,8 +746,87 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
             var r = link.rect;
             result.Add((Math.Min(r.x0, r.x1), Math.Min(r.y0, r.y1), Math.Max(r.x0, r.x1), Math.Max(r.y0, r.y1), info));
         }
+        // Кнопки формы с переходом («Далее», «На сайт»): MuPDF ссылками их не считает.
+        foreach (var widget in MuPdfFormFields.PageWidgets(Pdf, page.Index))
+        {
+            if (widget.IsHidden || widget.Kind != PdfFormFieldKind.PushButton || ButtonLink(widget.Obj, page.Index) is not { } info)
+                continue;
+            var (x0, y0, x1, y1) = widget.Rect;
+            var (px0, py0, px1, py1) = page.UserToPage.ApplyRect(x0, y0, x1, y1);
+            result.Add((px0, py0, px1, py1, info));
+        }
         return result;
     }
+
+    /// <summary>
+    /// Куда ведёт кнопка: первый переход в цепочке её действия (/A, а без
+    /// него — отпускания кнопки /AA /U), как MuPDF читает ссылки. null —
+    /// кнопка никуда не ведёт.
+    /// </summary>
+    private PdfLinkInfo? ButtonLink(PdfObj widget, int pageIndex)
+    {
+        var action = mupdf.mupdf.pdf_dict_gets(widget, "A");
+        if (MuPdfInterop.IsNull(action))
+            action = mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_dict_gets(widget, "AA"), "U");
+        try
+        {
+            return ActionLink(action, pageIndex, 0);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+
+    private PdfLinkInfo? ActionLink(PdfObj action, int pageIndex, int depth)
+    {
+        // Цепочка длиннее — замкнутая на себя.
+        if (depth > 32)
+            return null;
+        if (mupdf.mupdf.pdf_is_array(action) != 0)
+        {
+            for (var i = 0; i < mupdf.mupdf.pdf_array_len(action); i++)
+            {
+                if (ActionLink(mupdf.mupdf.pdf_array_get(action, i), pageIndex, depth + 1) is { } found)
+                    return found;
+            }
+            return null;
+        }
+        if (mupdf.mupdf.pdf_is_dict(action) == 0)
+            return null;
+        var info = MuPdfInterop.NameOf(action, "S") switch
+        {
+            "GoTo" => DestinationLink(mupdf.mupdf.pdf_dict_gets(action, "D")),
+            "URI" => DescribeLink(mupdf.mupdf.pdf_to_text_string(mupdf.mupdf.pdf_dict_gets(action, "URI"))),
+            "Named" => MuPdfInterop.NameOf(action, "N") switch
+            {
+                "NextPage" => PageLink(pageIndex + 1),
+                "PrevPage" => PageLink(pageIndex - 1),
+                "FirstPage" => PageLink(0),
+                "LastPage" => PageLink(Info.PageCount - 1),
+                _ => null,
+            },
+            _ => null,
+        };
+        return info ?? ActionLink(mupdf.mupdf.pdf_dict_gets(action, "Next"), pageIndex, depth + 1);
+    }
+
+    /// <summary>Страница назначения: явного ([страница /Fit]) или именованного.</summary>
+    private PdfLinkInfo? DestinationLink(PdfObj dest)
+    {
+        if (mupdf.mupdf.pdf_is_name(dest) != 0 || mupdf.mupdf.pdf_is_string(dest) != 0)
+            dest = mupdf.mupdf.pdf_lookup_dest(Pdf, dest);
+        if (mupdf.mupdf.pdf_is_dict(dest) != 0)
+            dest = mupdf.mupdf.pdf_dict_gets(dest, "D");
+        if (mupdf.mupdf.pdf_is_array(dest) == 0)
+            return null;
+        var target = mupdf.mupdf.pdf_array_get(dest, 0);
+        return PageLink(mupdf.mupdf.pdf_is_int(target) != 0
+            ? mupdf.mupdf.pdf_to_int(target)
+            : mupdf.mupdf.pdf_lookup_page_number(Pdf, target));
+    }
+
+    private PdfLinkInfo? PageLink(int page) => page >= 0 && page < Info.PageCount ? new PdfLinkInfo(null, page) : null;
 
     /// <summary>
     /// Назначение ссылки: страница документа или внешний адрес. Запуск файлов

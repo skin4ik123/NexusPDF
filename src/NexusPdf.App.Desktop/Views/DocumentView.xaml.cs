@@ -342,6 +342,12 @@ public partial class DocumentView : UserControl
         return false;
     }
 
+    /// <summary>Ссылка кнопки формы под щелчком (точки — для поля, DIU — для ссылки); null — там не кнопка-переход.</summary>
+    private NexusPdf.Pdf.Abstractions.PdfPageLink? IsButtonLink(PageViewModel page, double xPt, double yPt, Point position) =>
+        _vm!.FormFieldAt(page, xPt, yPt) is { Kind: NexusPdf.Pdf.Abstractions.PdfFormFieldKind.PushButton }
+            ? _vm.LinkAt(page, position.X, position.Y)
+            : null;
+
     private (PageViewModel Page, FrameworkElement Element)? FindPageAt(object originalSource)
     {
         if (originalSource is not DependencyObject source) return null;
@@ -584,6 +590,13 @@ public partial class DocumentView : UserControl
                 var xPt = formPos.X / formScale;
                 var yPt = formPos.Y / formScale;
                 var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+                // Кнопка с переходом («Далее», «На сайт») — ссылка и в этом режиме.
+                if (IsButtonLink(formPage, xPt, yPt, formPos) is { } buttonLink)
+                {
+                    _vm.ActivateLink(buttonLink);
+                    e.Handled = true;
+                    return;
+                }
                 // Пока поля страницы не прочитаны, решает движок: так первый
                 // щелчок после включения режима не промахивается.
                 if (!formPage.FormAreasLoaded || _vm.FormFieldAt(formPage, xPt, yPt) != null)
@@ -710,8 +723,9 @@ public partial class DocumentView : UserControl
             _vm.ClearObjectSelection();
 
             // Поле формы: заполнение включается само, и этот же щелчок ставит
-            // курсор в поле. Отдельно включать режим больше не нужно.
-            if (_vm.FormFieldAt(readPage, readPt.X, readPt.Y) != null)
+            // курсор в поле. Отдельно включать режим больше не нужно. Кнопка
+            // с переходом — ссылка: по ней переходят, а не начинают заполнять.
+            if (_vm.FormFieldAt(readPage, readPt.X, readPt.Y) != null && IsButtonLink(readPage, readPt.X, readPt.Y, readPos) == null)
             {
                 _ = _vm.FillFieldAtAsync(readPage, readPt.X, readPt.Y, VisualTreeHelper.GetDpi(this).DpiScaleX);
                 PagesList.Focus(); // клавиатура должна идти в поле
