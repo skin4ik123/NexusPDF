@@ -770,7 +770,8 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
             action = mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_dict_gets(widget, "AA"), "U");
         try
         {
-            return ActionLink(action, pageIndex, 0);
+            var visits = 0;
+            return ActionLink(action, pageIndex, ref visits, []);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -778,16 +779,17 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
         }
     }
 
-    private PdfLinkInfo? ActionLink(PdfObj action, int pageIndex, int depth)
+    private PdfLinkInfo? ActionLink(PdfObj action, int pageIndex, ref int visits, HashSet<int> seen)
     {
-        // Цепочка длиннее — замкнутая на себя.
-        if (depth > 32)
+        // Действия из файла: каждое — не больше раза (цепочка может замыкаться,
+        // а массивы — ссылаться друг на друга) и не больше 64 шагов всего.
+        if (++visits > 64 || (mupdf.mupdf.pdf_is_indirect(action) != 0 && !seen.Add(mupdf.mupdf.pdf_to_num(action))))
             return null;
         if (mupdf.mupdf.pdf_is_array(action) != 0)
         {
             for (var i = 0; i < mupdf.mupdf.pdf_array_len(action); i++)
             {
-                if (ActionLink(mupdf.mupdf.pdf_array_get(action, i), pageIndex, depth + 1) is { } found)
+                if (ActionLink(mupdf.mupdf.pdf_array_get(action, i), pageIndex, ref visits, seen) is { } found)
                     return found;
             }
             return null;
@@ -808,7 +810,7 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
             },
             _ => null,
         };
-        return info ?? ActionLink(mupdf.mupdf.pdf_dict_gets(action, "Next"), pageIndex, depth + 1);
+        return info ?? ActionLink(mupdf.mupdf.pdf_dict_gets(action, "Next"), pageIndex, ref visits, seen);
     }
 
     /// <summary>Страница назначения: явного ([страница /Fit]) или именованного.</summary>

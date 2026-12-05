@@ -722,21 +722,22 @@ internal sealed partial class MuPdfFormSession : IDisposable
     /// </summary>
     private void RunActions(FormWidget widget)
     {
-        var seen = new HashSet<long>();
-        RunAction(mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_dict_gets(widget.Obj, "AA"), "U"), seen);
-        RunAction(mupdf.mupdf.pdf_dict_gets(widget.Obj, "A"), seen);
+        var (seen, visits) = (new HashSet<long>(), 0);
+        RunAction(mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_dict_gets(widget.Obj, "AA"), "U"), seen, ref visits);
+        RunAction(mupdf.mupdf.pdf_dict_gets(widget.Obj, "A"), seen, ref visits);
     }
 
-    private void RunAction(PdfObj action, HashSet<long> seen)
+    private void RunAction(PdfObj action, HashSet<long> seen, ref int visits)
     {
-        // Цепочка, замкнутая на себя, проходится один раз.
-        if (MuPdfInterop.IsNull(action) || (mupdf.mupdf.pdf_is_indirect(action) != 0 && !seen.Add(Identity(action))) ||
-            seen.Count > 256)
+        // Действия из файла: каждое — не больше раза (цепочка может замыкаться,
+        // а массивы — ссылаться друг на друга) и не больше 64 шагов всего.
+        if (MuPdfInterop.IsNull(action) || ++visits > 64 ||
+            (mupdf.mupdf.pdf_is_indirect(action) != 0 && !seen.Add(Identity(action))))
             return;
         if (mupdf.mupdf.pdf_is_array(action) != 0)
         {
             for (var i = 0; i < mupdf.mupdf.pdf_array_len(action); i++)
-                RunAction(mupdf.mupdf.pdf_array_get(action, i), seen);
+                RunAction(mupdf.mupdf.pdf_array_get(action, i), seen, ref visits);
             return;
         }
         if (mupdf.mupdf.pdf_is_dict(action) == 0)
@@ -744,7 +745,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
         if (MuPdfInterop.NameOf(action, "S") == "ResetForm")
             ResetFields(mupdf.mupdf.pdf_dict_gets(action, "Fields"),
                 (mupdf.mupdf.pdf_to_int(mupdf.mupdf.pdf_dict_gets(action, "Flags")) & 1) != 0);
-        RunAction(mupdf.mupdf.pdf_dict_gets(action, "Next"), seen);
+        RunAction(mupdf.mupdf.pdf_dict_gets(action, "Next"), seen, ref visits);
     }
 
     /// <summary>
