@@ -8,6 +8,7 @@ internal sealed partial class MuPdfDocumentHandle
 {
     private MuPdfFormSession? _forms;
     private bool _formsProbed;
+    private bool? _exposedPasswords;
 
     /// <summary>Сессия формы создаётся при первой надобности; null — в документе нечего заполнять.</summary>
     private MuPdfFormSession? Forms
@@ -170,6 +171,11 @@ internal sealed partial class MuPdfDocumentHandle
     /// </summary>
     private void PrepareFormsForRender(MuPdfPage page)
     {
+        // Пароль из файла, вид которого строит MuPDF, буквами не показывается и
+        // при простом просмотре: звёздочки рисует сессия формы.
+        if (!_formsProbed && (_exposedPasswords ??=
+                MuPdfFormFields.FormType(Pdf) is 1 or 3 && MuPdfFormSession.ExposedPasswords(Pdf).Any()))
+            _ = Forms;
         if (_forms != null)
             _forms.UpdateLooks(page.Pdf);
         else

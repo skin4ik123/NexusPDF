@@ -292,6 +292,7 @@ public sealed class JintFormScriptRuntime : IFormScriptRuntime
         if (e.ChangeEx != null) data["changeEx"] = e.ChangeEx;
         if (e.SelStart >= 0) data["selStart"] = e.SelStart;
         if (e.SelEnd >= 0) data["selEnd"] = e.SelEnd;
+        if (e.Ids != null) data["ids"] = e.Ids;
         return JsonSerializer.Serialize(data);
     }
 
