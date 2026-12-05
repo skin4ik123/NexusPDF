@@ -103,7 +103,7 @@ qpdf, правка в редакторе без редактора) скрыва
 | O-05 | Экспорт в PNG/JPEG | `ExportImages` | Verified | тесты DPI и поворотов |
 | O-06 | Извлечение текста | `ExtractText` | Verified | тесты порядка страниц |
 | O-07 | PDF из изображений | `CreateFromImages` | Verified | тесты попиксельной заливки |
-| O-08 | Объединение | `MergePdfs` | Verified with limitations | закладки/формы/вложения не переносятся |
+| O-08 | Объединение | `MergePdfs` | Verified with limitations | закладки и вложения не переносятся; поля форм переносятся |
 | O-09 | Пакетная обработка | `ShowBatch` | Verified | ручной прогон, уникализация имён |
 | O-10 | Сравнение документов | `CompareDocuments` | Verified | тесты визуального и текстового diff |
 | O-11 | Свойства документа | `ShowProperties` | Verified | тесты метаданных и PDF/A |
