@@ -69,6 +69,8 @@ public sealed record FormScriptEvent(string Id, string Name)
     public int CommitKey { get; init; }
     public bool Shift { get; init; }
     public bool Modifier { get; init; }
+    /// <summary>Объекты, которых касается событие приложения (сброс формы).</summary>
+    public IReadOnlyList<string>? Ids { get; init; }
 }
 
 /// <summary>Что скрипт поменял у виджета. null — свойство не менялось.</summary>

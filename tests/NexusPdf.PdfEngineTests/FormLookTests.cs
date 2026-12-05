@@ -461,6 +461,39 @@ public sealed class FormLookTests : IAsyncLifetime
         Assert.Equal(Secret, await LiveValueAsync(doc));
     }
 
+    /// <summary>
+    /// Пароль, которого здесь не набирали, тоже виден только звёздочками:
+    /// записанный в файле без вида (вид строится при открытии) — и в режиме
+    /// заполнения, и при простом просмотре, — и вставший в поле по кнопке
+    /// «Очистить форму» из значения по умолчанию.
+    /// </summary>
+    [Theory]
+    [InlineData("stored")]
+    [InlineData("stored, only viewed")]
+    [InlineData("reset")]
+    public async Task A_Password_Not_Typed_Here_Is_Shown_Only_As_Stars(string how)
+    {
+        var path = how.StartsWith("stored", StringComparison.Ordinal)
+            ? WriteTwoFields($"/FT /Tx /Ff {Password} /T (pass) /F 4 /V ({Secret})", "/FT /Tx /T (other) /F 4",
+                "/NeedAppearances true")
+            : WriteTwoFields($"/FT /Tx /Ff {Password} /T (pass) /F 4 /DV ({Secret})",
+                "/FT /Btn /Ff 65536 /T (clear) /F 4 /A << /S /ResetForm >>");
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        if (how != "stored, only viewed")
+            Assert.True(await doc.InitFormsAsync(None));
+        if (how == "reset")
+        {
+            await doc.FormClickAsync(0, 0, FieldX, LowerY, None);
+            await doc.FormKillFocusAsync(None);
+        }
+
+        Assert.Equal(Secret, await LiveValueAsync(doc));
+        var (width, height) = await PaperInkAsync(doc, UpperY);
+        Assert.InRange(width, 28, 36);
+        Assert.InRange(height, 2, 5);
+        Assert.InRange(await InkWidthAsync(doc, UpperY), 28, 36);
+    }
+
     [Fact]
     public async Task A_Password_Is_Edited_As_Ordinary_Text()
     {

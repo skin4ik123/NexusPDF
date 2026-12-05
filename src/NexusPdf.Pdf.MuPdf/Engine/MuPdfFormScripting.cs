@@ -274,6 +274,24 @@ internal sealed class MuPdfFormScripting : IDisposable
         }
     }
 
+    /// <summary>
+    /// Поля сброшены к значениям по умолчанию (кнопкой «Очистить форму» без
+    /// скрипта): песочница узнаёт об этом так же, как от pdf.js, а исходные
+    /// значения, запомненные для этих полей, больше не их.
+    /// </summary>
+    public void Reset(IReadOnlySet<string> names)
+    {
+        foreach (var name in names)
+            _formatted.Remove(name);
+        if (_focused != null && names.Contains(_focused.Name))
+            _focusValue = ReadValue(_focused);
+        if (_runtime.IsStopped)
+            return;
+        var ids = _byId.Values.Where(o => names.Contains(o.Name)).Select(o => o.Id).ToList();
+        if (ids.Count > 0)
+            Run(new FormScriptEvent("app", "ResetForm") { Ids = ids }, applyFormatted: true);
+    }
+
     // ----- Применение ответов песочницы -----
 
     private void Apply(IEnumerable<FormScriptUpdate> updates, bool applyFormatted)

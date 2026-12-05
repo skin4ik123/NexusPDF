@@ -53,6 +53,28 @@ internal sealed partial class MuPdfFormSession : IDisposable
         _handle = handle;
         _doc = handle.Pdf;
         _formType = formType;
+        // Пароль из файла, вид которого строит MuPDF, он нарисовал бы буквами.
+        foreach (var widget in ExposedPasswords(_doc))
+            _touched.Add(widget.Name);
+    }
+
+    /// <summary>
+    /// Поля-пароли со значением, вид которых строит сам MuPDF — а он пишет
+    /// значение буквами: в файле вида нет или форма просит строить виды
+    /// заново (/NeedAppearances). Такие поля рисуются звёздочками.
+    /// </summary>
+    internal static IEnumerable<FormWidget> ExposedPasswords(PdfDocument doc)
+    {
+        var form = mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_trailer(doc), "Root"), "AcroForm");
+        var rebuilt = mupdf.mupdf.pdf_to_bool(mupdf.mupdf.pdf_dict_gets(form, "NeedAppearances")) != 0;
+        foreach (var widget in MuPdfFormFields.AllWidgets(doc))
+        {
+            if (!MuPdfFormFields.IsPassword(widget.Obj) || MuPdfFormFields.Value(widget.Obj).Length == 0)
+                continue;
+            var look = mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_dict_gets(widget.Obj, "AP"), "N");
+            if (rebuilt || mupdf.mupdf.pdf_is_stream(look) == 0)
+                yield return widget;
+        }
     }
 
     /// <summary>null — в документе нет AcroForm-полей, которые можно заполнять.</summary>
@@ -430,7 +452,10 @@ internal sealed partial class MuPdfFormSession : IDisposable
         if (widget.IsReadOnly)
             return kind;
         if (toggles || kind == PdfFormFieldKind.PushButton)
+        {
             _scripts?.Clicked(widget);
+            RunActions(widget);
+        }
         // Флажок меняется самим щелчком — его пару согласуем сразу.
         if (toggles)
             SyncPeers(widget.Name);
@@ -683,8 +708,91 @@ internal sealed partial class MuPdfFormSession : IDisposable
             Changed(widget);
         }
         _scripts?.Clicked(widget);
+        RunActions(widget);
         if (toggles)
             SyncPeers(widget.Name);
+    }
+
+    // ----- Действия кнопок -----
+
+    /// <summary>
+    /// Действия щелчка, которые не скрипты (скрипты — у песочницы): «Очистить
+    /// форму» (/ResetForm). Как у MuPDF и Acrobat: сначала действие отпускания
+    /// кнопки (/AA /U), затем основное (/A), каждое со своей цепочкой /Next.
+    /// </summary>
+    private void RunActions(FormWidget widget)
+    {
+        var seen = new HashSet<long>();
+        RunAction(mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_dict_gets(widget.Obj, "AA"), "U"), seen);
+        RunAction(mupdf.mupdf.pdf_dict_gets(widget.Obj, "A"), seen);
+    }
+
+    private void RunAction(PdfObj action, HashSet<long> seen)
+    {
+        // Цепочка, замкнутая на себя, проходится один раз.
+        if (MuPdfInterop.IsNull(action) || (mupdf.mupdf.pdf_is_indirect(action) != 0 && !seen.Add(Identity(action))) ||
+            seen.Count > 256)
+            return;
+        if (mupdf.mupdf.pdf_is_array(action) != 0)
+        {
+            for (var i = 0; i < mupdf.mupdf.pdf_array_len(action); i++)
+                RunAction(mupdf.mupdf.pdf_array_get(action, i), seen);
+            return;
+        }
+        if (mupdf.mupdf.pdf_is_dict(action) == 0)
+            return;
+        if (MuPdfInterop.NameOf(action, "S") == "ResetForm")
+            ResetFields(mupdf.mupdf.pdf_dict_gets(action, "Fields"),
+                (mupdf.mupdf.pdf_to_int(mupdf.mupdf.pdf_dict_gets(action, "Flags")) & 1) != 0);
+        RunAction(mupdf.mupdf.pdf_dict_gets(action, "Next"), seen);
+    }
+
+    /// <summary>
+    /// Поля — к значениям по умолчанию (/DV); у которых их нет — пустеют.
+    /// <paramref name="listed"/> — какие поля (полные имена или сами объекты
+    /// полей, вместе с их потомками); нет списка — все.
+    /// <paramref name="exclude"/> — наоборот, все, кроме перечисленных.
+    /// Поля выбираются здесь: MuPDF при «все, кроме» не сбрасывает ничего.
+    /// </summary>
+    private void ResetFields(PdfObj listed, bool exclude)
+    {
+        var names = new List<string>();
+        var count = mupdf.mupdf.pdf_is_array(listed) != 0 ? mupdf.mupdf.pdf_array_len(listed) : 0;
+        for (var i = 0; i < count; i++)
+        {
+            var entry = mupdf.mupdf.pdf_array_get(listed, i);
+            var name = mupdf.mupdf.pdf_is_string(entry) != 0 ? mupdf.mupdf.pdf_to_text_string(entry)
+                : mupdf.mupdf.pdf_is_dict(entry) != 0 ? MuPdfFormFields.FullName(entry)
+                : "";
+            if (name.Length > 0)
+                names.Add(name);
+        }
+        bool IsListed(string field) =>
+            names.Any(n => field == n || field.StartsWith(n + ".", StringComparison.Ordinal));
+
+        var reset = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var widget in MuPdfFormFields.AllWidgets(_doc).ToList())
+        {
+            var name = widget.Name;
+            if (name.Length == 0 || reset.Contains(name) ||
+                widget.Kind is PdfFormFieldKind.PushButton or PdfFormFieldKind.Signature or PdfFormFieldKind.Unknown ||
+                (mupdf.mupdf.pdf_is_array(listed) != 0 && IsListed(name) == exclude))
+                continue;
+            reset.Add(name);
+            var before = MuPdfFormFields.Value(widget.Obj);
+            mupdf.mupdf.pdf_field_reset(_doc, FieldHead(widget.Obj));
+            var value = MuPdfFormFields.Value(widget.Obj);
+            // Выбранные пункты списка (/I) — вслед за значением.
+            if (widget.Kind is PdfFormFieldKind.ComboBox or PdfFormFieldKind.ListBox)
+                MarkChosenOption(widget.Obj, value, -1);
+            // Вид поля теперь рисует MuPDF; набранного пароля в поле больше нет.
+            _touched.Add(name);
+            _typedPasswords.Remove(name);
+            Changed(widget, before != value);
+            SyncPeers(name);
+        }
+        if (reset.Count > 0)
+            _scripts?.Reset(reset);
     }
 
     /// <summary>Стрелка вверх или вниз в списке с фокусом: выбор — на соседний пункт.</summary>
