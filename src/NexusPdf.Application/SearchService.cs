@@ -10,7 +10,7 @@ public sealed record SearchMatch(int LogicalPageIndex, int CharIndex, int Length
 /// </summary>
 public sealed class SearchService
 {
-    private readonly ConcurrentDictionary<(Guid SourceId, int PageIndex, int Overlays), string> _textCache = new();
+    private readonly ConcurrentDictionary<(Guid SourceId, int PageIndex, int Overlays, long Fields), string> _textCache = new();
 
     public async Task<IReadOnlyList<SearchMatch>> SearchAsync(
         OpenedDocument document, string query, bool caseSensitive, CancellationToken ct)
@@ -32,7 +32,9 @@ public sealed class SearchService
             // добавленным текстом должна находиться поиском СРАЗУ, а не после
             // сохранения файла.
             var overlays = document.GetOverlaySignature(logicalIndex);
-            var key = (page.SourceId, page.SourcePageIndex, overlays);
+            // И отпечаток значений полей: вписанное в поле ищется сразу.
+            var fields = page.SourceId == document.PrimarySourceId ? document.PrimaryHandle.FormChangeStamp : 0;
+            var key = (page.SourceId, page.SourcePageIndex, overlays, fields);
             if (!_textCache.TryGetValue(key, out var text))
             {
                 var (handle, pageIndex) = await document
