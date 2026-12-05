@@ -1150,6 +1150,72 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     public Task FormPasteAsync(string text, double dpiScale) =>
         FormInputAsync(handle => handle.FormPasteAsync(text, CancellationToken.None), dpiScale);
 
+    /// <summary>Ctrl+A в поле с курсором — выделить весь его текст.</summary>
+    public Task FormSelectAllAsync(double dpiScale) =>
+        FormInputAsync(handle => handle.FormSelectAllAsync(CancellationToken.None), dpiScale);
+
+    /// <summary>Выделение в поле с курсором тянется к точке страницы (мышь с нажатой кнопкой).</summary>
+    public Task FormSelectToAsync(PageViewModel page, double xPt, double yPt, double dpiScale) =>
+        FormInputAsync(handle => handle.FormSelectToAsync(
+            page.PageRef.SourcePageIndex, page.PageRef.RotationOffset, xPt, yPt, CancellationToken.None), dpiScale);
+
+    /// <summary>Щелчок с Shift в поле с курсором тянет выделение от курсора; в другом месте — обычный щелчок.</summary>
+    public async Task FormShiftClickAsync(PageViewModel page, double xPt, double yPt, double dpiScale)
+    {
+        if (await IsInFocusedTextFieldAsync(page, xPt, yPt))
+            await FormSelectToAsync(page, xPt, yPt, dpiScale);
+        else
+            await FormClickAsync(page, xPt, yPt, dpiScale);
+    }
+
+    /// <summary>Двойной щелчок в поле с курсором выделяет слово; в другом месте — обычный щелчок.</summary>
+    public async Task FormDoubleClickAsync(PageViewModel page, double xPt, double yPt, double dpiScale)
+    {
+        if (await IsInFocusedTextFieldAsync(page, xPt, yPt))
+            await FormInputAsync(handle => handle.FormSelectWordAsync(
+                page.PageRef.SourcePageIndex, page.PageRef.RotationOffset, xPt, yPt, CancellationToken.None), dpiScale);
+        else
+            await FormClickAsync(page, xPt, yPt, dpiScale);
+    }
+
+    private async Task<bool> IsInFocusedTextFieldAsync(PageViewModel page, double xPt, double yPt) =>
+        IsFormMode && !IsBusy && ReferenceEquals(page, _formActivePage) &&
+        await Document.PrimaryHandle.GetFormFocusAreaAsync(page.PageRef.RotationOffset, CancellationToken.None)
+            is { Kind: NexusPdf.Pdf.Abstractions.PdfFormFieldKind.Text } area &&
+        area.Contains(xPt, yPt);
+
+    /// <summary>
+    /// Ctrl+C и Ctrl+X в поле с курсором: выделенный текст поля — в буфер
+    /// обмена, при вырезании он уходит из поля (только если буфер его принял).
+    /// В поле ничего не выделено — Ctrl+C копирует выделенное на странице.
+    /// Пароль не копируется.
+    /// </summary>
+    public async Task FormCopyAsync(bool cut, double dpiScale)
+    {
+        if (!IsFormMode || IsBusy || _formActivePage == null) return;
+        var text = await Document.PrimaryHandle.FormCopyAsync(cut: false, CancellationToken.None);
+        if (text == null)
+        {
+            if (!cut && HasSelection)
+                CopySelection();
+            return;
+        }
+        try
+        {
+            System.Windows.Clipboard.SetText(text.ReplaceLineEndings("\r\n"));
+            StatusText = Loc.F("CopiedChars", text.Length);
+        }
+        catch (Exception ex)
+        {
+            // Буфер обмена может быть занят другим процессом: тогда текст остаётся в поле.
+            Serilog.Log.Warning(ex, "Не удалось скопировать текст поля в буфер обмена");
+            StatusText = Loc.Get("CopyFailed");
+            return;
+        }
+        if (cut)
+            await FormInputAsync(handle => handle.FormCopyAsync(cut: true, CancellationToken.None), dpiScale);
+    }
+
     /// <summary>
     /// Клавиша или вставка — в поле с курсором. Документ становится изменённым,
     /// только если от неё изменилось значение поля: стрелки, Backspace в пустом
