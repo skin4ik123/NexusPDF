@@ -296,6 +296,8 @@ public partial class DocumentView : UserControl
             _dragPage.DragPreviewRect = null;
         _dragPage = null;
         _dragElement = null;
+        _formDragPage = null;
+        _formDragElement = null;
         // Незаконченный штрих не должен остаться висеть поверх страницы.
         if (_drawPage != null)
         {
@@ -311,7 +313,46 @@ public partial class DocumentView : UserControl
     private PageViewModel? _drawPage;
     private FrameworkElement? _drawElement;
 
+    // Протяжка выделения в поле формы: страница, её элемент, точка нажатия
+    // и последняя ещё не отправленная точка (мышь быстрее движка — лишние
+    // промежуточные точки пропускаются).
+    private PageViewModel? _formDragPage;
+    private FrameworkElement? _formDragElement;
+    private Point _formDragStart;
+    private bool _formDragMoved;
+    private Point? _formDragNext;
+    private bool _formDragBusy;
+
     private void OnPagesLostCapture(object sender, MouseEventArgs e) => ResetDrag();
+
+    private void EndFormDrag()
+    {
+        _formDragPage = null;
+        _formDragElement = null;
+        if (PagesList.IsMouseCaptured)
+            PagesList.ReleaseMouseCapture();
+    }
+
+    /// <summary>Точка протяжки — в поле; пока прежняя в работе, ждёт только последняя.</summary>
+    private async Task SendFormDragAsync(Point pt)
+    {
+        _formDragNext = pt;
+        if (_formDragBusy) return;
+        _formDragBusy = true;
+        try
+        {
+            while (_formDragNext is { } next && _formDragPage is { } page && _vm != null)
+            {
+                _formDragNext = null;
+                await _vm.FormSelectToAsync(page, next.X, next.Y, VisualTreeHelper.GetDpi(this).DpiScaleX);
+            }
+        }
+        finally
+        {
+            _formDragBusy = false;
+            _formDragNext = null;
+        }
+    }
 
     private void UpdatePlacementCursor() =>
         PagesList.Cursor = _vm?.PendingOverlay != null || _vm?.IsDrawing == true
@@ -602,7 +643,23 @@ public partial class DocumentView : UserControl
                 if (!formPage.FormAreasLoaded || _vm.FormFieldAt(formPage, xPt, yPt) != null)
                 {
                     _ = _vm.EnsureFormAreasAsync(formPage);
-                    _ = _vm.FormClickAsync(formPage, xPt, yPt, dpi);
+                    // Двойной щелчок по слову поля выделяет слово, щелчок с
+                    // Shift тянет выделение от курсора, протяжка мышью — тоже.
+                    if (e.ClickCount == 2)
+                        _ = _vm.FormDoubleClickAsync(formPage, xPt, yPt, dpi);
+                    else if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0)
+                        _ = _vm.FormShiftClickAsync(formPage, xPt, yPt, dpi);
+                    else
+                        _ = _vm.FormClickAsync(formPage, xPt, yPt, dpi);
+                    if (e.ClickCount == 1 &&
+                        _vm.FormFieldAt(formPage, xPt, yPt) is { Kind: NexusPdf.Pdf.Abstractions.PdfFormFieldKind.Text })
+                    {
+                        _formDragPage = formPage;
+                        _formDragElement = formElement;
+                        _formDragStart = formPos;
+                        _formDragMoved = false;
+                        PagesList.CaptureMouse();
+                    }
                     PagesList.Focus(); // клавиатура должна идти в поле
                     e.Handled = true;
                     return;
@@ -932,6 +989,26 @@ public partial class DocumentView : UserControl
             return;
         }
 
+        // Протяжка выделения в поле формы: точка за точкой, не чаще, чем
+        // движок успевает. Пока мышь не сдвинулась дальше дрожания руки —
+        // это щелчок, а не протяжка.
+        if (_formDragPage != null && _formDragElement != null && _vm != null)
+        {
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                EndFormDrag();
+                return;
+            }
+            var formPos = e.GetPosition(_formDragElement);
+            _formDragMoved |= Math.Abs(formPos.X - _formDragStart.X) >= SystemParameters.MinimumHorizontalDragDistance ||
+                              Math.Abs(formPos.Y - _formDragStart.Y) >= SystemParameters.MinimumVerticalDragDistance;
+            var formScale = _formDragPage.DisplayScale;
+            if (_formDragMoved && formScale > 0)
+                _ = SendFormDragAsync(new Point(formPos.X / formScale, formPos.Y / formScale));
+            e.Handled = true;
+            return;
+        }
+
         // Протяжка выделения текста.
         if (_selectionPage != null && _selectionElement != null && _vm != null)
         {
@@ -1077,6 +1154,13 @@ public partial class DocumentView : UserControl
 
     private void OnPagesPreviewMouseUp(object sender, MouseButtonEventArgs e)
     {
+        if (_formDragPage != null)
+        {
+            EndFormDrag();
+            e.Handled = true;
+            return;
+        }
+
         if (_panning)
         {
             EndPan();
@@ -1886,6 +1970,17 @@ public partial class DocumentView : UserControl
     {
         if (_vm == null) return;
 
+        // В поле с курсором Ctrl+A, Ctrl+C и Ctrl+X — для текста поля; если в
+        // поле ничего не выделено, Ctrl+C копирует выделенное на странице.
+        if (_vm is { IsFormMode: true, HasActiveFormPage: true } && Keyboard.Modifiers == ModifierKeys.Control &&
+            e.Key is Key.A or Key.C or Key.X)
+        {
+            var formDpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            _ = e.Key == Key.A ? _vm.FormSelectAllAsync(formDpi) : _vm.FormCopyAsync(e.Key == Key.X, formDpi);
+            e.Handled = true;
+            return;
+        }
+
         // Копирование и выделение всей страницы работают в обычном просмотре.
         if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control)
         {
@@ -1987,6 +2082,8 @@ public partial class DocumentView : UserControl
         var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         if (_comboPopupEditable && e.Key is Key.Back or Key.Delete)
             CloseComboPopup();
+        // Shift со стрелками, Home и End выделяет текст поля.
+        var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         // Вставка из буфера обмена: Ctrl+V и Shift+Insert.
         if ((e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control) ||
             (e.Key == Key.Insert && Keyboard.Modifiers == ModifierKeys.Shift))
@@ -2009,17 +2106,17 @@ public partial class DocumentView : UserControl
                 e.Handled = true;
                 break;
             case Key.Up:
-                _ = _vm.FormKeyAsync(0x26, dpi);
+                _ = _vm.FormKeyAsync(0x26, dpi, shift);
                 e.Handled = true;
                 break;
             case Key.Down:
-                _ = _vm.FormKeyAsync(0x28, dpi);
+                _ = _vm.FormKeyAsync(0x28, dpi, shift);
                 e.Handled = true;
                 break;
             case Key.Tab:
                 // Tab — к следующему полю, Shift+Tab — к предыдущему, как в
                 // любой анкете. Без перехвата WPF увёл бы фокус из документа.
-                _ = _vm.FormKeyAsync(0x09, dpi, (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
+                _ = _vm.FormKeyAsync(0x09, dpi, shift);
                 e.Handled = true;
                 break;
             case Key.Back:
@@ -2031,19 +2128,19 @@ public partial class DocumentView : UserControl
                 e.Handled = true;
                 break;
             case Key.Left:
-                _ = _vm.FormKeyAsync(0x25, dpi);
+                _ = _vm.FormKeyAsync(0x25, dpi, shift);
                 e.Handled = true;
                 break;
             case Key.Right:
-                _ = _vm.FormKeyAsync(0x27, dpi);
+                _ = _vm.FormKeyAsync(0x27, dpi, shift);
                 e.Handled = true;
                 break;
             case Key.Home:
-                _ = _vm.FormKeyAsync(0x24, dpi);
+                _ = _vm.FormKeyAsync(0x24, dpi, shift);
                 e.Handled = true;
                 break;
             case Key.End:
-                _ = _vm.FormKeyAsync(0x23, dpi);
+                _ = _vm.FormKeyAsync(0x23, dpi, shift);
                 e.Handled = true;
                 break;
         }
