@@ -519,8 +519,20 @@ public sealed class FormLookTests : IAsyncLifetime
             await _engine.ComposeAsync([new ComposedPage(doc, 0, 0, [])], assembled, None);
         }
 
-        Assert.Null(FieldText(assembled, "V"));
+        // Поле уезжает со страницей, набранное в нём — нет.
+        Assert.Equal("pass", WidgetText(assembled, "T"));
+        Assert.Null(WidgetText(assembled, "V"));
         Assert.DoesNotContain(Secret, Everything(assembled));
+    }
+
+    /// <summary>Запись первого виджета первой страницы — текстом; null — записи нет.</summary>
+    private static string? WidgetText(string path, string key)
+    {
+        using var doc = mupdf.mupdf.pdf_open_document(path);
+        var widget = mupdf.mupdf.pdf_array_get(
+            mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_lookup_page_obj(doc, 0), "Annots"), 0);
+        var value = mupdf.mupdf.pdf_dict_gets(widget, key);
+        return mupdf.mupdf.pdf_is_string(value) != 0 ? mupdf.mupdf.pdf_to_text_string(value) : null;
     }
 
     // ----- Поле для подписи -----
