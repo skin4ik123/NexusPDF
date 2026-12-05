@@ -115,6 +115,9 @@ public sealed class PrintContentTests : IAsyncLifetime
     [InlineData("/Subtype /Square", false)]
     [InlineData("/Subtype /Widget /FT /Tx /T (field)", true)]
     [InlineData("/Subtype /Widget /FT /Tx /T (field)", false)]
+    // Значок вложения MuPDF сам не печатает ни при каком флаге.
+    [InlineData("/Subtype /FileAttachment /Name /PushPin", true)]
+    [InlineData("/Subtype /FileAttachment /Name /PushPin", false)]
     public async Task What_Is_Meant_For_Paper_Only_Is_Printed_And_Not_Shown(string kind, bool onlyPrintable)
     {
         var path = RawPdf.Write(
@@ -141,17 +144,19 @@ public sealed class PrintContentTests : IAsyncLifetime
     /// слое: раньше аннотации шли на бумагу по экранному правилу.
     /// </summary>
     [Theory]
-    [InlineData("/View << /ViewState /ON >> /Print << /PrintState /OFF >>", true, false)]
-    [InlineData("/View << /ViewState /OFF >> /Print << /PrintState /ON >>", false, true)]
+    [InlineData("/Square", "/View << /ViewState /ON >> /Print << /PrintState /OFF >>", true, false)]
+    [InlineData("/Square", "/View << /ViewState /OFF >> /Print << /PrintState /ON >>", false, true)]
+    [InlineData("/FileAttachment", "/View << /ViewState /ON >> /Print << /PrintState /OFF >>", true, false)]
+    [InlineData("/FileAttachment", "/View << /ViewState /OFF >> /Print << /PrintState /ON >>", false, true)]
     public async Task A_Layer_With_Its_Own_Rule_For_Printing_Follows_It_On_Paper(
-        string usage, bool onScreen, bool onPaper)
+        string subtype, string usage, bool onScreen, bool onPaper)
     {
         var path = RawPdf.Write(
             "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [6 0 R] /D << /Order [6 0 R] " +
             "/AS [<< /Event /View /OCGs [6 0 R] /Category [/View] >> << /Event /Print /OCGs [6 0 R] /Category [/Print] >>] >> >> >>",
             "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 300 300] >>",
             "<< /Type /Page /Parent 2 0 R /Resources << >> /Annots [4 0 R] >>",
-            "<< /Type /Annot /Subtype /Square /Rect [20 220 80 280] /F 4 /OC 6 0 R /AP << /N 5 0 R >> >>",
+            $"<< /Type /Annot /Subtype {subtype} /Rect [20 220 80 280] /F 4 /OC 6 0 R /AP << /N 5 0 R >> >>",
             RawPdf.Form("0 0 0 rg 0 0 60 60 re f", "[0 0 60 60]"),
             $"<< /Type /OCG /Name (Draft) /Usage << {usage} >> >>");
         await using var handle = await _engine.OpenAsync(path, null, CancellationToken.None);

@@ -19,7 +19,7 @@ namespace NexusPdf.Pdf.MuPdf.Engine;
 /// </summary>
 internal sealed class MuPdfAnnotationLooks : IDisposable
 {
-    private const int AnnotFlagInvisible = 1;
+    private const int AnnotFlagInvisible = 1, AnnotFlagHidden = 1 << 1;
 
     private readonly PdfDocument _doc;
     private readonly MuPdfPage _page;
@@ -84,6 +84,14 @@ internal sealed class MuPdfAnnotationLooks : IDisposable
                 (MuPdfInterop.IsNull(mupdf.mupdf.pdf_dict_get_inheritable(obj, MuPdfInterop.Name("FT"))) ||
                  MuPdfInterop.IsNull(mupdf.mupdf.pdf_dict_get_inheritable(obj, MuPdfInterop.Name("T")))))
                 return;
+            // Значок вложения MuPDF не печатает ни при каком флаге
+            // (pdf_should_print_annot), а по спецификации флаг «печатать»
+            // относится к любой пометке.
+            if (usage == "Print" && mupdf.mupdf.pdf_annot_type(annot) == pdf_annot_type.PDF_ANNOT_FILE_ATTACHMENT)
+            {
+                RunLook(annot, obj, usage);
+                return;
+            }
 
             using var cookie = new FzCookie();
             // Обёртка не принимает null вместо состояния графики: «нет состояния» — пустой объект.
@@ -111,6 +119,36 @@ internal sealed class MuPdfAnnotationLooks : IDisposable
             if (!fromFile)
                 mupdf.mupdf.pdf_annot_pop_local_xref(annot);
         }
+    }
+
+    /// <summary>
+    /// Вид аннотации — так же, как его выводит pdf_process_annot: в рамку
+    /// аннотации и в её слое (/OC), — но без отбора по типу.
+    /// </summary>
+    private void RunLook(PdfAnnot annot, PdfObj obj, string usage)
+    {
+        if ((mupdf.mupdf.pdf_annot_flags(annot) & (AnnotFlagInvisible | AnnotFlagHidden)) != 0)
+            return;
+        var look = mupdf.mupdf.pdf_annot_ap(annot);
+        if (MuPdfInterop.IsNull(look))
+            return;
+        var m = mupdf.mupdf.pdf_annot_transform(annot);
+        var resources = mupdf.mupdf.pdf_new_dict(_doc, 2);
+        var xobjects = mupdf.mupdf.pdf_new_dict(_doc, 1);
+        mupdf.mupdf.pdf_dict_puts(xobjects, "Look", look);
+        mupdf.mupdf.pdf_dict_puts(resources, "XObject", xobjects);
+        var drawing = "q " + string.Join(' ', new[] { m.a, m.b, m.c, m.d, m.e, m.f }.Select(v => MuPdfContent.Num(v))) +
+                      " cm /Look Do Q";
+        var layer = mupdf.mupdf.pdf_dict_gets(obj, "OC");
+        if (!MuPdfInterop.IsNull(layer))
+        {
+            var properties = mupdf.mupdf.pdf_new_dict(_doc, 1);
+            mupdf.mupdf.pdf_dict_puts(properties, "Layer", layer);
+            mupdf.mupdf.pdf_dict_puts(resources, "Properties", properties);
+            drawing = "/OC /Layer BDC " + drawing + " EMC";
+        }
+        using var cookie = new FzCookie();
+        MuPdfContent.Run(_doc, resources, Encoding.ASCII.GetBytes(drawing), _device, _userToDevice, usage, cookie);
     }
 
     /// <summary>
