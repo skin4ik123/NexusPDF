@@ -126,6 +126,26 @@ public sealed class ParagraphReplacementTests : IAsyncLifetime
         Assert.Empty((await LayoutAsync(saved)).Lines);
     }
 
+    /// <summary>
+    /// Строка абзаца внутри метки «настоящий текст» (/ActualText): программы
+    /// читают такую строку по метке. Абзац заменили — прежние слова из метки
+    /// не должны находиться поиском там, где их больше нет.
+    /// </summary>
+    [Fact]
+    public async Task A_Replaced_Paragraph_Leaves_No_Old_Words_In_A_Mark_Around_Its_Line()
+    {
+        var source = Source(ThreeParagraphs.Replace(
+            "(with its second line) Tj",
+            "/Span << /ActualText (with its second line) >> BDC (with its second line) Tj EMC"));
+        var middle = await MiddleAsync(source);
+
+        var saved = await ComposeAsync(source, Replace(middle, "Replaced middle text"));
+
+        var text = Flat(await PageTextAsync(saved));
+        Assert.Contains("Replaced middle text", text);
+        Assert.DoesNotContain("second line", text);
+    }
+
     [Fact]
     public async Task Deleted_Paragraph_Leaves_Nothing()
     {
