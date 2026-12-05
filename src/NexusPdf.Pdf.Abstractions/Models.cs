@@ -124,7 +124,6 @@ public sealed record PdfTextObject(
     double YPt,
     double WidthPt,
     double HeightPt,
-    bool PageHasGradients = false,
     bool Bold = false,
     bool Italic = false,
     bool Invisible = false)
@@ -132,10 +131,9 @@ public sealed record PdfTextObject(
     /// <summary>
     /// Можно ли сохранить правку этой строки на месте. Ложь для текста внутри
     /// Form XObject: найти его получается, а записать изменение обратно в
-    /// файл — нет. Ложь и на странице с объектами-градиентами: перезапись
-    /// содержимого страницы их бы потеряла — такая строка правится стиранием.
+    /// файл — нет.
     /// </summary>
-    public bool CanEdit => ObjectPath.Count == 1 && !PageHasGradients;
+    public bool CanEdit => ObjectPath.Count == 1;
 }
 
 /// <summary>
