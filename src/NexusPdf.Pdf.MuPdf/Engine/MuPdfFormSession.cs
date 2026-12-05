@@ -26,6 +26,8 @@ internal sealed partial class MuPdfFormSession : IDisposable
     private readonly PdfDocument _doc;
     private readonly int _formType;
     private readonly HashSet<int> _dirtyPages = new();
+    // Страницы, вид полей которых изменился, а окно об этом ещё не спросило.
+    private readonly HashSet<int> _changedPages = new();
     // Виджеты по полному имени поля: в большой анкете общее поле (номер
     // документа внизу каждой страницы) — сотня виджетов, и полный перебор
     // документа на каждое из них превращал уход из поля в секунды ожидания.
@@ -250,7 +252,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
     internal void SetAnnotFlags(FormWidget widget, int flags)
     {
         mupdf.mupdf.pdf_dict_puts(widget.Obj, "F", mupdf.mupdf.pdf_new_int(flags));
-        _dirtyPages.Add(widget.Page);
+        Touch(widget.Page);
     }
 
     /// <summary>Объект поля, которому принадлежат /V и /Ff (первый предок с /T).</summary>
@@ -276,7 +278,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
         ChangeStamp++;
         foreach (var w in WidgetsOf(widget.Name))
         {
-            _dirtyPages.Add(w.Page);
+            Touch(w.Page);
             if (isNewValue)
                 DropFormatting(w.Obj);
         }
@@ -296,10 +298,25 @@ internal sealed partial class MuPdfFormSession : IDisposable
             mupdf.mupdf.pdf_dict_dels(obj, "RV");
     }
 
+    /// <summary>Вид полей страницы изменился: его пересобрать, а окну — перерисовать страницу.</summary>
+    private void Touch(int page)
+    {
+        _dirtyPages.Add(page);
+        _changedPages.Add(page);
+    }
+
+    /// <summary>Страницы, вид полей которых изменился с прошлого такого вопроса, по возрастанию.</summary>
+    public IReadOnlyList<int> TakeChangedPages()
+    {
+        var pages = _changedPages.Order().ToList();
+        _changedPages.Clear();
+        return pages;
+    }
+
     private void MarkPages(string fieldName)
     {
         foreach (var w in WidgetsOf(fieldName))
-            _dirtyPages.Add(w.Page);
+            Touch(w.Page);
     }
 
     /// <summary>Все виджеты поля (поле может стоять на нескольких страницах).</summary>
@@ -475,8 +492,15 @@ internal sealed partial class MuPdfFormSession : IDisposable
 
     public void Char(char character)
     {
-        if (!AllowsInput || _focus is not { } widget || !_editing || widget.IsReadOnly || IsLocked(widget))
+        if (!AllowsInput || _focus is not { } widget || widget.IsReadOnly || IsLocked(widget))
             return;
+        if (!_editing)
+        {
+            // Пробел на флажке, переключателе или кнопке — то же, что щелчок по ним.
+            if (character == ' ')
+                Press(widget);
+            return;
+        }
         // Знак из двух половин приходит по половине, а в текст идёт целиком:
         // половина в значении поля — это испорченный знак.
         var half = _half;
@@ -594,6 +618,11 @@ internal sealed partial class MuPdfFormSession : IDisposable
             MoveFocus(widget, shift ? -1 : 1);
             return;
         }
+        if (virtualKeyCode is VkUp or VkDown && widget.Kind is PdfFormFieldKind.ComboBox or PdfFormFieldKind.ListBox)
+        {
+            StepChoice(widget, virtualKeyCode == VkUp ? -1 : 1);
+            return;
+        }
         if (!_editing) return;
         switch (virtualKeyCode)
         {
@@ -612,15 +641,88 @@ internal sealed partial class MuPdfFormSession : IDisposable
         }
     }
 
-    /// <summary>Tab — к следующему полю страницы (по кругу), Shift+Tab — к предыдущему.</summary>
+    /// <summary>
+    /// Tab — к следующему полю, Shift+Tab — к предыдущему. За последним полем
+    /// страницы идёт первое поле следующей страницы с полями, за последним
+    /// полем документа — снова первое: анкету в несколько страниц проходят
+    /// без мыши.
+    /// </summary>
     private void MoveFocus(FormWidget from, int step)
     {
         var order = MuPdfFormFields.TabOrder(_doc, from.Page);
-        if (order.Count == 0) return;
         var index = order.FindIndex(w => w.SameAs(from));
-        var next = order[((index < 0 ? (step > 0 ? -1 : 0) : index) + step + order.Count) % order.Count];
+        var next = (index < 0 ? (step > 0 ? -1 : 0) : index) + step;
+        var target = next >= 0 && next < order.Count ? order[next] : OnNextPage(from.Page, step);
+        if (target == null) return;
         KillFocus();
-        Focus(next, at: null);
+        Focus(target, at: null);
+    }
+
+    /// <summary>Ближайшее по ходу поле другой страницы; страниц с полями больше нет — крайнее поле этой же.</summary>
+    private FormWidget? OnNextPage(int page, int step)
+    {
+        var pages = mupdf.mupdf.pdf_count_pages(_doc);
+        for (var i = 1; i <= pages; i++)
+        {
+            var order = MuPdfFormFields.TabOrder(_doc, ((page + step * i) % pages + pages) % pages);
+            if (order.Count > 0)
+                return step > 0 ? order[0] : order[^1];
+        }
+        return null;
+    }
+
+    /// <summary>Пробел на флажке, переключателе или кнопке с фокусом — то же, что щелчок по ним.</summary>
+    private void Press(FormWidget widget)
+    {
+        var toggles = widget.Kind is PdfFormFieldKind.CheckBox or PdfFormFieldKind.RadioButton;
+        if (!toggles && widget.Kind != PdfFormFieldKind.PushButton)
+            return;
+        if (toggles)
+        {
+            WithAnnot(widget, annot => mupdf.mupdf.pdf_toggle_widget(annot));
+            Changed(widget);
+        }
+        _scripts?.Clicked(widget);
+        if (toggles)
+            SyncPeers(widget.Name);
+    }
+
+    /// <summary>Стрелка вверх или вниз в списке с фокусом: выбор — на соседний пункт.</summary>
+    private void StepChoice(FormWidget widget, int step)
+    {
+        if (widget.IsReadOnly || IsLocked(widget))
+            return;
+        var exports = MuPdfFormFields.OptionExports(widget.Obj);
+        if (exports.Count == 0)
+            return;
+        var value = MuPdfFormFields.Value(widget.Obj);
+        var chosen = MuPdfFormFields.SelectedOption(widget.Obj, value);
+        if (chosen < 0)
+            chosen = MuPdfFormFields.OptionLabels(widget.Obj).IndexOf(value);
+        // Ничего не выбрано — стрелка вниз выбирает первый пункт, вверх — последний.
+        var next = chosen < 0 ? (step > 0 ? 0 : exports.Count - 1) : Math.Clamp(chosen + step, 0, exports.Count - 1);
+        if (next == chosen)
+            return;
+        SetFieldValue(widget, exports[next], next);
+        _scripts?.ChoiceSelected(widget);
+        SyncPeers(widget.Name);
+        if (_editing)
+        {
+            _text = EditText(widget);
+            _caret = _text.Length;
+        }
+    }
+
+    /// <summary>Страница поля с фокусом; null — фокуса нет.</summary>
+    public int? FocusPage => _focus?.Page;
+
+    /// <summary>Поле с фокусом: рамка на его странице в отображаемых пунктах; null — фокуса нет.</summary>
+    public PdfFormFieldArea? FocusArea(int extraQuarterTurns)
+    {
+        if (_focus is not { } widget)
+            return null;
+        var (left, top, width, height) = Displayed(widget.Page, extraQuarterTurns, widget.Rect);
+        return new PdfFormFieldArea(left, top, width, height, widget.Kind, widget.IsReadOnly || IsLocked(widget));
     }
 
     // ----- Списки -----
@@ -802,15 +904,34 @@ internal sealed partial class MuPdfFormSession : IDisposable
         }
     }
 
-    /// <summary>Курсор ввода в поле с фокусом (только экран).</summary>
+    /// <summary>Цвет рамки вокруг поля с фокусом, в котором нет курсора.</summary>
+    private const uint FocusRgb = 0x2B6CD9;
+
+    /// <summary>
+    /// Курсор ввода в поле с фокусом (только экран). Там, где курсора нет —
+    /// на флажке, переключателе, кнопке, в списке, в поле «только чтение», —
+    /// поле обводится рамкой: иначе после Tab не видно, где фокус.
+    /// </summary>
     public void DrawCaret(MuPdfPage page, FzPixmap pixmap, Affine pageToPixels)
     {
-        if (_focus is not { } widget || !_editing || widget.Page != page.Index || widget.IsReadOnly || IsLocked(widget))
-            return;
-        if (CaretGeometry(widget) is not var (x, top, bottom))
+        if (_focus is not { } widget || widget.Page != page.Index)
             return;
         var toPixels = page.UserToPage.Then(pageToPixels);
         var scale = Math.Sqrt(Math.Abs(toPixels.A * toPixels.D - toPixels.B * toPixels.C));
+        if (!_editing || widget.IsReadOnly || IsLocked(widget))
+        {
+            var (fx0, fy0, fx1, fy1) = widget.Rect;
+            var (fl, ft, fr, fb) = toPixels.ApplyRect(fx0, fy0, fx1, fy1);
+            // Линия в пункт толщиной, но не тоньше пикселя.
+            var line = Math.Max(0.5, scale * 0.5);
+            Blend(pixmap, fl - line, ft - line, fr + line, ft + line, FocusRgb, 255);
+            Blend(pixmap, fl - line, fb - line, fr + line, fb + line, FocusRgb, 255);
+            Blend(pixmap, fl - line, ft + line, fl + line, fb - line, FocusRgb, 255);
+            Blend(pixmap, fr - line, ft + line, fr + line, fb - line, FocusRgb, 255);
+            return;
+        }
+        if (CaretGeometry(widget) is not var (x, top, bottom))
+            return;
         var (ax, ay) = toPixels.Apply(x, top);
         var (bx, by) = toPixels.Apply(x, bottom);
         var half = Math.Max(0.5, scale * 0.35);

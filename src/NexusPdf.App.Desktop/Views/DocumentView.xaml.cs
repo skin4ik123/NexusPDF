@@ -47,6 +47,7 @@ public partial class DocumentView : UserControl
             _vm.ScrollToPageRequested -= OnScrollToPage;
             _vm.PropertyChanged -= OnVmPropertyChanged;
             _vm.FormComboRequested -= OnFormComboRequested;
+            _vm.FormFocusMoved -= OnFormFocusMoved;
             _vm.ExternalLinkRequested -= OnExternalLinkRequested;
             _vm.FormScriptMessageRequested -= OnFormScriptMessage;
             _vm.InlineEditRequested -= OnInlineEditRequested;
@@ -65,6 +66,7 @@ public partial class DocumentView : UserControl
             _vm.ScrollToPageRequested += OnScrollToPage;
             _vm.PropertyChanged += OnVmPropertyChanged;
             _vm.FormComboRequested += OnFormComboRequested;
+            _vm.FormFocusMoved += OnFormFocusMoved;
             _vm.ExternalLinkRequested += OnExternalLinkRequested;
             _vm.FormScriptMessageRequested += OnFormScriptMessage;
             _vm.InlineEditRequested += OnInlineEditRequested;
@@ -157,6 +159,47 @@ public partial class DocumentView : UserControl
 
     private System.Windows.Controls.Primitives.Popup? _comboPopup;
     private bool _comboPopupEditable; // в список можно вписать своё: набор закрывает подсказку
+
+    /// <summary>
+    /// Фокус перешёл к полю по Tab. Если поле видно не целиком — оно ниже,
+    /// выше или на другой странице, — документ прокручивается к нему.
+    /// </summary>
+    private void OnFormFocusMoved(object? sender, DocumentViewModel.FormFocusMove move)
+    {
+        HookScroller();
+        if (_vm == null || _scroller == null || _vm.IsOrganizeMode) return;
+        if (FindPageElement(move.Page) is not { } element) return;
+        var scale = move.Page.DisplayScale;
+        var field = new Rect(move.Area.XPt * scale, move.Area.YPt * scale,
+            move.Area.WidthPt * scale, move.Area.HeightPt * scale);
+        Rect shown;
+        try
+        {
+            shown = element.TransformToAncestor(_scroller).TransformBounds(field);
+        }
+        catch (InvalidOperationException)
+        {
+            return; // страница уже не на экране: список пересобрался
+        }
+        const double margin = 24;
+        var down = Shift(shown.Top, shown.Bottom, _scroller.ViewportHeight);
+        var right = Shift(shown.Left, shown.Right, _scroller.ViewportWidth);
+        if (down != 0)
+        {
+            _explicitScrolls++;
+            _scroller.ScrollToVerticalOffset(_scroller.VerticalOffset + down);
+        }
+        if (right != 0)
+            _scroller.ScrollToHorizontalOffset(_scroller.HorizontalOffset + right);
+
+        // На сколько прокрутить, чтобы отрезок оказался в окне с отступом;
+        // отрезок длиннее окна показывается с начала.
+        static double Shift(double start, double end, double viewport)
+        {
+            if (start < margin) return start - margin;
+            return end > viewport - margin ? Math.Min(start - margin, end - (viewport - margin)) : 0;
+        }
+    }
 
     private void OnFormComboRequested(object? sender, DocumentViewModel.FormComboRequest request)
     {

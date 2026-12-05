@@ -356,6 +356,22 @@ public interface IPdfDocumentHandle : IAsyncDisposable
     Task FormKillFocusAsync(CancellationToken ct);
 
     /// <summary>
+    /// Страница поля с фокусом; null — фокуса нет. Tab переводит фокус и на
+    /// другую страницу: по ответу окно узнаёт, какую страницу показать.
+    /// </summary>
+    Task<int?> GetFormFocusPageAsync(CancellationToken ct);
+
+    /// <summary>Поле с фокусом: его рамка на странице в отображаемых пунктах; null — фокуса нет.</summary>
+    Task<PdfFormFieldArea?> GetFormFocusAreaAsync(int extraQuarterTurns, CancellationToken ct);
+
+    /// <summary>
+    /// Страницы, на которых с прошлого такого вопроса изменился вид полей, по
+    /// возрастанию. Меняется не только страница с курсором: то же поле может
+    /// стоять и на других страницах, а расчёт меняет поля где угодно.
+    /// </summary>
+    Task<IReadOnlyList<int>> TakeFormChangedPagesAsync(CancellationToken ct);
+
+    /// <summary>
     /// Действие формы «перед сохранением» (/AA /WS): скрипт может дописать
     /// поля (дату, отметку о программе). Вызывать до того, как сохранение
     /// запоминает состояние полей; повторный вызов без новых правок ничего не делает.

@@ -1143,7 +1143,8 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         FormInputAsync(handle => handle.FormCharAsync(character, CancellationToken.None), dpiScale);
 
     public Task FormKeyAsync(int virtualKey, double dpiScale, bool shift = false) =>
-        FormInputAsync(handle => handle.FormKeyDownAsync(virtualKey, shift, CancellationToken.None), dpiScale);
+        FormInputAsync(handle => handle.FormKeyDownAsync(virtualKey, shift, CancellationToken.None), dpiScale,
+            movesFocus: virtualKey == 0x09);
 
     /// <summary>Текст из буфера обмена — в поле с курсором.</summary>
     public Task FormPasteAsync(string text, double dpiScale) =>
@@ -1155,7 +1156,8 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     /// поле и отклонённый полем знак его не меняют, а Tab, уводя из поля с
     /// расчётом, меняет.
     /// </summary>
-    private async Task FormInputAsync(Func<NexusPdf.Pdf.Abstractions.IPdfDocumentHandle, Task> input, double dpiScale)
+    private async Task FormInputAsync(
+        Func<NexusPdf.Pdf.Abstractions.IPdfDocumentHandle, Task> input, double dpiScale, bool movesFocus = false)
     {
         if (!IsFormMode || IsBusy || _formActivePage is not { } page) return;
         var handle = Document.PrimaryHandle;
@@ -1164,6 +1166,41 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         if (handle.FormChangeStamp != before)
             MarkFormModified();
         await RefreshFormPageAsync(page, dpiScale);
+        if (movesFocus)
+            await FollowFormFocusAsync(page, dpiScale);
+    }
+
+    /// <summary>Фокус перешёл к полю по Tab: окну — показать это поле.</summary>
+    public sealed record FormFocusMove(PageViewModel Page, NexusPdf.Pdf.Abstractions.PdfFormFieldArea Area);
+
+    public event EventHandler<FormFocusMove>? FormFocusMoved;
+
+    /// <summary>
+    /// Tab ведёт по полям всего документа: фокус мог уйти на другую страницу.
+    /// Клавиатура переходит к ней, а окно прокручивается к полю с фокусом.
+    /// </summary>
+    private async Task FollowFormFocusAsync(PageViewModel from, double dpiScale)
+    {
+        var handle = Document.PrimaryHandle;
+        if (await handle.GetFormFocusPageAsync(CancellationToken.None) is not { } index) return;
+        var page = from.PageRef.SourcePageIndex == index
+            ? from
+            : Pages.FirstOrDefault(p =>
+                p.PageRef.SourceId == Document.PrimarySourceId && p.PageRef.SourcePageIndex == index);
+        if (page == null)
+        {
+            // Страницу с этим полем из документа убрали: вводить в невидимое поле нельзя.
+            await handle.FormKillFocusAsync(CancellationToken.None);
+            _formActivePage = null;
+            return;
+        }
+        if (!ReferenceEquals(page, from))
+        {
+            _formActivePage = page;
+            await RefreshFormPageAsync(page, dpiScale);
+        }
+        if (await handle.GetFormFocusAreaAsync(page.PageRef.RotationOffset, CancellationToken.None) is { } area)
+            FormFocusMoved?.Invoke(this, new FormFocusMove(page, area));
     }
 
     private void MarkFormModified()
@@ -1174,12 +1211,26 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         OnPropertyChanged(nameof(AccessibleName));
     }
 
-    private Task RefreshFormPageAsync(PageViewModel page, double dpiScale)
+    /// <summary>
+    /// Перерисовка после действия в форме. Страница, на которой действовали, —
+    /// всегда: на ней курсор и фокус. Остальные — те, где изменился вид полей:
+    /// то же поле стоит и на других страницах, а расчёт меняет поля где
+    /// угодно. Раньше перерисовывалась одна страница, и итог на соседней,
+    /// видимой тут же, оставался прежним до прокрутки.
+    /// </summary>
+    private async Task RefreshFormPageAsync(PageViewModel page, double dpiScale)
     {
         FormRenderVersion++;
         page.ForceRefresh(dpiScale);
         page.ForceRefreshThumbnail();
-        return Task.CompletedTask;
+        var changed = await Document.PrimaryHandle.TakeFormChangedPagesAsync(CancellationToken.None);
+        if (changed.Count == 0) return;
+        foreach (var other in Pages)
+        {
+            if (!ReferenceEquals(other, page) && other.PageRef.SourceId == Document.PrimarySourceId
+                && changed.Contains(other.PageRef.SourcePageIndex))
+                other.RefreshIfShown(dpiScale);
+        }
     }
 
     /// <summary>
