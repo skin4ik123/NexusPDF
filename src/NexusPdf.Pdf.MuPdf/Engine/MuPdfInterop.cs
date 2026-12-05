@@ -129,6 +129,28 @@ internal static class MuPdfInterop
     // PDF_LEXBUF_SMALL: размер буфера обычного разборщика MuPDF.
     private const int SmallLexbuf = 256;
 
+    /// <summary>
+    /// Байты строки PDF как есть; пусто — это не строка. Строка PDF — байты, а
+    /// не текст: pdf_to_str_buf отдаёт её строкой .NET, обрезанной на первом
+    /// нуле и с байтами старше 0x7F, разобранными как UTF-8. Поэтому строка
+    /// печатается ASCII-записью и разбирается обратно.
+    /// </summary>
+    public static byte[] StringBytes(PdfObj obj)
+    {
+        if (mupdf.mupdf.pdf_is_string(obj) == 0)
+            return [];
+        var buffer = mupdf.mupdf.fz_new_buffer(Math.Max(16, mupdf.mupdf.pdf_to_str_len(obj) * 2 + 2));
+        using (var output = new FzOutput(buffer))
+        {
+            mupdf.mupdf.pdf_print_obj(output, obj, 1, 1);
+            output.fz_close_output();
+        }
+        return PdfObjectText.Parse(Encoding.Latin1.GetString(Bytes(buffer))) is PdfScalar scalar &&
+               PdfObjectText.StringBytes(scalar) is { } bytes
+            ? bytes
+            : [];
+    }
+
     public static PdfObj Get(PdfObj dict, string key) => mupdf.mupdf.pdf_dict_gets(dict, key);
 
     public static string NameOf(PdfObj dict, string key)

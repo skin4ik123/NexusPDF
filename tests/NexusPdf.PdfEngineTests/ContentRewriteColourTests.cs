@@ -50,6 +50,31 @@ public sealed class ContentRewriteColourTests : IAsyncLifetime
         return path;
     }
 
+    /// <summary>
+    /// Цвет текста, взятый из таблицы цветов (/Indexed). Таблица — строка
+    /// байтов, а не текст: в ней и нули, и байты старше 0x7F.
+    /// </summary>
+    [Theory]
+    [InlineData("<000000E01020>")]            // таблица строкой
+    [InlineData("6 0 R")]                     // таблица потоком
+    public async Task The_Colour_Of_A_Line_Painted_From_A_Colour_Table_Is_Read(string table)
+    {
+        var path = RawPdf.Write(
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 612 792] >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> " +
+            $"/ColorSpace << /CS0 [/Indexed /DeviceRGB 1 {table}] >> >> >>",
+            RawPdf.Stream("", "BT /CS0 cs 1 sc /F1 24 Tf 72 680 Td (Red from a table) Tj ET"),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            RawPdf.Stream("", "\0\0\0\u00E0\u0010\u0020"));
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
+
+        var line = await doc.GetTextObjectAtAsync(0, 0, 100, 792 - 688, CancellationToken.None);
+
+        Assert.NotNull(line);
+        Assert.Equal(0xFFE01020u, line.ColorArgb);
+    }
+
     private async Task<(byte R, byte G, byte B)> PixelAsync(string path, int x, int y)
     {
         await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
