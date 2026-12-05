@@ -341,9 +341,30 @@ public interface IPdfDocumentHandle : IAsyncDisposable
 
     /// <summary>
     /// Клавиша (Windows VK-код: стрелки, Delete, Home/End, Tab) в
-    /// сфокусированное поле; shift — для Shift+Tab, перехода к предыдущему полю.
+    /// сфокусированное поле; shift — Shift+Tab, переход к предыдущему полю, а
+    /// со стрелками, Home и End — выделение текста поля.
     /// </summary>
     Task FormKeyDownAsync(int virtualKeyCode, bool shift, CancellationToken ct);
+
+    /// <summary>Выделить весь текст поля с курсором (Ctrl+A).</summary>
+    Task FormSelectAllAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Выделенный текст поля с курсором — для буфера обмена; null — ничего не
+    /// выделено или поле — пароль. <paramref name="cut"/> — вырезать: выделенное
+    /// уходит из поля (Ctrl+X).
+    /// </summary>
+    Task<string?> FormCopyAsync(bool cut, CancellationToken ct);
+
+    /// <summary>
+    /// Выделение в поле с курсором — до точки страницы (отображаемые пункты):
+    /// мышь тянут с нажатой кнопкой или щёлкают с Shift. Начало выделения —
+    /// там, где курсор стоял.
+    /// </summary>
+    Task FormSelectToAsync(int pageIndex, int extraQuarterTurns, double xPt, double yPt, CancellationToken ct);
+
+    /// <summary>Выделить слово в точке поля с курсором (двойной щелчок).</summary>
+    Task FormSelectWordAsync(int pageIndex, int extraQuarterTurns, double xPt, double yPt, CancellationToken ct);
 
     /// <summary>
     /// Вставка текста (из буфера обмена) в сфокусированное поле, на место

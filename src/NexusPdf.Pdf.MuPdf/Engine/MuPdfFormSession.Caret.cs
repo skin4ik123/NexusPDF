@@ -11,10 +11,13 @@ namespace NexusPdf.Pdf.MuPdf.Engine;
 /// есть: перевод строки и пробел, на котором строка перенесена, не
 /// нарисованы, а пустая строка не оставляет в виде ничего — её место
 /// отсчитывается от соседних строк.
+/// Места курсора считаются в координатах самого поля (<see cref="FieldToUser"/>):
+/// у поля, повёрнутого автором формы, строка идёт вдоль его текста.
 /// </summary>
 internal sealed partial class MuPdfFormSession
 {
     private const int VkUp = 0x26, VkDown = 0x28;
+    private const int FieldComb = 1 << 24;
 
     // Шаг строк текста в размерах шрифта, каким его ставит MuPDF: обычный и у абзаца.
     private const double LinePitch = 1.116, ParagraphPitch = 1.2;
@@ -39,6 +42,41 @@ internal sealed partial class MuPdfFormSession
     private static bool IsMultiline(FormWidget widget) =>
         widget.Kind == PdfFormFieldKind.Text && (widget.FieldFlags & FieldMultiline) != 0;
 
+    // ----- Координаты поля -----
+
+    /// <summary>Поворот поля автором формы (/MK /R): 0, 90, 180 или 270 градусов.</summary>
+    private static int Turn(FormWidget widget)
+    {
+        var turn = mupdf.mupdf.pdf_to_int(mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_dict_gets(widget.Obj, "MK"), "R")) % 360;
+        return turn is 90 or 180 or 270 ? turn : 0;
+    }
+
+    /// <summary>
+    /// Рамка поля в его собственных координатах — тех, в которых MuPDF пишет
+    /// текст поля: повёрнутое поле повёрнуто обратно вокруг левого нижнего
+    /// угла. У прямого поля это его рамка на странице.
+    /// </summary>
+    private static (double X0, double Y0, double X1, double Y1) FieldBox(FormWidget widget)
+    {
+        var (x0, y0, x1, y1) = widget.Rect;
+        var (w, h) = Turn(widget) is 90 or 270 ? (y1 - y0, x1 - x0) : (x1 - x0, y1 - y0);
+        return (x0, y0, x0 + w, y0 + h);
+    }
+
+    /// <summary>Из координат поля — в координаты PDF: поворот /MK /R, как у вида, который строит MuPDF.</summary>
+    private static Affine FieldToUser(FormWidget widget)
+    {
+        var (x0, y0, x1, y1) = widget.Rect;
+        var (w, h) = (x1 - x0, y1 - y0);
+        return Turn(widget) switch
+        {
+            90 => new Affine(0, 1, -1, 0, x0 + w + y0, y0 - x0),
+            180 => new Affine(-1, 0, 0, -1, 2 * x0 + w, 2 * y0 + h),
+            270 => new Affine(0, -1, 1, 0, x0 - y0, y0 + h + x0),
+            _ => Affine.Identity,
+        };
+    }
+
     // ----- Шаг по тексту -----
 
     /// <summary>Место перед знаком, стоящим до <paramref name="index"/>: знак из двух половин — целиком.</summary>
@@ -61,20 +99,36 @@ internal sealed partial class MuPdfFormSession
     // ----- Места курсора -----
 
     /// <summary>Места курсора: по одному на каждое место в тексте, от нуля до его длины.</summary>
-    private CaretStop[] CaretStops(FormWidget widget)
+    private CaretStop[] CaretStops(FormWidget widget) => CaretStops(widget, out _);
+
+    /// <summary>Места курсора и шаг строк текста.</summary>
+    private CaretStop[] CaretStops(FormWidget widget, out double pitch)
     {
         var chars = AppearanceChars(widget);
-        return AlignedStops(widget, chars) ?? RoughStops(widget, chars);
+        pitch = Pitch(widget, chars);
+        return AlignedStops(widget, chars, pitch) ?? RoughStops(widget, chars);
+    }
+
+    /// <summary>
+    /// Полоса строки места курсора: в многострочном поле — шаг строк вокруг
+    /// её середины (полосы соседних строк смыкаются и не налезают друг на
+    /// друга: рамка знаков шрифта выше шага строк), в однострочном — рамка знаков.
+    /// </summary>
+    private static (double Top, double Bottom) Band(CaretStop stop, double pitch, bool multiline)
+    {
+        if (!multiline)
+            return (stop.Top, stop.Bottom);
+        var middle = (stop.Top + stop.Bottom) / 2;
+        return (middle + pitch / 2, middle - pitch / 2);
     }
 
     /// <summary>
     /// Места курсора по знакам вида; null — вид с текстом не сошёлся: поле
     /// показывает значение по-своему (число по формату, пароль звёздочками).
     /// </summary>
-    private CaretStop[]? AlignedStops(FormWidget widget, List<AppearanceChar> chars)
+    private CaretStop[]? AlignedStops(FormWidget widget, List<AppearanceChar> chars, double pitch)
     {
         var stops = new CaretStop[_text.Length + 1];
-        var pitch = Pitch(widget, chars);
         var startX = LineStartX(widget);
         // Последний сопоставленный знак и номер его строки текста; первый такой же.
         (AppearanceChar Box, int Line)? last = null, first = null;
@@ -272,7 +326,7 @@ internal sealed partial class MuPdfFormSession
     /// <summary>Где начинается пустая строка: у края поля по его выравниванию.</summary>
     private static double LineStartX(FormWidget widget)
     {
-        var (x0, _, x1, _) = widget.Rect;
+        var (x0, _, x1, _) = FieldBox(widget);
         var inset = 2 * MuPdfAnnotationLooks.BorderWidth(widget.Obj);
         var align = mupdf.mupdf.pdf_to_int(mupdf.mupdf.pdf_dict_get_inheritable(widget.Obj, mupdf.mupdf.pdf_new_name("Q")));
         return align switch
@@ -289,7 +343,7 @@ internal sealed partial class MuPdfFormSession
     /// </summary>
     private CaretStop FirstLineStop(FormWidget widget, List<AppearanceChar> chars)
     {
-        var (_, y0, _, y1) = widget.Rect;
+        var (_, y0, _, y1) = FieldBox(widget);
         var x = LineStartX(widget);
         if (!IsMultiline(widget))
         {
@@ -305,20 +359,22 @@ internal sealed partial class MuPdfFormSession
     // ----- Курсор: рисование, щелчок, стрелки -----
 
     /// <summary>
-    /// Положение курсора в координатах PDF; null — курсор стоит в строке,
-    /// которая в поле не поместилась: вне поля его не рисуют.
+    /// Положение курсора на экране в координатах поля, с прокруткой; null —
+    /// курсор стоит в строке, которой в рамке поля не видно: вне поля его не рисуют.
     /// </summary>
-    private (double X, double Top, double Bottom)? CaretGeometry(FormWidget widget)
+    private (double X, double Top, double Bottom)? CaretGeometry(FormWidget widget, CaretStop[] stops)
     {
-        var stop = CaretStops(widget)[Math.Clamp(_caret, 0, _text.Length)];
-        var (x0, y0, x1, y1) = widget.Rect;
-        var (top, bottom) = (Math.Min(stop.Top, y1), Math.Max(stop.Bottom, y0));
-        return top - bottom < 1 ? null : (Math.Clamp(stop.X, x0 + 1, x1 - 1), top, bottom);
+        var stop = stops[Math.Clamp(_caret, 0, _text.Length)];
+        var (x0, y0, x1, y1) = FieldBox(widget);
+        var (x, top, bottom) = (stop.X + _scroll.X, Math.Min(stop.Top + _scroll.Y, y1), Math.Max(stop.Bottom + _scroll.Y, y0));
+        return top - bottom < 1 ? null : (Math.Clamp(x, x0 + 1, x1 - 1), top, bottom);
     }
 
-    /// <summary>Место курсора, ближайшее к точке (координаты PDF).</summary>
+    /// <summary>Место курсора, ближайшее к точке (координаты PDF) — там, где текст виден сейчас, с прокруткой.</summary>
     private int CaretAt(FormWidget widget, double x, double y)
     {
+        (x, y) = FieldToUser(widget).Invert().Apply(x, y);
+        (x, y) = (x - _scroll.X, y - _scroll.Y);
         var stops = CaretStops(widget);
         var best = _text.Length;
         var bestDistance = double.MaxValue;
@@ -373,6 +429,181 @@ internal sealed partial class MuPdfFormSession
             }
         }
         return best;
+    }
+
+    // ----- Прокрутка -----
+
+    /// <summary>
+    /// Прокрутка вслед за курсором: текст, который не помещается в поле,
+    /// сдвигается так, чтобы курсор был виден, — в многострочном поле по
+    /// вертикали, в однострочном по горизонтали, — но не дальше, чем нужно,
+    /// чтобы показать край текста. Пока курсор виден, текст стоит на месте.
+    /// </summary>
+    private void KeepCaretInView(FormWidget widget)
+    {
+        if ((widget.FieldFlags & FieldComb) != 0 && MaxLength(widget) > 0)
+        {
+            _scroll = default;
+            return;
+        }
+        var stops = CaretStops(widget, out var pitch);
+        var caret = stops[Math.Clamp(_caret, 0, _text.Length)];
+        var (x0, y0, x1, y1) = FieldBox(widget);
+        var border = MuPdfAnnotationLooks.BorderWidth(widget.Obj);
+        var (sx, sy) = _scroll;
+        if (IsMultiline(widget))
+        {
+            // Строка с курсором видна целиком — полосой строки, так что соседняя
+            // строка не выглядывает из-за края поля.
+            sx = 0;
+            var (top, bottom) = (y1 - border, y0 + border);
+            var line = Band(caret, pitch, multiline: true);
+            if (line.Top + sy > top)
+                sy = top - line.Top;
+            if (line.Bottom + sy < bottom)
+                sy = bottom - line.Bottom;
+            sy = Math.Clamp(sy, 0, Math.Max(0, bottom - stops.Min(s => Band(s, pitch, multiline: true).Bottom)));
+        }
+        else
+        {
+            sy = 0;
+            var (left, right) = (x0 + 2 * border, x1 - 2 * border);
+            if (caret.X + sx > right)
+                sx = right - caret.X;
+            if (caret.X + sx < left)
+                sx = left - caret.X;
+            sx = Math.Clamp(sx, Math.Min(0, right - stops.Max(s => s.X)), Math.Max(0, left - stops.Min(s => s.X)));
+        }
+        _scroll = (sx, sy);
+    }
+
+    /// <summary>Сдвиг текста поля с курсором на экране: какой поле и на сколько (координаты поля).</summary>
+    internal readonly record struct FieldScroll(long Field, Affine FieldToUser, double X, double Y);
+
+    /// <summary>
+    /// Прокрутка текста поля с курсором на странице — для экрана (на бумаге и
+    /// в файле текст стоит с начала); null — текст на месте. Сначала она
+    /// догоняет курсор: так прокрутка соответствует тому, что показано.
+    /// </summary>
+    internal FieldScroll? ScrollOn(int pageIndex)
+    {
+        if (!CanSelect(out var widget) || widget.Page != pageIndex)
+            return null;
+        KeepCaretInView(widget);
+        return _scroll == default ? null : new FieldScroll(Identity(widget.Obj), FieldToUser(widget), _scroll.X, _scroll.Y);
+    }
+
+    // ----- Выделение -----
+
+    private bool HasSelection => _anchor != _caret;
+    private int SelectionStart => Math.Min(_anchor, _caret);
+    private int SelectionEnd => Math.Max(_anchor, _caret);
+
+    /// <summary>Курсор — на место; <paramref name="extend"/> — выделение тянется за ним (Shift), иначе снимается.</summary>
+    private void MoveCaret(int caret, bool extend)
+    {
+        _caret = Math.Clamp(caret, 0, _text.Length);
+        if (!extend)
+            _anchor = _caret;
+    }
+
+    /// <summary>Поле с курсором, в котором можно выделять и править текст.</summary>
+    private bool CanSelect(out FormWidget widget)
+    {
+        widget = _focus!;
+        return AllowsInput && _focus != null && _editing && !_focus.IsReadOnly && !IsLocked(_focus);
+    }
+
+    /// <summary>Выделить весь текст поля с курсором (Ctrl+A).</summary>
+    public void SelectAll()
+    {
+        if (!CanSelect(out _)) return;
+        _anchor = 0;
+        _caret = _text.Length;
+    }
+
+    /// <summary>Выделение тянется к точке (мышь с нажатой кнопкой, щелчок с Shift).</summary>
+    public void SelectTo(int pageIndex, int extraQuarterTurns, double xPt, double yPt)
+    {
+        if (!CanSelect(out var widget) || widget.Page != pageIndex) return;
+        var (x, y) = ToUser(pageIndex, extraQuarterTurns, xPt, yPt);
+        _caret = CaretAt(widget, x, y);
+    }
+
+    /// <summary>Слово под мышью — выделить (двойной щелчок); не на слове — знак под мышью.</summary>
+    public void SelectWord(int pageIndex, int extraQuarterTurns, double xPt, double yPt)
+    {
+        if (!CanSelect(out var widget) || widget.Page != pageIndex) return;
+        var (x, y) = ToUser(pageIndex, extraQuarterTurns, xPt, yPt);
+        var at = CaretAt(widget, x, y);
+        var (start, end) = (at, at);
+        while (start > 0 && IsWordChar(_text[start - 1]))
+            start--;
+        while (end < _text.Length && IsWordChar(_text[end]))
+            end++;
+        if (start == end)
+            (start, end) = at < _text.Length ? (at, After(at)) : (Before(at), at);
+        _anchor = start;
+        _caret = end;
+    }
+
+    private static bool IsWordChar(char c) =>
+        char.IsLetterOrDigit(c) || c == '_' ||
+        char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.NonSpacingMark or
+            System.Globalization.UnicodeCategory.SpacingCombiningMark;
+
+    /// <summary>
+    /// Выделенный текст — для буфера обмена; <paramref name="cut"/> — и убрать
+    /// его из поля. null — ничего не выделено или поле — пароль: пароль из поля
+    /// не копируется.
+    /// </summary>
+    public string? Copy(bool cut)
+    {
+        if (!CanSelect(out var widget) || !HasSelection || IsPassword(widget.Obj))
+            return null;
+        var text = _text[SelectionStart..SelectionEnd];
+        if (cut)
+        {
+            _half = '\0';
+            ReplaceText(SelectionStart, SelectionEnd, "");
+        }
+        return text;
+    }
+
+    /// <summary>
+    /// Рамки выделения по строкам — в координатах поля, без прокрутки. Знак,
+    /// которым строка кончается (перевод строки, пробел переноса), — узкая
+    /// полоска за концом строки: видно, что он тоже выделен.
+    /// </summary>
+    private List<(double Left, double Top, double Right, double Bottom)> SelectionBoxes(
+        CaretStop[] stops, double pitch, bool multiline)
+    {
+        var boxes = new List<(double Left, double Top, double Right, double Bottom)>();
+        CaretStop? line = null;
+        var (left, top, right, bottom) = (0.0, 0.0, 0.0, 0.0);
+        for (var i = SelectionStart; i < SelectionEnd; i++)
+        {
+            if (!IsBetweenChars(i))
+                continue;
+            var (from, to) = (stops[i], stops[After(i)]);
+            var (l, r) = to.IsOnLineOf(from)
+                ? (Math.Min(from.X, to.X), Math.Max(from.X, to.X))
+                : (from.X, from.X + (from.Top - from.Bottom) / 4);
+            var band = Band(from, pitch, multiline);
+            if (line is { } current && from.IsOnLineOf(current))
+            {
+                (left, right) = (Math.Min(left, l), Math.Max(right, r));
+                (top, bottom) = (Math.Max(top, band.Top), Math.Min(bottom, band.Bottom));
+                continue;
+            }
+            if (line != null)
+                boxes.Add((left, top, right, bottom));
+            line = from;
+            (left, top, right, bottom) = (l, band.Top, r, band.Bottom);
+        }
+        if (line != null)
+            boxes.Add((left, top, right, bottom));
+        return boxes;
     }
 
     /// <summary>Начало или конец строки, в которой стоит курсор.</summary>

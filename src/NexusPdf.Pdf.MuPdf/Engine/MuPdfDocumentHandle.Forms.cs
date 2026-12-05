@@ -122,6 +122,16 @@ internal sealed partial class MuPdfDocumentHandle
 
     public Task FormPasteAsync(string text, CancellationToken ct) => Run(() => _forms?.Paste(text), ct);
 
+    public Task FormSelectAllAsync(CancellationToken ct) => Run(() => _forms?.SelectAll(), ct);
+
+    public Task<string?> FormCopyAsync(bool cut, CancellationToken ct) => Run(() => _forms?.Copy(cut), ct);
+
+    public Task FormSelectToAsync(int pageIndex, int extraQuarterTurns, double xPt, double yPt, CancellationToken ct) =>
+        Run(() => _forms?.SelectTo(CheckedPage(pageIndex), extraQuarterTurns, xPt, yPt), ct);
+
+    public Task FormSelectWordAsync(int pageIndex, int extraQuarterTurns, double xPt, double yPt, CancellationToken ct) =>
+        Run(() => _forms?.SelectWord(CheckedPage(pageIndex), extraQuarterTurns, xPt, yPt), ct);
+
     public Task FormKillFocusAsync(CancellationToken ct) => Run(() => _forms?.KillFocus(), ct);
 
     public Task<int?> GetFormFocusPageAsync(CancellationToken ct) => Run(() => _forms?.FocusPage, ct);

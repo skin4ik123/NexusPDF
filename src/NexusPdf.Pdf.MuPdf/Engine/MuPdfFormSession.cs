@@ -43,6 +43,10 @@ internal sealed partial class MuPdfFormSession : IDisposable
     private bool _editing;
     private string _text = "";
     private int _caret;
+    // Второй край выделения; совпадает с курсором — ничего не выделено.
+    private int _anchor;
+    // Прокрутка текста в поле с курсором (координаты поля): только для экрана.
+    private (double X, double Y) _scroll;
     // Первая половина знака из двух половин (смайлик, редкий иероглиф): ждёт вторую.
     private char _half;
     // Поле гибридной формы, которое последним получило фокус: его значение
@@ -224,6 +228,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
         {
             _text = EditText(_focus);
             _caret = Math.Min(_caret, _text.Length);
+            _anchor = _caret;
         }
     }
 
@@ -418,7 +423,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
         }
     }
 
-    private static long Identity(PdfObj obj) =>
+    internal static long Identity(PdfObj obj) =>
         mupdf.mupdf.pdf_is_indirect(obj) != 0 ? -mupdf.mupdf.pdf_to_num(obj) : obj.m_internal_value();
 
     /// <summary>
@@ -457,6 +462,8 @@ internal sealed partial class MuPdfFormSession : IDisposable
         }
 
         var kind = widget.Kind;
+        // Щелчок в то же поле читается по тексту, каким он показан: с прокруткой.
+        var scroll = _focus != null && _focus.SameAs(widget) ? _scroll : default;
         // Набранное в прежнем поле фиксируется ДО перехода: щелчок попадает
         // туда, куда указывает мышь, а прежнее поле получает проверку и формат.
         KillFocus();
@@ -471,7 +478,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
             Toggle(widget);
             Changed(widget);
         }
-        Focus(widget, (x, y));
+        Focus(widget, (x, y), scroll);
         if (widget.IsReadOnly)
             return kind;
         if (toggles || kind == PdfFormFieldKind.PushButton)
@@ -486,10 +493,11 @@ internal sealed partial class MuPdfFormSession : IDisposable
     }
 
     /// <summary>Фокус в виджет; в текстовом поле — курсор у точки щелчка (null — в конец).</summary>
-    private void Focus(FormWidget widget, (double X, double Y)? at)
+    private void Focus(FormWidget widget, (double X, double Y)? at, (double X, double Y) scroll = default)
     {
         _focus = widget;
         _half = '\0';
+        _scroll = scroll;
         _editing = IsTextEditable(widget);
         if (_xfa != null) _lastField = widget.Name;
         if (_editing)
@@ -503,6 +511,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
             // Скрипт мог показать исходное значение вместо отформатированного.
             _text = EditText(widget);
             _caret = at != null ? CaretAt(widget, at.Value.X, at.Value.Y) : _text.Length;
+            _anchor = _caret;
         }
     }
 
@@ -532,6 +541,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
         var field = _focus;
         _focus = null;
         _editing = false;
+        _scroll = default;
         _scripts?.CommitFocused();
         SyncPeers(field.Name);
     }
@@ -560,7 +570,9 @@ internal sealed partial class MuPdfFormSession : IDisposable
         }
         if (character == '\b')
         {
-            if (_caret > 0)
+            if (HasSelection)
+                ReplaceText(SelectionStart, SelectionEnd, "");
+            else if (_caret > 0)
                 ReplaceText(Before(_caret), _caret, "");
             return;
         }
@@ -584,7 +596,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
     }
 
     /// <summary>
-    /// Текст из буфера обмена — на место курсора. В поле из одной строки
+    /// Текст из буфера обмена — на место курсора или выделенного. В поле из одной строки
     /// переводы строк становятся пробелами; что не влезает в ограничение
     /// длины поля, отбрасывается.
     /// </summary>
@@ -599,7 +611,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
         if (!isMultiline)
             text = text.Trim('\n');
         var maxLen = MaxLength(widget);
-        var room = maxLen > 0 ? Math.Max(0, maxLen - _text.Length) : int.MaxValue;
+        var room = maxLen > 0 ? Math.Max(0, maxLen - (_text.Length - (SelectionEnd - SelectionStart))) : int.MaxValue;
         var change = new StringBuilder(Math.Min(text.Length, 4096));
         foreach (var rune in text.EnumerateRunes())
         {
@@ -616,15 +628,16 @@ internal sealed partial class MuPdfFormSession : IDisposable
             Insert(widget, change.ToString());
     }
 
-    /// <summary>Набранное или вставленное — на место курсора.</summary>
+    /// <summary>Набранное или вставленное — на место курсора; выделенное оно заменяет.</summary>
     private void Insert(FormWidget widget, string change)
     {
-        var expected = _text[.._caret] + change + _text[_caret..];
-        var caret = _caret + change.Length;
+        var (start, end) = (SelectionStart, SelectionEnd);
+        var expected = _text[..start] + change + _text[end..];
+        var caret = start + change.Length;
         // Скрипт нажатия (только цифры, формат даты, заглавные) решает первым.
         if (_scripts != null)
         {
-            var verdict = _scripts.Keystroke(widget, _text, _caret, _caret, change);
+            var verdict = _scripts.Keystroke(widget, _text, start, end, change);
             if (verdict == null) return;          // отклонён
             if (verdict != expected)
             {
@@ -649,6 +662,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
         SetFieldValue(widget, StoredValue(widget, text));
         _text = text;
         _caret = Math.Clamp(caret, 0, _text.Length);
+        _anchor = _caret;
     }
 
     private static int MaxLength(FormWidget widget)
@@ -672,18 +686,24 @@ internal sealed partial class MuPdfFormSession : IDisposable
             return;
         }
         if (!_editing) return;
+        // С Shift курсор тянет за собой выделение; стрелка без Shift снимает
+        // его, оставляя курсор у того края, куда она указывает.
         switch (virtualKeyCode)
         {
-            case VkLeft: _caret = Before(_caret); break;
-            case VkRight: _caret = After(_caret); break;
+            case VkLeft: MoveCaret(!shift && HasSelection ? SelectionStart : Before(_caret), shift); break;
+            case VkRight: MoveCaret(!shift && HasSelection ? SelectionEnd : After(_caret), shift); break;
             // В поле из нескольких строк Home и End ходят по строке с курсором,
             // а стрелки вверх и вниз — между строками.
-            case VkHome: _caret = IsMultiline(widget) ? CaretAtLineEnd(widget, atStart: true) : 0; break;
-            case VkEnd: _caret = IsMultiline(widget) ? CaretAtLineEnd(widget, atStart: false) : _text.Length; break;
-            case VkUp when IsMultiline(widget): _caret = CaretOnNextLine(widget, up: true); break;
-            case VkDown when IsMultiline(widget): _caret = CaretOnNextLine(widget, up: false); break;
+            case VkHome: MoveCaret(IsMultiline(widget) ? CaretAtLineEnd(widget, atStart: true) : 0, shift); break;
+            case VkEnd: MoveCaret(IsMultiline(widget) ? CaretAtLineEnd(widget, atStart: false) : _text.Length, shift); break;
+            case VkUp when IsMultiline(widget): MoveCaret(CaretOnNextLine(widget, up: true), shift); break;
+            case VkDown when IsMultiline(widget): MoveCaret(CaretOnNextLine(widget, up: false), shift); break;
             case VkDelete:
-                if (!widget.IsReadOnly && !IsLocked(widget) && _caret < _text.Length)
+                if (widget.IsReadOnly || IsLocked(widget))
+                    break;
+                if (HasSelection)
+                    ReplaceText(SelectionStart, SelectionEnd, "");
+                else if (_caret < _text.Length)
                     ReplaceText(_caret, After(_caret), "");
                 break;
         }
@@ -841,7 +861,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
         if (_editing)
         {
             _text = EditText(widget);
-            _caret = _text.Length;
+            _caret = _anchor = _text.Length;
         }
     }
 
@@ -1039,21 +1059,25 @@ internal sealed partial class MuPdfFormSession : IDisposable
     /// <summary>Цвет рамки вокруг поля с фокусом, в котором нет курсора.</summary>
     private const uint FocusRgb = 0x2B6CD9;
 
+    /// <summary>Подсветка выделенного текста: светлая, чтобы буквы под ней читались.</summary>
+    private const uint SelectionRgb = 0x3399FF;
+    private const int SelectionAlpha = 96;
+
     /// <summary>
-    /// Курсор ввода в поле с фокусом (только экран). Там, где курсора нет —
-    /// на флажке, переключателе, кнопке, в списке, в поле «только чтение», —
-    /// поле обводится рамкой: иначе после Tab не видно, где фокус.
+    /// Курсор ввода и выделенный текст в поле с фокусом (только экран). Там,
+    /// где курсора нет — на флажке, переключателе, кнопке, в списке, в поле
+    /// «только чтение», — поле обводится рамкой: иначе после Tab не видно, где фокус.
     /// </summary>
     public void DrawCaret(MuPdfPage page, FzPixmap pixmap, Affine pageToPixels)
     {
         if (_focus is not { } widget || widget.Page != page.Index)
             return;
-        var toPixels = page.UserToPage.Then(pageToPixels);
-        var scale = Math.Sqrt(Math.Abs(toPixels.A * toPixels.D - toPixels.B * toPixels.C));
+        var userToPixels = page.UserToPage.Then(pageToPixels);
+        var scale = Math.Sqrt(Math.Abs(userToPixels.A * userToPixels.D - userToPixels.B * userToPixels.C));
         if (!_editing || widget.IsReadOnly || IsLocked(widget))
         {
             var (fx0, fy0, fx1, fy1) = widget.Rect;
-            var (fl, ft, fr, fb) = toPixels.ApplyRect(fx0, fy0, fx1, fy1);
+            var (fl, ft, fr, fb) = userToPixels.ApplyRect(fx0, fy0, fx1, fy1);
             // Линия в пункт толщиной, но не тоньше пикселя.
             var line = Math.Max(0.5, scale * 0.5);
             Blend(pixmap, fl - line, ft - line, fr + line, ft + line, FocusRgb, 255);
@@ -1062,7 +1086,26 @@ internal sealed partial class MuPdfFormSession : IDisposable
             Blend(pixmap, fr - line, ft + line, fr + line, fb - line, FocusRgb, 255);
             return;
         }
-        if (CaretGeometry(widget) is not var (x, top, bottom))
+        var toPixels = FieldToUser(widget).Then(userToPixels);
+        var stops = CaretStops(widget, out var pitch);
+        if (HasSelection)
+        {
+            // Видимая часть выделения — внутри рамки поля, с прокруткой.
+            var (x0, y0, x1, y1) = FieldBox(widget);
+            var border = MuPdfAnnotationLooks.BorderWidth(widget.Obj);
+            foreach (var box in SelectionBoxes(stops, pitch, IsMultiline(widget)))
+            {
+                var (left, right) = (Math.Max(box.Left + _scroll.X, x0 + border), Math.Min(box.Right + _scroll.X, x1 - border));
+                var (lower, upper) = (Math.Max(box.Bottom + _scroll.Y, y0 + border), Math.Min(box.Top + _scroll.Y, y1 - border));
+                if (right <= left || upper <= lower)
+                    continue;
+                // Края — по целым точкам: полосы соседних строк смыкаются без
+                // светлой или тёмной щели между ними.
+                var (pl, pt, pr, pb) = toPixels.ApplyRect(left, lower, right, upper);
+                Blend(pixmap, Math.Round(pl), Math.Round(pt), Math.Round(pr), Math.Round(pb), SelectionRgb, SelectionAlpha);
+            }
+        }
+        if (CaretGeometry(widget, stops) is not var (x, top, bottom))
             return;
         var (ax, ay) = toPixels.Apply(x, top);
         var (bx, by) = toPixels.Apply(x, bottom);
@@ -1076,15 +1119,16 @@ internal sealed partial class MuPdfFormSession : IDisposable
         Blend(pixmap, l, t, r, b, 0x000000, 255);
     }
 
-    /// <summary>Знак внешнего вида поля: рамка в координатах PDF, код знака и размер шрифта.</summary>
+    /// <summary>Знак внешнего вида поля: рамка в координатах поля, код знака и размер шрифта.</summary>
     private readonly record struct AppearanceChar(double Left, double Right, double Top, double Bottom, int Code, double Size);
 
-    /// <summary>Знаки внешнего вида поля по порядку — рамки в координатах PDF.</summary>
+    /// <summary>Знаки внешнего вида поля по порядку — рамки в координатах поля (<see cref="FieldToUser"/>).</summary>
     private List<AppearanceChar> AppearanceChars(FormWidget widget)
     {
         var result = new List<AppearanceChar>();
         using var page = _handle.LoadPage(widget.Page);
         UpdateLooks(page.Pdf);
+        var toField = page.PageToUser.Then(FieldToUser(widget).Invert());
         var target = Identity(widget.Obj);
         for (var annot = mupdf.mupdf.pdf_first_widget(page.Pdf); annot.m_internal != null; annot = mupdf.mupdf.pdf_next_widget(annot))
         {
@@ -1092,9 +1136,15 @@ internal sealed partial class MuPdfFormSession : IDisposable
                 continue;
             foreach (var c in LookChars(annot))
             {
-                var (l, t, r, b) = page.PageToUser.ApplyRect(
-                    Math.Min(c.UlX, c.LlX), Math.Min(c.UlY, c.UrY), Math.Max(c.UrX, c.LrX), Math.Max(c.LlY, c.LrY));
-                result.Add(new AppearanceChar(l, r, b, t, c.Code, c.Size));
+                Span<(double X, double Y)> corners =
+                [
+                    toField.Apply(c.UlX, c.UlY), toField.Apply(c.UrX, c.UrY),
+                    toField.Apply(c.LlX, c.LlY), toField.Apply(c.LrX, c.LrY),
+                ];
+                var (l, b, r, t) = (double.MaxValue, double.MaxValue, double.MinValue, double.MinValue);
+                foreach (var (px, py) in corners)
+                    (l, b, r, t) = (Math.Min(l, px), Math.Min(b, py), Math.Max(r, px), Math.Max(t, py));
+                result.Add(new AppearanceChar(l, r, t, b, c.Code, c.Size));
             }
             break;
         }
