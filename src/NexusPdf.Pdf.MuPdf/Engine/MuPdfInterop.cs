@@ -338,11 +338,14 @@ internal sealed unsafe class MuPdfSource : IDisposable
     }
 
     /// <summary>Документ из байтов в памяти (одностраничные копии, временные сборки).</summary>
-    public static MuPdfSource FromBytes(byte[] data, string? password)
+    public static MuPdfSource FromBytes(byte[] data, string? password) =>
+        FromBuffer(MuPdfInterop.Buffer(data), password);
+
+    /// <summary>Документ из буфера MuPDF; буфер переходит к источнику, когда документ открылся.</summary>
+    public static MuPdfSource FromBuffer(FzBuffer buffer, string? password)
     {
-        var buffer = MuPdfInterop.Buffer(data);
         var (document, pdf, auth) = OpenBuffer(buffer, password);
-        return new MuPdfSource(null, null, false, buffer, document, pdf, data.Length, auth);
+        return new MuPdfSource(null, null, false, buffer, document, pdf, (long)buffer.m_internal.len, auth);
     }
 
     private static (FzDocument, PdfDocument, int) OpenBuffer(FzBuffer buffer, string? password)
