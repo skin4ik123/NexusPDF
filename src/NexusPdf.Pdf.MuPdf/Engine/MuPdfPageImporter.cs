@@ -26,6 +26,13 @@ internal sealed class MuPdfPageImporter
     // Ключ — (документ-источник, номер объекта в нём).
     private readonly Dictionary<(long Doc, int Num), PdfObj> _shared = new();
     private readonly Dictionary<long, Dictionary<int, int>> _sourcePages = new();
+    // Копии полей с несколькими виджетами: (источник, поле) → копия в приёмнике.
+    private readonly Dictionary<(long Doc, long Field), PdfObj> _fields = new();
+    // Полные имена полей приёмника (заводится при первом новом поле).
+    private HashSet<string>? _names;
+    // Источники, чьё оформление полей по умолчанию уже перенесено в форму приёмника.
+    private readonly HashSet<long> _formSources = new();
+    private bool _formCreated;
 
     public MuPdfPageImporter(PdfDocument target)
     {
@@ -140,7 +147,7 @@ internal sealed class MuPdfPageImporter
                 mupdf.mupdf.pdf_dict_put(dict, key, Copy(source, value, local, 0));
             }
             if (isWidget)
-                FlattenFieldInheritance(source, annot, dict, local, isSecret);
+                AttachField(source, annot, dict, reference, isSecret);
             if (IsDeadLink(dict))
                 continue;
             mupdf.mupdf.pdf_array_push(array, reference);
@@ -149,19 +156,94 @@ internal sealed class MuPdfPageImporter
     }
 
     /// <summary>
-    /// Виджет поля в чужом документе: его поле-родитель (а с ним все прочие
-    /// виджеты того же поля на других страницах) не переносится. Чтобы
-    /// виджет остался собой — тип, значение, оформление, полное имя, — нужные
-    /// наследуемые ключи переписываются в него самого.
+    /// Виджет — в поле приёмника, иначе он нарисован, но не заполняется ни
+    /// здесь, ни в других программах. Виджет со своим именем — самостоятельное
+    /// поле. Виджет поля, у которого виджетов несколько (группа переключателей,
+    /// поле на нескольких страницах), встаёт под общее поле: под копию этого
+    /// поля — одну на источник, так что перенесённые вместе виджеты остаются
+    /// одним полем, — а у повтора своей страницы — под само поле.
     /// </summary>
-    private void FlattenFieldInheritance(PdfDocument source, PdfObj annot, PdfObj dict, Dictionary<int, PdfObj> local,
-        bool withoutValue)
+    private void AttachField(PdfDocument source, PdfObj annot, PdfObj dict, PdfObj reference, bool withoutValue)
+    {
+        var head = FieldOf(annot);
+        if (head == null || Identity(head) == Identity(annot))
+        {
+            // Поле-родитель (а с ним все прочие виджеты того же поля на других
+            // страницах) не переносится: тип, значение, оформление и полное
+            // имя переписываются в сам виджет.
+            Inherit(source, annot, dict, withoutValue);
+            if (head != null)
+                Register(source, reference, dict);
+            return;
+        }
+        if (IsSelf(source))
+        {
+            mupdf.mupdf.pdf_dict_puts(dict, "Parent", head);
+            AddKid(head, reference);
+            return;
+        }
+        var key = (source.m_internal_value(), Identity(head));
+        if (!_fields.TryGetValue(key, out var field))
+        {
+            var copy = mupdf.mupdf.pdf_new_dict(_target, 8);
+            var count = mupdf.mupdf.pdf_dict_len(head);
+            for (var i = 0; i < count; i++)
+            {
+                var name = mupdf.mupdf.pdf_to_name(mupdf.mupdf.pdf_dict_get_key(head, i));
+                if (name is "Kids" or "Parent" or "T" || (withoutValue && name == "V"))
+                    continue;
+                mupdf.mupdf.pdf_dict_put(copy, mupdf.mupdf.pdf_dict_get_key(head, i),
+                    Graft(source, mupdf.mupdf.pdf_dict_get_val(head, i)));
+            }
+            Inherit(source, head, copy, withoutValue);
+            mupdf.mupdf.pdf_dict_puts(copy, "Kids", mupdf.mupdf.pdf_new_array(_target, 2));
+            field = mupdf.mupdf.pdf_add_object(_target, copy);
+            _fields[key] = field;
+            Register(source, field, copy);
+        }
+        mupdf.mupdf.pdf_dict_puts(dict, "Parent", field);
+        AddKid(field, reference);
+    }
+
+    /// <summary>Поле объекта: он сам или ближайший предок с именем (/T); null — безымянный.</summary>
+    private static PdfObj? FieldOf(PdfObj obj)
+    {
+        var node = obj;
+        for (var depth = 0; depth < 32 && mupdf.mupdf.pdf_is_dict(node) != 0; depth++)
+        {
+            if (!MuPdfInterop.IsNull(mupdf.mupdf.pdf_dict_gets(node, "T")))
+                return node;
+            node = mupdf.mupdf.pdf_dict_gets(node, "Parent");
+        }
+        return null;
+    }
+
+    private static long Identity(PdfObj obj) =>
+        mupdf.mupdf.pdf_is_indirect(obj) != 0 ? -mupdf.mupdf.pdf_to_num(obj) : obj.m_internal_value();
+
+    private static void AddKid(PdfObj field, PdfObj kid)
+    {
+        var kids = mupdf.mupdf.pdf_dict_gets(field, "Kids");
+        if (mupdf.mupdf.pdf_is_array(kids) == 0)
+        {
+            kids = mupdf.mupdf.pdf_new_array(mupdf.mupdf.pdf_get_bound_document(field), 2);
+            mupdf.mupdf.pdf_dict_puts(field, "Kids", kids);
+        }
+        mupdf.mupdf.pdf_array_push(kids, kid);
+    }
+
+    /// <summary>
+    /// Наследуемое от предков объекта <paramref name="node"/> в источнике — в
+    /// его копию <paramref name="copy"/> (своё у копии не перекрывается), и
+    /// полное имя — её именем. Оформление текста по умолчанию берётся и с
+    /// уровня формы: у формы приёмника оно может быть другим.
+    /// </summary>
+    private void Inherit(PdfDocument source, PdfObj node, PdfObj copy, bool withoutValue)
     {
         string[] inheritable = withoutValue
             ? ["FT", "Ff", "DV", "DA", "Q", "Opt", "MaxLen", "TU"]
             : ["FT", "Ff", "V", "DV", "DA", "Q", "Opt", "MaxLen", "TU"];
         var names = new List<string>();
-        var node = annot;
         var depth = 0;
         while (mupdf.mupdf.pdf_is_dict(node) != 0 && depth++ < 32)
         {
@@ -169,20 +251,101 @@ internal sealed class MuPdfPageImporter
             if (part.Length > 0)
                 names.Insert(0, part);
             if (depth > 1)
-            {
-                foreach (var key in inheritable)
-                {
-                    if (!MuPdfInterop.IsNull(mupdf.mupdf.pdf_dict_gets(dict, key)))
-                        continue;
-                    var value = mupdf.mupdf.pdf_dict_gets(node, key);
-                    if (!MuPdfInterop.IsNull(value))
-                        mupdf.mupdf.pdf_dict_puts(dict, key, Copy(source, value, local, 0));
-                }
-            }
+                Fill(source, copy, node, inheritable);
             node = mupdf.mupdf.pdf_dict_gets(node, "Parent");
         }
         if (names.Count > 0)
-            mupdf.mupdf.pdf_dict_puts(dict, "T", mupdf.mupdf.pdf_new_text_string(string.Join('.', names)));
+            mupdf.mupdf.pdf_dict_puts(copy, "T", mupdf.mupdf.pdf_new_text_string(string.Join('.', names)));
+        if (!IsSelf(source) && MuPdfInterop.NameOf(copy, "FT") is "Tx" or "Ch")
+            Fill(source, copy, SourceForm(source), ["DA", "Q"]);
+    }
+
+    /// <summary>Ключи <paramref name="keys"/> из <paramref name="from"/> — в <paramref name="copy"/>, где их нет.</summary>
+    private void Fill(PdfDocument source, PdfObj copy, PdfObj from, string[] keys)
+    {
+        foreach (var key in keys)
+        {
+            if (!MuPdfInterop.IsNull(mupdf.mupdf.pdf_dict_gets(copy, key)))
+                continue;
+            var value = mupdf.mupdf.pdf_dict_gets(from, key);
+            if (!MuPdfInterop.IsNull(value))
+                mupdf.mupdf.pdf_dict_puts(copy, key, Graft(source, value));
+        }
+    }
+
+    private static PdfObj SourceForm(PdfDocument source) =>
+        mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_trailer(source), "Root"), "AcroForm");
+
+    /// <summary>
+    /// Новое поле — в форму приёмника (форма заводится, если её нет). Имя,
+    /// которое там уже занято, получает номер: два разных поля с одним
+    /// именем стали бы одним полем с общим значением.
+    /// </summary>
+    private void Register(PdfDocument source, PdfObj field, PdfObj dict)
+    {
+        var form = TargetForm(source);
+        _names ??= MuPdfFormFields.AllWidgets(_target).Select(w => w.Name).ToHashSet(StringComparer.Ordinal);
+        var name = MuPdfInterop.TextOf(dict, "T");
+        if (name.Length > 0 && _names.Contains(name))
+        {
+            var number = 2;
+            while (_names.Contains($"{name}_{number}"))
+                number++;
+            name = $"{name}_{number}";
+            mupdf.mupdf.pdf_dict_puts(dict, "T", mupdf.mupdf.pdf_new_text_string(name));
+        }
+        _names.Add(name);
+        mupdf.mupdf.pdf_array_push(mupdf.mupdf.pdf_dict_gets(form, "Fields"), field);
+    }
+
+    /// <summary>
+    /// Форма приёмника с перечнем полей и тем, на что опирается оформление
+    /// полей источника: текст по умолчанию (/DA) и его шрифты (/DR).
+    /// </summary>
+    private PdfObj TargetForm(PdfDocument source)
+    {
+        var root = mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_trailer(_target), "Root");
+        var form = mupdf.mupdf.pdf_dict_gets(root, "AcroForm");
+        if (mupdf.mupdf.pdf_is_dict(form) == 0)
+        {
+            form = mupdf.mupdf.pdf_add_object(_target, mupdf.mupdf.pdf_new_dict(_target, 4));
+            mupdf.mupdf.pdf_dict_puts(root, "AcroForm", form);
+            _formCreated = true;
+        }
+        if (mupdf.mupdf.pdf_is_array(mupdf.mupdf.pdf_dict_gets(form, "Fields")) == 0)
+            mupdf.mupdf.pdf_dict_puts(form, "Fields", mupdf.mupdf.pdf_new_array(_target, 8));
+        if (IsSelf(source) || !_formSources.Add(source.m_internal_value()))
+            return form;
+
+        var theirs = SourceForm(source);
+        Fill(source, form, theirs, ["DA", "Q"]);
+        var fonts = mupdf.mupdf.pdf_dict_gets(mupdf.mupdf.pdf_dict_gets(theirs, "DR"), "Font");
+        if (mupdf.mupdf.pdf_is_dict(fonts) != 0)
+        {
+            var resources = mupdf.mupdf.pdf_dict_gets(form, "DR");
+            if (mupdf.mupdf.pdf_is_dict(resources) == 0)
+            {
+                resources = mupdf.mupdf.pdf_new_dict(_target, 1);
+                mupdf.mupdf.pdf_dict_puts(form, "DR", resources);
+            }
+            var own = mupdf.mupdf.pdf_dict_gets(resources, "Font");
+            if (mupdf.mupdf.pdf_is_dict(own) == 0)
+            {
+                own = mupdf.mupdf.pdf_new_dict(_target, 4);
+                mupdf.mupdf.pdf_dict_puts(resources, "Font", own);
+            }
+            // Шрифт с тем же именем у приёмника уже есть — остаётся его.
+            for (var i = 0; i < mupdf.mupdf.pdf_dict_len(fonts); i++)
+            {
+                var key = mupdf.mupdf.pdf_dict_get_key(fonts, i);
+                if (MuPdfInterop.IsNull(mupdf.mupdf.pdf_dict_get(own, key)))
+                    mupdf.mupdf.pdf_dict_put(own, key, Graft(source, mupdf.mupdf.pdf_dict_get_val(fonts, i)));
+            }
+        }
+        // Новая форма просит строить виды полей заново, если об этом просила форма источника.
+        if (_formCreated && mupdf.mupdf.pdf_to_bool(mupdf.mupdf.pdf_dict_gets(theirs, "NeedAppearances")) != 0)
+            form.pdf_dict_put_bool(MuPdfInterop.Name("NeedAppearances"), 1);
+        return form;
     }
 
     /// <summary>Гиперссылка на страницу, которой в документе нет, — мёртвая: такая не переносится.</summary>
