@@ -41,11 +41,7 @@ internal static class MuPdfWriter
     {
         if (mupdf.mupdf.pdf_was_repaired(live.Pdf) != 0)
         {
-            // Файл чинился при открытии: дописывать не к чему, а номера
-            // объектов в копии могли бы разойтись. Записывается сам документ —
-            // без чистки мусора, чтобы MuPDF не перестраивал его в памяти.
-            prepare?.Invoke(live.Pdf);
-            Write(live.Pdf, targetPath, mode == MuPdfSaveMode.Decrypted ? "decrypt" : "");
+            SaveRepaired(live, password, targetPath, mode, prepare);
             return;
         }
 
@@ -55,6 +51,37 @@ internal static class MuPdfWriter
         ReplicateChanges(live.Pdf, copy.Pdf);
         prepare?.Invoke(copy.Pdf);
         Save(copy.Pdf, targetPath, mode, live);
+    }
+
+    /// <summary>
+    /// Файл чинился при открытии: дописывать не к чему, а копия над теми же
+    /// байтами перестроилась бы иначе, и номера объектов разошлись бы. Сам
+    /// документ записывается как есть (без чистки мусора, чтобы MuPDF не
+    /// перестраивал его в памяти) во временный файл, а данные формы ложатся уже
+    /// на копию, открытую из него: пароль, набранный в поле, в файл не идёт,
+    /// но и из открытого документа не пропадает.
+    /// </summary>
+    private static void SaveRepaired(MuPdfSource live, string? password, string targetPath, MuPdfSaveMode mode,
+        Action<PdfDocument>? prepare)
+    {
+        if (prepare == null)
+        {
+            Write(live.Pdf, targetPath, mode == MuPdfSaveMode.Decrypted ? "decrypt" : "");
+            return;
+        }
+
+        var temp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(targetPath))!, Path.GetRandomFileName());
+        try
+        {
+            Write(live.Pdf, temp, "");
+            using var copy = MuPdfSource.Open(temp, password);
+            prepare(copy.Pdf);
+            Save(copy.Pdf, targetPath, mode == MuPdfSaveMode.Decrypted ? MuPdfSaveMode.Decrypted : MuPdfSaveMode.Full, null);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
     }
 
     /// <summary>
