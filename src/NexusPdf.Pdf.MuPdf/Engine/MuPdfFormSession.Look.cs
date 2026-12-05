@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using mupdf;
 using NexusPdf.Pdf.Abstractions;
@@ -416,24 +415,8 @@ internal sealed partial class MuPdfFormSession
     /// быть слиты в один знак, а могут стоять отдельно. Слитные «fi», «fl» и
     /// им подобные MuPDF рисует одним знаком, а отдаёт по буквам.
     /// </summary>
-    private static int Letters(IEnumerable<Rune> text)
-    {
-        var count = 0;
-        foreach (var rune in text)
-        {
-            if (Rune.IsWhiteSpace(rune) || Rune.GetUnicodeCategory(rune) is
-                    UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or
-                    UnicodeCategory.EnclosingMark or UnicodeCategory.Format or UnicodeCategory.Control)
-                continue;
-            count += rune.Value switch
-            {
-                0xFB03 or 0xFB04 => 3,
-                >= 0xFB00 and <= 0xFB06 => 2,
-                _ => 1,
-            };
-        }
-        return count;
-    }
+    private static int Letters(IEnumerable<Rune> text) =>
+        text.Sum(rune => Rune.IsWhiteSpace(rune) ? 0 : Weight(rune));
 
     /// <summary>Матрица с перевёрнутой осью y и без поворота: 1 0 0 −1 и сдвиг.</summary>
     private static bool IsFlip(byte[] stream, ContentOperation op)

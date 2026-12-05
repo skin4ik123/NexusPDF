@@ -345,6 +345,13 @@ public interface IPdfDocumentHandle : IAsyncDisposable
     /// </summary>
     Task FormKeyDownAsync(int virtualKeyCode, bool shift, CancellationToken ct);
 
+    /// <summary>
+    /// Вставка текста (из буфера обмена) в сфокусированное поле, на место
+    /// курсора. В поле из одной строки переводы строк становятся пробелами;
+    /// не влезающее в ограничение длины поля отбрасывается.
+    /// </summary>
+    Task FormPasteAsync(string text, CancellationToken ct);
+
     /// <summary>Снять фокус с поля (фиксирует введённое значение).</summary>
     Task FormKillFocusAsync(CancellationToken ct);
 

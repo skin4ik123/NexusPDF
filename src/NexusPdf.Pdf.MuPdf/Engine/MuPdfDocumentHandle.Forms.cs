@@ -119,6 +119,8 @@ internal sealed partial class MuPdfDocumentHandle
     public Task FormKeyDownAsync(int virtualKeyCode, bool shift, CancellationToken ct) =>
         Run(() => _forms?.KeyDown(virtualKeyCode, shift), ct);
 
+    public Task FormPasteAsync(string text, CancellationToken ct) => Run(() => _forms?.Paste(text), ct);
+
     public Task FormKillFocusAsync(CancellationToken ct) => Run(() => _forms?.KillFocus(), ct);
 
     public Task FormWillSaveAsync(CancellationToken ct) => Run(() => _forms?.RunWillSave(), ct);

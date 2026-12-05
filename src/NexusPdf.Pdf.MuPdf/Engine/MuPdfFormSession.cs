@@ -1,3 +1,4 @@
+using System.Text;
 using mupdf;
 using NexusPdf.Pdf.Abstractions;
 
@@ -39,6 +40,8 @@ internal sealed partial class MuPdfFormSession : IDisposable
     private bool _editing;
     private string _text = "";
     private int _caret;
+    // Первая половина знака из двух половин (смайлик, редкий иероглиф): ждёт вторую.
+    private char _half;
     // Поле гибридной формы, которое последним получило фокус: его значение
     // переносится на поля того же узла данных при уходе из него.
     private string? _lastField;
@@ -421,6 +424,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
     private void Focus(FormWidget widget, (double X, double Y)? at)
     {
         _focus = widget;
+        _half = '\0';
         _editing = IsTextEditable(widget);
         if (_xfa != null) _lastField = widget.Name;
         if (_editing)
@@ -473,15 +477,76 @@ internal sealed partial class MuPdfFormSession : IDisposable
     {
         if (!AllowsInput || _focus is not { } widget || !_editing || widget.IsReadOnly || IsLocked(widget))
             return;
-        if (character == '\b')
+        // Знак из двух половин приходит по половине, а в текст идёт целиком:
+        // половина в значении поля — это испорченный знак.
+        var half = _half;
+        _half = '\0';
+        if (char.IsHighSurrogate(character))
         {
-            if (_caret == 0) return;
-            ReplaceText(_caret - 1, _caret, "");
+            _half = character;
             return;
         }
-        if (character < ' ' && !(character == '\r' && (widget.FieldFlags & FieldMultiline) != 0))
+        if (character == '\b')
+        {
+            if (_caret > 0)
+                ReplaceText(Before(_caret), _caret, "");
             return;
-        var change = character == '\r' ? "\n" : character.ToString();
+        }
+        string change;
+        if (char.IsLowSurrogate(character))
+        {
+            if (!char.IsHighSurrogate(half)) return;
+            change = new string([half, character]);
+        }
+        else if (character is '\r' or '\n')
+        {
+            // Enter начинает новую строку там, где строк может быть несколько.
+            if (!IsMultiline(widget)) return;
+            change = "\n";
+        }
+        else if (character < ' ')
+            return;
+        else
+            change = character.ToString();
+        Insert(widget, change);
+    }
+
+    /// <summary>
+    /// Текст из буфера обмена — на место курсора. В поле из одной строки
+    /// переводы строк становятся пробелами; что не влезает в ограничение
+    /// длины поля, отбрасывается.
+    /// </summary>
+    public void Paste(string text)
+    {
+        if (!AllowsInput || _focus is not { } widget || !_editing || widget.IsReadOnly || IsLocked(widget))
+            return;
+        _half = '\0';
+        var isMultiline = IsMultiline(widget);
+        text = text.Replace("\r\n", "\n").Replace('\r', '\n');
+        // Скопированная строка таблицы или абзац кончаются переводом строки.
+        if (!isMultiline)
+            text = text.Trim('\n');
+        var maxLen = MaxLength(widget);
+        var room = maxLen > 0 ? Math.Max(0, maxLen - _text.Length) : int.MaxValue;
+        var change = new StringBuilder(Math.Min(text.Length, 4096));
+        foreach (var rune in text.EnumerateRunes())
+        {
+            // Табуляцию и перевод строки, которому в поле нет места, заменяет
+            // пробел; прочие управляющие знаки и обломки знаков не вставляются.
+            var c = rune.Value == '\t' || (rune.Value == '\n' && !isMultiline) ? new Rune(' ') : rune;
+            if (c == Rune.ReplacementChar || (Rune.IsControl(c) && c.Value != '\n'))
+                continue;
+            if (change.Length + c.Utf16SequenceLength > room)
+                break;
+            change.Append(c.ToString());
+        }
+        if (change.Length > 0)
+            Insert(widget, change.ToString());
+    }
+
+    /// <summary>Набранное или вставленное — на место курсора.</summary>
+    private void Insert(FormWidget widget, string change)
+    {
         var expected = _text[.._caret] + change + _text[_caret..];
         var caret = _caret + change.Length;
         // Скрипт нажатия (только цифры, формат даты, заглавные) решает первым.
@@ -523,6 +588,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
     public void KeyDown(int virtualKeyCode, bool shift)
     {
         if (!AllowsInput || _focus is not { } widget) return;
+        _half = '\0';
         if (virtualKeyCode == VkTab)
         {
             MoveFocus(widget, shift ? -1 : 1);
@@ -531,13 +597,17 @@ internal sealed partial class MuPdfFormSession : IDisposable
         if (!_editing) return;
         switch (virtualKeyCode)
         {
-            case VkLeft: _caret = Math.Max(0, _caret - 1); break;
-            case VkRight: _caret = Math.Min(_text.Length, _caret + 1); break;
-            case VkHome: _caret = 0; break;
-            case VkEnd: _caret = _text.Length; break;
+            case VkLeft: _caret = Before(_caret); break;
+            case VkRight: _caret = After(_caret); break;
+            // В поле из нескольких строк Home и End ходят по строке с курсором,
+            // а стрелки вверх и вниз — между строками.
+            case VkHome: _caret = IsMultiline(widget) ? CaretAtLineEnd(widget, atStart: true) : 0; break;
+            case VkEnd: _caret = IsMultiline(widget) ? CaretAtLineEnd(widget, atStart: false) : _text.Length; break;
+            case VkUp when IsMultiline(widget): _caret = CaretOnNextLine(widget, up: true); break;
+            case VkDown when IsMultiline(widget): _caret = CaretOnNextLine(widget, up: false); break;
             case VkDelete:
                 if (!widget.IsReadOnly && !IsLocked(widget) && _caret < _text.Length)
-                    ReplaceText(_caret, _caret + 1, "");
+                    ReplaceText(_caret, After(_caret), "");
                 break;
         }
     }
@@ -737,7 +807,8 @@ internal sealed partial class MuPdfFormSession : IDisposable
     {
         if (_focus is not { } widget || !_editing || widget.Page != page.Index || widget.IsReadOnly || IsLocked(widget))
             return;
-        var (x, top, bottom) = CaretGeometry(widget);
+        if (CaretGeometry(widget) is not var (x, top, bottom))
+            return;
         var toPixels = page.UserToPage.Then(pageToPixels);
         var scale = Math.Sqrt(Math.Abs(toPixels.A * toPixels.D - toPixels.B * toPixels.C));
         var (ax, ay) = toPixels.Apply(x, top);
@@ -752,63 +823,8 @@ internal sealed partial class MuPdfFormSession : IDisposable
         Blend(pixmap, l, t, r, b, 0x000000, 255);
     }
 
-    /// <summary>
-    /// Положение курсора в координатах PDF: по знакам внешнего вида поля (его
-    /// MuPDF только что нарисовал из того же текста). Пустое поле — у левого
-    /// края по выравниванию поля.
-    /// </summary>
-    private (double X, double Top, double Bottom) CaretGeometry(FormWidget widget)
-    {
-        var chars = AppearanceChars(widget);
-        var (x0, y0, x1, y1) = widget.Rect;
-        if (chars.Count == 0)
-        {
-            var size = Math.Min(y1 - y0 - 4, 12.0);
-            var align = mupdf.mupdf.pdf_to_int(mupdf.mupdf.pdf_dict_get_inheritable(widget.Obj, mupdf.mupdf.pdf_new_name("Q")));
-            var x = align switch
-            {
-                1 => (x0 + x1) / 2,
-                2 => x1 - 2,
-                _ => x0 + 2,
-            };
-            var middle = (y0 + y1) / 2;
-            return (x, middle + size / 2, middle - size / 2);
-        }
-        var index = chars.Count == _text.Length
-            ? _caret
-            : (int)Math.Round((double)_caret * chars.Count / Math.Max(1, _text.Length));
-        index = Math.Clamp(index, 0, chars.Count);
-        var c = index == 0 ? chars[0] : chars[index - 1];
-        var caretX = index == 0 ? c.Left : c.Right;
-        return (Math.Clamp(caretX, x0 + 1, x1 - 1), c.Top, c.Bottom);
-    }
-
-    /// <summary>Номер позиции курсора, ближайшей к точке (координаты PDF).</summary>
-    private int CaretAt(FormWidget widget, double x, double y)
-    {
-        var chars = AppearanceChars(widget);
-        if (chars.Count == 0 || chars.Count != _text.Length)
-            return _text.Length;
-        var best = _text.Length;
-        var bestDistance = double.MaxValue;
-        for (var i = 0; i < chars.Count; i++)
-        {
-            var c = chars[i];
-            var dy = y > c.Top ? y - c.Top : y < c.Bottom ? c.Bottom - y : 0;
-            var middle = (c.Left + c.Right) / 2;
-            var position = x < middle ? i : i + 1;
-            var dx = Math.Abs(x - (x < middle ? c.Left : c.Right));
-            var distance = dy * 1000 + dx;
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                best = position;
-            }
-        }
-        return best;
-    }
-
-    private readonly record struct AppearanceChar(double Left, double Right, double Top, double Bottom);
+    /// <summary>Знак внешнего вида поля: рамка в координатах PDF, код знака и размер шрифта.</summary>
+    private readonly record struct AppearanceChar(double Left, double Right, double Top, double Bottom, int Code, double Size);
 
     /// <summary>Знаки внешнего вида поля по порядку — рамки в координатах PDF.</summary>
     private List<AppearanceChar> AppearanceChars(FormWidget widget)
@@ -825,7 +841,7 @@ internal sealed partial class MuPdfFormSession : IDisposable
             {
                 var (l, t, r, b) = page.PageToUser.ApplyRect(
                     Math.Min(c.UlX, c.LlX), Math.Min(c.UlY, c.UrY), Math.Max(c.UrX, c.LrX), Math.Max(c.LlY, c.LrY));
-                result.Add(new AppearanceChar(l, r, b, t));
+                result.Add(new AppearanceChar(l, r, b, t, c.Code, c.Size));
             }
             break;
         }
