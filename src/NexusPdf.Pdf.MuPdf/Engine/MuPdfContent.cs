@@ -124,7 +124,7 @@ internal static class MuPdfContent
         using var noState = new PdfGstate();
         using var noFill = new PdfGstate();
         using var noStroke = new PdfGstate();
-        var processor = mupdf.mupdf.pdf_new_run_processor(doc, device, ctm, -1, usage, noState, colorspaces, cookie, noFill, noStroke);
+        var processor = MuPdfInterop.NewRunProcessor(doc, device, ctm, -1, usage, noState, colorspaces, cookie, noFill, noStroke);
         try
         {
             mupdf.mupdf.pdf_process_glyph(processor, doc, resources, buffer);
