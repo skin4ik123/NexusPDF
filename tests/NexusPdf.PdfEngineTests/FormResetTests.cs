@@ -114,6 +114,48 @@ public sealed class FormResetTests : IAsyncLifetime
         Assert.Equal((a, b, c, l), await ValuesAsync(doc));
     }
 
+    /// <summary>
+    /// Итог «t» = «a» + «b» считается скриптом (/CO). После сброса слагаемые
+    /// снова 1 и 2, а итог — их сумма, как у Acrobat, а не пустое поле:
+    /// у итога нет значения по умолчанию.
+    /// </summary>
+    [Fact]
+    public async Task After_A_Reset_The_Totals_Are_Calculated_Again()
+    {
+        var path = RawPdf.Write(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R 7 0 R 8 0 R] /CO [7 0 R] " +
+            "/DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv 4 0 R >> >> >> >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 400 300] >>",
+            "<< /Type /Page /Parent 2 0 R /Resources << >> /Annots [5 0 R 6 0 R 7 0 R 8 0 R] >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+            "<< /Type /Annot /Subtype /Widget /P 3 0 R /Rect [20 250 200 270] /F 4 /FT /Tx /T (a) /DV (1) /V (1) >>",
+            "<< /Type /Annot /Subtype /Widget /P 3 0 R /Rect [20 210 200 230] /F 4 /FT /Tx /T (b) /DV (2) /V (2) >>",
+            "<< /Type /Annot /Subtype /Widget /P 3 0 R /Rect [20 170 200 190] /F 4 /FT /Tx /T (t) /V (3) " +
+            "/AA << /C << /S /JavaScript /JS (AFSimple_Calculate\\(\"SUM\", new Array\\(\"a\", \"b\"\\)\\);) >> >> >>",
+            "<< /Type /Annot /Subtype /Widget /P 3 0 R /Rect [250 20 350 50] /F 4 /FT /Btn /Ff 65536 /T (r) " +
+            "/A << /S /ResetForm >> >>");
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.True(await doc.InitFormsAsync(None));
+        await doc.FormClickAsync(0, 0, 110, 40, None);
+        await doc.FormKeyDownAsync(End, false, None);
+        await doc.FormCharAsync('\b', None);
+        foreach (var c in "10")
+            await doc.FormCharAsync(c, None);
+        await doc.FormKeyDownAsync(Tab, false, None);
+        Assert.Equal(("10", "2", "12"), await TotalsAsync(doc));
+
+        await PressResetAsync(doc);
+
+        Assert.Equal(("1", "2", "3"), await TotalsAsync(doc));
+    }
+
+    private static async Task<(string?, string?, string?)> TotalsAsync(IPdfDocumentHandle doc)
+    {
+        var values = await doc.GetFormFieldValuesAsync(0, None);
+        string? Of(string name) => values.FirstOrDefault(v => v.Name == name)?.Value;
+        return (Of("a"), Of("b"), Of("t"));
+    }
+
     [Fact]
     public async Task A_Reset_Number_Is_Saved_As_Its_Default_And_Not_As_The_Number_Typed_Before()
     {

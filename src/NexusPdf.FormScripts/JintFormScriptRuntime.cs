@@ -46,6 +46,9 @@ public sealed class JintFormScriptRuntime : IFormScriptRuntime
     // до него не дотянуться — иначе скрипт порождал бы «действия
     // пользователя» сам и мог бы засыпать человека сообщениями.
     private JsValue _dispatcher = JsValue.Undefined;
+    // Пересчёт полей по /CO (метод документа calculateNow) — взят до первого
+    // скрипта документа: тот мог бы подменить глобальное имя.
+    private JsValue _calculateNow = JsValue.Undefined;
     private readonly List<FormScriptUpdate> _updates = new();
     private readonly List<string> _messages = new();
     private bool _disposed;
@@ -68,6 +71,7 @@ public sealed class JintFormScriptRuntime : IFormScriptRuntime
             // pdfjsScripting, и callExternalFunction).
             var init = _engine.Evaluate("(function (data) { return pdfjsScripting.initSandbox({ data: data }); })");
             _dispatcher = _engine.Invoke(init, new Jint.Native.Json.JsonParser(_engine).Parse(DocumentJson(document)));
+            _calculateNow = _engine.GetValue("calculateNow");
         }
         catch (Exception ex) when (IsScriptFailure(ex))
         {
@@ -90,6 +94,11 @@ public sealed class JintFormScriptRuntime : IFormScriptRuntime
         try
         {
             _engine.Invoke(_dispatcher, "dispatchEvent", new Jint.Native.Json.JsonParser(_engine).Parse(EventJson(formEvent)));
+            // Сброс формы меняет слагаемые — итоги считаются заново, как у
+            // Acrobat и как после сброса из скрипта (this.resetForm). Событие
+            // песочницы pdf.js этого не делает: в Firefox пересчёт зовёт окно.
+            if (formEvent is { Id: "app", Name: "ResetForm" } && _calculateNow.IsObject())
+                _engine.Invoke(_calculateNow);
         }
         catch (Exception ex) when (IsScriptFailure(ex))
         {
