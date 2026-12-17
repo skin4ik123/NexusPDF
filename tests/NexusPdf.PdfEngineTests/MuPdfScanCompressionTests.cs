@@ -213,6 +213,139 @@ public sealed class MuPdfScanCompressionTests : IAsyncLifetime
         return best;
     }
 
+    /// <summary>
+    /// Скан страницы удостоверения с выдуманными данными: светлая цветная
+    /// гильош-сетка и фактурный портрет (тёмные волосы и пиджак, детали
+    /// размером в миллиметр, как у настоящей фотографии).
+    /// </summary>
+    private static byte[] IdPage(byte[] rgb, int w, int h)
+    {
+        var img = (byte[])rgb.Clone();
+        var colours = new[] { (235, 225, 170), (200, 225, 235), (240, 205, 215) };
+        for (var k = 0; k < 12; k++)
+            for (var x = (int)(w * 0.35); x < (int)(w * 0.95); x += 2)
+                Ring(img, w, h, x, h * 0.72 + h * 0.08 * Math.Sin(x / (40.0 + k * 3) + k), 0, 3, colours[k % 3]);
+        const int pw = 560, ph = 750;
+        var (px, py) = ((int)(w * 0.08), (int)(h * 0.60));
+        uint seed = 7;
+        var texture = new double[pw * ph];
+        for (var i = 0; i < texture.Length; i++)
+        {
+            seed = seed * 1664525 + 1013904223;
+            texture[i] = (int)(seed >> 24) - 128;
+        }
+        texture = BoxBlur(BoxBlur(texture, pw, ph, 5), pw, ph, 5);
+        for (var y = 0; y < ph; y++)
+        for (var x = 0; x < pw; x++)
+        {
+            var radial = Math.Min(255, Math.Sqrt(Math.Pow(x - pw / 2.0, 2) + Math.Pow(y - ph / 2.0, 2)) / (pw / 2.0) * 255);
+            var tone = 60 + radial * 0.6;
+            bool In(double cx, double cy, double rx, double ry) => Math.Pow((x - cx) / rx, 2) + Math.Pow((y - cy) / ry, 2) <= 1;
+            if (In(280, 90, 220, 170)) tone = 45;                       // волосы
+            if (In(190, 330, 40, 30) || In(370, 330, 40, 30)) tone = 70; // глаза
+            if (y >= 600) tone = 55;                                    // пиджак
+            var v = (byte)Math.Clamp((int)Math.Round(tone + texture[y * pw + x] * 4), 0, 255);
+            var o = ((py + y) * w + px + x) * 3;
+            img[o] = img[o + 1] = img[o + 2] = v;
+        }
+        return img;
+    }
+
+    private static double[] BoxBlur(double[] a, int w, int h, int r)
+    {
+        var tmp = new double[a.Length];
+        var result = new double[a.Length];
+        for (var y = 0; y < h; y++)
+        for (var x = 0; x < w; x++)
+        {
+            double sum = 0;
+            for (var d = -r; d <= r; d++) sum += a[y * w + Math.Clamp(x + d, 0, w - 1)];
+            tmp[y * w + x] = sum / (2 * r + 1);
+        }
+        for (var y = 0; y < h; y++)
+        for (var x = 0; x < w; x++)
+        {
+            double sum = 0;
+            for (var d = -r; d <= r; d++) sum += tmp[Math.Clamp(y + d, 0, h - 1) * w + x];
+            result[y * w + x] = sum / (2 * r + 1);
+        }
+        return result;
+    }
+
+    /// <summary>Жёлтый маркер поперёк строк анкеты (строки 3, 4 и 10).</summary>
+    private static byte[] Highlighted(byte[] rgb, int w, int h, int dpi)
+    {
+        var img = (byte[])rgb.Clone();
+        foreach (var line in new[] { 3, 4, 10 })
+        {
+            var top = (int)((120 + line * 15 - 9) * dpi / 72.0);
+            for (var y = top; y < top + (int)(12 * dpi / 72.0); y++)
+            for (var x = (int)(55 * dpi / 72.0); x < (int)(500 * dpi / 72.0); x++)
+            {
+                var o = (y * w + x) * 3;
+                img[o + 2] = (byte)(img[o + 2] * 85 / 255);
+                img[o + 1] = (byte)(img[o + 1] * 238 / 255);
+            }
+        }
+        return img;
+    }
+
+    /// <summary>Средняя «желтизна» ((R+G)/2 − B) прямоугольника страницы в пунктах, при 100 DPI.</summary>
+    private async Task<double> Yellowness(string path, double x0, double y0, double x1, double y1)
+    {
+        var (w, h) = (827, 1170);
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
+        var r = await doc.RenderPageAsync(0, w, h, 0, CancellationToken.None);
+        double sum = 0;
+        var count = 0;
+        for (var y = (int)(y0 * h / A4Height); y < (int)(y1 * h / A4Height); y++)
+        for (var x = (int)(x0 * w / A4Width); x < (int)(x1 * w / A4Width); x++)
+        {
+            var o = y * r.Stride + x * 4;
+            sum += (r.Bgra[o + 2] + r.Bgra[o + 1]) / 2.0 - r.Bgra[o];
+            count++;
+        }
+        return sum / Math.Max(1, count);
+    }
+
+    [Fact]
+    public async Task A_Scan_With_A_Photo_And_Colour_Is_Not_Split_Into_Layers()
+    {
+        // Портрет занимает несколько процентов листа: средняя по странице его
+        // порчу не видит, поэтому сравнение идёт и по квадратам ~4 мм в цвете.
+        var dir = NewDir();
+        var (rgb, w, h) = FormPage(300);
+        var source = WriteScanPdf(Path.Combine(dir, "id.pdf"),
+            new[] { Jpeg(Office(IdPage(rgb, w, h), w, h, (247, 247, 245), stamp: false, 300), w, h, gray: false) });
+        var target = Path.Combine(dir, "id-out.pdf");
+
+        var result = await Compress(source, target);
+
+        Assert.Equal(0, result.Images?.LayeredScans ?? 0);
+        Assert.Equal(0, result.Images?.BilevelScans ?? 0);
+        Assert.True(await MeanDifference(source, target) < 4, "Страница обязана выглядеть как исходная.");
+    }
+
+    [Fact]
+    public async Task Highlighter_Bands_Keep_Their_Yellow_In_Layers()
+    {
+        // Под буквами фон берёт цвет бумаги вокруг них (жёлтый внутри полосы),
+        // а не белой бумаги: иначе маркер выцветает и вокруг букв белые ореолы.
+        var dir = NewDir();
+        var (rgb, w, h) = FormPage(300);
+        var source = WriteScanPdf(Path.Combine(dir, "marker.pdf"),
+            new[] { Jpeg(Office(Highlighted(rgb, w, h, 300), w, h, (247, 247, 245), stamp: false, 300), w, h, gray: false) });
+        var target = Path.Combine(dir, "marker-out.pdf");
+
+        var result = await Compress(source, target);
+
+        Assert.Equal(1, result.Images?.LayeredScans);
+        // Середина полосы, где стоят буквы: там и были белые ореолы.
+        var before = await Yellowness(source, 60, 159, 300, 165);
+        var after = await Yellowness(target, 60, 159, 300, 165);
+        Assert.True(after > before - 10, $"Маркер обязан остаться жёлтым: было {before:F1}, стало {after:F1}.");
+    }
+
     [Fact]
     public async Task White_Office_Scan_With_A_Stamp_Becomes_Layers_Within_The_Page_Budget()
     {

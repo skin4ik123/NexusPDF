@@ -20,6 +20,12 @@ internal sealed class MuPdfScanCodec : IScanImageCodec
         return ToRaster(pix, gray: true);
     }
 
+    public ScanRaster Decode(byte[] jpeg)
+    {
+        using var pix = new Pixmap(jpeg);
+        return ToRaster(pix);
+    }
+
     public static Pixmap ToPixmap(ScanRaster image) =>
         new(image.Channels == 1 ? Colorspace.Gray : Colorspace.Rgb, image.Width, image.Height, image.Pixels, false);
 
