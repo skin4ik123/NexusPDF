@@ -8,6 +8,9 @@ public interface IScanImageCodec
 
     /// <summary>A JPEG decoded to grey.</summary>
     ScanRaster DecodeGray(byte[] jpeg);
+
+    /// <summary>A JPEG decoded to its own colours (grey or RGB).</summary>
+    ScanRaster Decode(byte[] jpeg);
 }
 
 /// <summary>A 1-bit image coded as CCITT G4 (ink is black, /BlackIs1 false).</summary>
@@ -37,7 +40,7 @@ public sealed record ScanLayers(
 /// Layered ("MRC") encoding of a scanned document page on white paper, as
 /// office scanners' "high compression PDF" does:
 ///  - the text: a 1-bit CCITT G4 mask at up to 300 dpi, so letters stay crisp;
-///  - the paper: the scan with the ink painted out, at about 100 dpi (JPEG);
+///  - the paper: the scan with the ink filled in from the paper around it, at about 100 dpi (JPEG);
 ///  - black text in one grey through its mask, and coloured ink (stamps,
 ///    signatures, pen) through a mask of its own with one colour per ~1 mm
 ///    block at 25 dpi, so black stays black and a blue stamp stays blue.
@@ -45,7 +48,9 @@ public sealed record ScanLayers(
 /// Only pages that are mostly white paper are taken. Tinted or aged paper,
 /// photographs and anything the layers would not reproduce stay with the
 /// ordinary JPEG: the result is compared with the scan at reading size and
-/// must be at least as faithful as the JPEG it replaces.
+/// must be at least as faithful as the JPEG it replaces, over the whole page
+/// and in every ~5 mm square in colour (a photo or a coloured field covers
+/// too little of a page to move its mean).
 /// </summary>
 public static class ScanLayerEncoder
 {
@@ -57,6 +62,15 @@ public static class ScanLayerEncoder
     public const double MinPaperShare = 0.50;
     public const double MaxPhotoShare = 0.02;
     public const int ColourChroma = 40;
+
+    /// <summary>Fidelity is also checked in squares of this size at <see cref="ViewDpi"/> (~5 mm).</summary>
+    public const int Tile = 16;
+
+    /// <summary>A square may not look worse than this times the JPEG's error...</summary>
+    public const double TileRatio = 1.5;
+
+    /// <summary>...plus this.</summary>
+    public const int TileSlack = 8;
 
     /// <summary>Lowest scan density the 1-bit layers accept (200 dpi less rounding).</summary>
     public static bool DenseEnough(double dpi) => dpi >= MaskDpis[^1] * 0.98;
@@ -124,19 +138,18 @@ public static class ScanLayerEncoder
         for (var i = 0; i < ink.PixelCount; i++)
             if (weak.Pixels[i] != 0 && strongNear.Pixels[i] != 0) ink.Pixels[i] = 255;
 
-        // Paper layer: ink painted over with the paper colour, at ~100 dpi.
-        var paperFull = paper.ResizeBilinear(width, height);
-        var cover = ink.Grow(2);
-        var painted = new ScanRaster(width, height, scan.Channels);
-        var n = scan.Channels;
-        for (var i = 0; i < cover.PixelCount; i++)
-        {
-            var src = cover.Pixels[i] != 0 ? paperFull.Pixels : scan.Pixels;
-            for (var c = 0; c < n; c++)
-                painted.Pixels[i * n + c] = src[i * n + c];
-        }
+        // Paper layer at ~100 dpi: under the ink, the colour of the paper around
+        // it, so text in a highlighter band or on a coloured field leaves no
+        // white halo (painting it with the paper estimate did).
         var bgStep = Math.Max(1, (int)Math.Round(dpi / Math.Max(50.0, backgroundDpi)));
-        var background = painted.Reduce(bgStep);
+        var keep = ink.Grow(2).Reduce(bgStep);              // share of ink per pixel
+        for (var i = 0; i < keep.PixelCount; i++)
+        {
+            var paperShare = 255 - keep.Pixels[i];
+            keep.Pixels[i] = (byte)(paperShare > 230 ? 255 : paperShare < 60 ? 0 : paperShare);
+        }
+        var smallScan = bgStep > 1 ? scan.Reduce(bgStep) : scan;
+        var background = FillUnderInk(smallScan, keep, paper.ResizeBilinear(smallScan.Width, smallScan.Height));
         var bgData = codec.EncodeJpeg(background, backgroundQuality);
 
         // Black text and coloured ink get separate masks: black stays black,
@@ -206,7 +219,7 @@ public static class ScanLayerEncoder
                     foreground.Pixels[i * 3 + k] = (byte)Math.Clamp((int)value, 0, 255);
                 }
             }
-            fgData = codec.EncodeJpeg(foreground, foregroundQuality);
+            fgData = codec.EncodeJpeg(foreground, Math.Max(foregroundQuality, 70));   // a few KB
         }
 
         // Masks: the highest resolution within the budget.
@@ -257,6 +270,23 @@ public static class ScanLayerEncoder
             // 5 %: shrinking both to reading size shifts letter edges by a
             // fraction of a pixel, which is noise rather than a difference anyone sees.
             if (mean0 > otherMean * 1.05 + 0.3 || peak0 > otherPeak + 12) return null;
+
+            // ...and nowhere on the page, in colour: a passport photo or a
+            // coloured field covers a few per cent of the page, so ruining it
+            // hardly moves the page's mean, but its squares give it away.
+            var scanView = scan.Reduce(viewStep);
+            var shownColour = background.ResizeBilinear(view.Width, view.Height);
+            if (tint is { } tc && foreground != null)
+                shownColour = BlendColour(foreground.ResizeBilinear(view.Width, view.Height), shownColour, CoverOf(tc.Bw));
+            shownColour = BlendColour(FilledColour(view.Width, view.Height, shownColour.Channels, (byte)inkLevel),
+                shownColour, CoverOf(text.Bw));
+            var otherColour = codec.Decode(compareJpeg).ResizeBox(view.Width, view.Height);
+            if (MatchChannels(shownColour, scanView) is not { } shownSame ||
+                MatchChannels(otherColour, scanView) is not { } otherSame) return null;
+            var mine = TileErrors(shownSame, scanView);
+            var theirs = TileErrors(otherSame, scanView);
+            for (var i = 0; i < mine.PixelCount; i++)
+                if (mine.Pixels[i] > theirs.Pixels[i] * TileRatio + TileSlack) return null;
         }
 
         return new ScanLayers(
@@ -266,6 +296,87 @@ public static class ScanLayerEncoder
             chosenDpi, dpi / bgStep);
     }
 
+
+    /// <summary>
+    /// Every pixel the ink covered takes the colour of the uncovered pixels
+    /// around it (normalised box average); where none is near, the paper estimate.
+    /// <paramref name="keep"/> is 255 where the pixel is paper, 0 under ink.
+    /// </summary>
+    private static ScanRaster FillUnderInk(ScanRaster small, ScanRaster keep, ScanRaster fallback, int radius = 4)
+    {
+        var n = small.Channels;
+        var premultiplied = new ScanRaster(small.Width, small.Height, n);
+        for (var i = 0; i < keep.PixelCount; i++)
+            for (var c = 0; c < n; c++)
+                premultiplied.Pixels[i * n + c] = (byte)((small.Pixels[i * n + c] * keep.Pixels[i] + 127) / 255);
+        var num = premultiplied.BoxBlur(radius);
+        var den = keep.BoxBlur(radius);
+        var result = new ScanRaster(small.Width, small.Height, n);
+        for (var i = 0; i < keep.PixelCount; i++)
+        {
+            int k = keep.Pixels[i], d = den.Pixels[i];
+            for (var c = 0; c < n; c++)
+            {
+                var filled = d > 10 ? Math.Clamp(num.Pixels[i * n + c] * 255 / d, 0, 255) : fallback.Pixels[i * n + c];
+                result.Pixels[i * n + c] = (byte)((small.Pixels[i * n + c] * k + filled * (255 - k) + 127) / 255);
+            }
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Mean of the worst channel's difference in every <see cref="Tile"/> square,
+    /// after a 3 × 3 blur of both: the staircase of 1-bit letter edges (a 200 dpi
+    /// mask) is not a difference anyone sees, flat patches on a photo are.
+    /// </summary>
+    private static ScanRaster TileErrors(ScanRaster a, ScanRaster b)
+    {
+        a = a.BoxBlur(1);
+        b = b.BoxBlur(1);
+        var n = a.Channels;
+        var worst = new ScanRaster(a.Width, a.Height, 1);
+        for (var i = 0; i < worst.PixelCount; i++)
+        {
+            var w = 0;
+            for (var c = 0; c < n; c++) w = Math.Max(w, Math.Abs(a.Pixels[i * n + c] - b.Pixels[i * n + c]));
+            worst.Pixels[i] = (byte)w;
+        }
+        return worst.Reduce(Math.Max(1, Math.Min(Tile, Math.Min(worst.Width, worst.Height))));
+    }
+
+    /// <summary>The raster with the channel count of <paramref name="like"/>, or null if it cannot be.</summary>
+    private static ScanRaster? MatchChannels(ScanRaster raster, ScanRaster like)
+    {
+        if (raster.Width != like.Width || raster.Height != like.Height) return null;
+        if (raster.Channels == like.Channels) return raster;
+        if (like.Channels == 1) return raster.ToGray();
+        var colour = new ScanRaster(raster.Width, raster.Height, 3);
+        for (var i = 0; i < raster.PixelCount; i++)
+            colour.Pixels[i * 3] = colour.Pixels[i * 3 + 1] = colour.Pixels[i * 3 + 2] = raster.Pixels[i];
+        return colour;
+    }
+
+    private static ScanRaster FilledColour(int width, int height, int channels, byte value)
+    {
+        var r = new ScanRaster(width, height, channels);
+        Array.Fill(r.Pixels, value);
+        return r;
+    }
+
+    /// <summary><see cref="Blend"/> for grey or RGB rasters (the mask is grey).</summary>
+    private static ScanRaster BlendColour(ScanRaster a, ScanRaster b, ScanRaster mask)
+    {
+        var n = b.Channels;
+        if (a.Channels != n) a = MatchChannels(a, b) ?? a;
+        var result = new ScanRaster(b.Width, b.Height, n);
+        for (var i = 0; i < mask.PixelCount; i++)
+        {
+            int m = mask.Pixels[i];
+            for (var c = 0; c < n; c++)
+                result.Pixels[i * n + c] = (byte)((a.Pixels[i * n + c] * m + b.Pixels[i * n + c] * (255 - m) + 127) / 255);
+        }
+        return result;
+    }
 
     private static ScanRaster Map(ScanRaster gray, Func<int, int> f)
     {
