@@ -6,22 +6,24 @@
         xmlns:vm="clr-namespace:NexusPdf.App.Desktop.ViewModels"
         xmlns:app="clr-namespace:NexusPdf.App.Desktop"
         Title="{l:Loc PrintCenterTitle}"
-        Width="1080" Height="700" MinWidth="860" MinHeight="520"
+        Width="1100" Height="750" MinWidth="800" MinHeight="500"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource WindowBg}"
-        KeyDown="OnKeyDown" Closed="OnClosed">
+        KeyDown="OnKeyDown" Closing="OnClosing" Closed="OnClosed">
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="BoolToVis"/>
-    <app:NullToVisibilityConverter x:Key="NullToVis"/>
+    <app:InverseBoolConverter x:Key="Inverse"/>
+    <app:InverseBoolToVisibilityConverter x:Key="WhenIdle"/>
+    <app:NonZeroToVisibilityConverter x:Key="NonZero"/>
     <app:StringToVisibilityConverter x:Key="StringToVis"/>
     <app:EnumToIndexConverter x:Key="EnumToIndex"/>
     <app:EnumToBoolConverter x:Key="EnumToBool"/>
     <app:PrintProfileNameConverter x:Key="ProfileName"/>
     <Style x:Key="GroupCaption" TargetType="TextBlock">
-      <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
-      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="FontSize" Value="13"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Margin" Value="0,14,0,6"/>
+      <Setter Property="Margin" Value="0,0,0,7"/>
     </Style>
     <Style x:Key="FieldLabel" TargetType="TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
@@ -29,160 +31,158 @@
       <Setter Property="VerticalAlignment" Value="Center"/>
       <Setter Property="Margin" Value="0,0,8,0"/>
     </Style>
+    <Style x:Key="RowLabel" TargetType="TextBlock" BasedOn="{StaticResource FieldLabel}">
+      <Setter Property="Width" Value="94"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style x:Key="CopyArrow" TargetType="RepeatButton" BasedOn="{StaticResource ToolButton}">
+      <Setter Property="Width" Value="34"/>
+      <Setter Property="Height" Value="20"/>
+      <Setter Property="MinHeight" Value="0"/>
+      <Setter Property="MinWidth" Value="0"/>
+      <Setter Property="Margin" Value="0"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="Delay" Value="400"/>
+      <Setter Property="Interval" Value="110"/>
+      <Setter Property="Background" Value="{DynamicResource InputBg}"/>
+    </Style>
+    <Style x:Key="Section" TargetType="Border">
+      <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}"/>
+      <Setter Property="BorderThickness" Value="0,1,0,0"/>
+      <Setter Property="Padding" Value="0,10,0,0"/>
+      <Setter Property="Margin" Value="0,10,0,0"/>
+    </Style>
   </Window.Resources>
 
-  <Grid Margin="0">
+  <Grid>
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="*"/>
       <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 
-    <!-- Принтер и его состояние -->
-    <Border Grid.Row="0" Background="{DynamicResource ToolbarBg}"
-            BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,0,1" Padding="16,10">
+    <!-- Устройство, профиль и тираж остаются видны при прокрутке настроек. -->
+    <Border Background="{DynamicResource ToolbarBg}" BorderBrush="{DynamicResource PanelBorder}"
+            BorderThickness="0,0,0,1" Padding="18,12" IsEnabled="{Binding IsSubmitting, Converter={StaticResource Inverse}}">
       <Grid>
         <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="5*"/>
+          <ColumnDefinition Width="4*"/>
           <ColumnDefinition Width="Auto"/>
-          <ColumnDefinition Width="320"/>
-          <ColumnDefinition Width="Auto"/>
-          <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
-        <TextBlock Text="{l:Loc PrintPrinter}" Style="{StaticResource FieldLabel}"/>
-        <ComboBox Grid.Column="1" ItemsSource="{Binding Printers}" SelectedItem="{Binding SelectedPrinter}"
-                  DisplayMemberPath="PrinterName"
-                  AutomationProperties.Name="{l:Loc PrintPrinter}"/>
-        <Button Grid.Column="2" Style="{StaticResource ToolButton}" Margin="8,0,0,0"
-                Command="{Binding RefreshPrintersCommand}" ToolTip="{l:Loc PrintRefreshPrinters}"
-                AutomationProperties.Name="{l:Loc PrintRefreshPrinters}">
-          <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Refresh}" FontSize="12"/>
-        </Button>
-        <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
-          <TextBlock Text="{Binding PrinterStatusText}" Foreground="{DynamicResource TextBrush}" FontSize="12"
-                     VerticalAlignment="Center"/>
-          <TextBlock Text="{Binding SelectedPrinter.Location}" Foreground="{DynamicResource TextSecondary}"
-                     FontSize="12" Margin="14,0,0,0" VerticalAlignment="Center"/>
-          <TextBlock Text="{l:Loc PrintProfile}" Style="{StaticResource FieldLabel}" Margin="24,0,8,0"/>
-          <ComboBox Width="190" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}"
-                    AutomationProperties.Name="{l:Loc PrintProfile}">
-            <!-- Экранный диктор читает пункт списка через ToString — у встроенных
-                 профилей это служебное английское имя, поэтому имя задаётся явно. -->
-            <ComboBox.ItemContainerStyle>
-              <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
-                <Setter Property="AutomationProperties.Name"
-                        Value="{Binding Converter={StaticResource ProfileName}}"/>
-              </Style>
-            </ComboBox.ItemContainerStyle>
-            <ComboBox.ItemTemplate>
-              <DataTemplate>
-                <TextBlock Text="{Binding Converter={StaticResource ProfileName}}"/>
-              </DataTemplate>
-            </ComboBox.ItemTemplate>
-          </ComboBox>
-          <Button Style="{StaticResource ToolButton}" Margin="6,0,0,0" Click="OnSaveProfile"
-                  ToolTip="{l:Loc PrintProfileSave}" AutomationProperties.Name="{l:Loc PrintProfileSave}">
-            <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Save}" FontSize="12"/>
-          </Button>
-          <Button Style="{StaticResource ToolButton}" Command="{Binding DeleteProfileCommand}"
-                  IsEnabled="{Binding CanDeleteProfile}" ToolTip="{l:Loc PrintProfileDelete}"
-                  AutomationProperties.Name="{l:Loc PrintProfileDelete}">
-            <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Delete}" FontSize="12"/>
-          </Button>
+        <StackPanel Margin="0,0,20,0">
+          <DockPanel Margin="0,0,0,5">
+            <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Print}" FontSize="16"
+                       Foreground="{DynamicResource Accent}" Margin="0,0,7,0"/>
+            <TextBlock Text="{l:Loc PrintPrinter}" Style="{StaticResource GroupCaption}" Margin="0,0,12,0"/>
+            <TextBlock Text="{Binding PrinterStatusText}" Style="{StaticResource FieldLabel}"
+                       TextTrimming="CharacterEllipsis" ToolTip="{Binding PrinterStatusText}"/>
+          </DockPanel>
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Margin="5,0,0,0"
+                    Command="{Binding RefreshPrintersCommand}" ToolTip="{l:Loc PrintRefreshPrinters}">
+              <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Refresh}" FontSize="15"/>
+            </Button>
+            <ComboBox x:Name="PrinterBox" ItemsSource="{Binding Printers}" SelectedItem="{Binding SelectedPrinter}"
+                      DisplayMemberPath="PrinterName" MinHeight="36" ToolTip="{Binding SelectedPrinter.PrinterName}"
+                      AutomationProperties.Name="{l:Loc PrintPrinter}"/>
+          </DockPanel>
+          <TextBlock Text="{Binding SelectedPrinter.Location}" Style="{StaticResource FieldLabel}" Margin="0,4,0,0"
+                     Visibility="{Binding SelectedPrinter.Location, Converter={StaticResource StringToVis}}"
+                     TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectedPrinter.Location}"/>
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Margin="0,0,20,0">
+          <TextBlock Text="{l:Loc PrintProfile}" Style="{StaticResource GroupCaption}" Margin="0,0,0,5"/>
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Command="{Binding DeleteProfileCommand}"
+                    IsEnabled="{Binding CanDeleteProfile}" ToolTip="{l:Loc PrintProfileDelete}"
+                    AutomationProperties.Name="{l:Loc PrintProfileDelete}">
+              <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Delete}" FontSize="12"/>
+            </Button>
+            <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Margin="6,0,0,0" Click="OnSaveProfile"
+                    ToolTip="{l:Loc PrintProfileSave}" AutomationProperties.Name="{l:Loc PrintProfileSave}">
+              <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Save}" FontSize="12"/>
+            </Button>
+            <ComboBox MinHeight="36" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}"
+                      AutomationProperties.Name="{l:Loc PrintProfile}">
+              <!-- Экранный диктор читает пункт списка через ToString — у встроенных
+                   профилей это служебное английское имя, поэтому имя задаётся явно. -->
+              <ComboBox.ItemContainerStyle>
+                <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+                  <Setter Property="AutomationProperties.Name"
+                          Value="{Binding Converter={StaticResource ProfileName}}"/>
+                </Style>
+              </ComboBox.ItemContainerStyle>
+              <ComboBox.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding Converter={StaticResource ProfileName}}" TextTrimming="CharacterEllipsis"/>
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </DockPanel>
+        </StackPanel>
+
+        <StackPanel Grid.Column="2">
+          <TextBlock Text="{l:Loc PrintCopies}" Style="{StaticResource GroupCaption}" Margin="0,0,0,4"/>
+          <StackPanel Orientation="Horizontal">
+            <TextBox x:Name="CopiesBox" Text="{Binding CopiesText, UpdateSourceTrigger=PropertyChanged}"
+                     Style="{StaticResource ThemedTextBox}" FontSize="17" FontWeight="SemiBold"
+                     Width="72" Height="40" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                     PreviewKeyDown="OnCopiesKeyDown" AutomationProperties.Name="{l:Loc PrintCopies}"
+                     AutomationProperties.HelpText="{Binding CopiesError}"/>
+            <StackPanel Margin="3,0,0,0">
+              <RepeatButton x:Name="IncreaseCopies" Style="{StaticResource CopyArrow}" Command="{Binding IncreaseCopiesCommand}"
+                            ToolTip="{l:Loc PrintIncreaseCopies}" AutomationProperties.Name="{l:Loc PrintIncreaseCopies}">
+                <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ChevronUp}" FontSize="13"/>
+              </RepeatButton>
+              <RepeatButton x:Name="DecreaseCopies" Style="{StaticResource CopyArrow}" Command="{Binding DecreaseCopiesCommand}"
+                            ToolTip="{l:Loc PrintDecreaseCopies}" AutomationProperties.Name="{l:Loc PrintDecreaseCopies}">
+                <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ChevronDown}" FontSize="13"/>
+              </RepeatButton>
+            </StackPanel>
+          </StackPanel>
         </StackPanel>
       </Grid>
     </Border>
 
     <Grid Grid.Row="1">
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="160"/>
+        <ColumnDefinition Width="390"/>
         <ColumnDefinition Width="*"/>
-        <ColumnDefinition Width="330"/>
       </Grid.ColumnDefinitions>
-
-      <!-- Листы задания -->
-      <Border Grid.Column="0" Background="{DynamicResource PanelBg}"
-              BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,1,0">
-        <DockPanel>
-          <TextBlock DockPanel.Dock="Top" Text="{l:Loc PrintSheets}" Style="{StaticResource GroupCaption}"
-                     Margin="12,10,0,6"/>
-          <ListBox ItemsSource="{Binding Sheets}" SelectedIndex="{Binding SelectedSheetIndex}"
-                   Background="Transparent" BorderThickness="0"
-                   AutomationProperties.Name="{l:Loc PrintSheets}"
-                   ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-            <ListBox.ItemTemplate>
-              <DataTemplate DataType="{x:Type vm:SheetThumbViewModel}">
-                <StackPanel Orientation="Horizontal">
-                  <TextBlock Text="{Binding Caption}" Foreground="{DynamicResource TextBrush}"
-                             FontSize="12" VerticalAlignment="Center"/>
-                  <TextBlock Text="{x:Static ux:Icons.Warning}" FontFamily="{StaticResource IconFont}" FontSize="11" Margin="6,0,0,0"
-                             Foreground="#D97706" VerticalAlignment="Center"
-                             ToolTip="{l:Loc PrintSheetClipped}"
-                             Visibility="{Binding HasWarning, Converter={StaticResource BoolToVis}}"/>
-                </StackPanel>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-        </DockPanel>
-      </Border>
-
-      <!-- Предпросмотр физического листа -->
-      <Border Grid.Column="1" Background="{DynamicResource ViewerBg}">
-        <Grid SizeChanged="OnPreviewAreaSizeChanged">
-          <Border Background="White" HorizontalAlignment="Center" VerticalAlignment="Center"
-                  Margin="24" SnapsToDevicePixels="True">
-            <Border.Effect>
-              <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.4"
-                                Color="{DynamicResource ShadowColor}"/>
-            </Border.Effect>
-            <Image Source="{Binding PreviewImage}" Stretch="Uniform"
-                   RenderOptions.BitmapScalingMode="HighQuality"
-                   AutomationProperties.Name="{l:Loc PrintPreview}"/>
-          </Border>
-          <TextBlock Text="{l:Loc PrintNothingToShow}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                     Foreground="{DynamicResource TextSecondary}"
-                     Visibility="{Binding PreviewImage, Converter={StaticResource NullToVis}}"/>
-        </Grid>
-      </Border>
-
-      <!-- Настройки -->
-      <Border Grid.Column="2" Background="{DynamicResource PanelBg}"
-              BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1,0,0,0">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16,4,16,12">
-          <StackPanel>
-            <!-- Копии — первым делом и без прокрутки: их меняют чаще всего. -->
-            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-              <TextBlock Text="{l:Loc PrintCopies}" Style="{StaticResource FieldLabel}"/>
-              <TextBox Text="{Binding Copies, Delay=400}" Width="60"
-                       Style="{StaticResource ThemedTextBox}" AutomationProperties.Name="{l:Loc PrintCopies}"/>
-            </StackPanel>
+      <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,1,0">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="18,14,16,14" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel IsEnabled="{Binding IsSubmitting, Converter={StaticResource Inverse}}">
             <TextBlock Text="{l:Loc PrintGroupPages}" Style="{StaticResource GroupCaption}"/>
-            <RadioButton GroupName="Scope" Content="{l:Loc PrintAll}" Foreground="{DynamicResource TextBrush}"
-                         IsChecked="{Binding Scope, Converter={StaticResource EnumToBool}, ConverterParameter=All}"/>
-            <RadioButton GroupName="Scope" Content="{l:Loc PrintCurrent}" Margin="0,4,0,0"
-                         Foreground="{DynamicResource TextBrush}"
-                         IsChecked="{Binding Scope, Converter={StaticResource EnumToBool}, ConverterParameter=CurrentPage}"/>
-            <!-- Показывается только когда печать пришла из выбора страниц:
-                 иначе это заведомо пустой вариант -->
+            <WrapPanel>
+              <RadioButton GroupName="Scope" Content="{l:Loc PrintAll}" Foreground="{DynamicResource TextBrush}"
+                           IsChecked="{Binding Scope, Converter={StaticResource EnumToBool}, ConverterParameter=All}"/>
+              <RadioButton GroupName="Scope" Content="{l:Loc PrintCurrent}" Margin="18,0,0,0"
+                           Foreground="{DynamicResource TextBrush}"
+                           IsChecked="{Binding Scope, Converter={StaticResource EnumToBool}, ConverterParameter=CurrentPage}"/>
+            </WrapPanel>
             <RadioButton GroupName="Scope" Content="{Binding ExplicitSelectionCaption}" Margin="0,4,0,0"
                          Foreground="{DynamicResource TextBrush}"
                          Visibility="{Binding HasExplicitSelection, Converter={StaticResource BoolToVis}}"
                          IsChecked="{Binding Scope, Converter={StaticResource EnumToBool}, ConverterParameter=Selected}"/>
-            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+            <DockPanel Margin="0,7,0,0">
               <RadioButton GroupName="Scope" Content="{l:Loc PrintRange}" VerticalAlignment="Center"
                            Foreground="{DynamicResource TextBrush}"
                            IsChecked="{Binding Scope, Converter={StaticResource EnumToBool}, ConverterParameter=Range}"/>
               <!-- Щелчок или ввод в поле сам выбирает «Диапазон», как в окне печати Windows. -->
-              <TextBox Text="{Binding RangeText, UpdateSourceTrigger=PropertyChanged, Delay=350}"
-                       Width="130" Margin="8,0,0,0" Style="{StaticResource ThemedTextBox}"
+              <TextBox x:Name="RangeBox" Text="{Binding RangeText, UpdateSourceTrigger=PropertyChanged}"
+                       Margin="8,0,0,0" Style="{StaticResource ThemedTextBox}"
                        PreviewMouseLeftButtonDown="OnRangeBoxPressed"
                        AutomationProperties.Name="{l:Loc PrintRange}" ToolTip="1-5, 8, 10-"/>
-            </StackPanel>
-            <TextBlock Text="{Binding RangeError}" Foreground="{DynamicResource DangerBrush}" FontSize="11" TextWrapping="Wrap"
-                       Margin="0,4,0,0"/>
-            <TextBlock Text="{Binding RangeSummary}" Foreground="{DynamicResource TextSecondary}" FontSize="11"
-                       TextWrapping="Wrap" Margin="0,4,0,0"/>
-            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-              <ComboBox Width="130" SelectedIndex="{Binding Parity, Converter={StaticResource EnumToIndex}}"
+            </DockPanel>
+            <TextBlock Text="{Binding RangeError}" Foreground="{DynamicResource DangerBrush}" FontSize="12" TextWrapping="Wrap"
+                       Visibility="{Binding RangeError, Converter={StaticResource StringToVis}}" Margin="0,5,0,0"/>
+            <TextBlock Text="{Binding RangeSummary}" Foreground="{DynamicResource TextSecondary}" FontSize="12"
+                       TextTrimming="CharacterEllipsis" ToolTip="{Binding RangeSummary}" Margin="0,5,0,0"
+                       Visibility="{Binding RangeSummary, Converter={StaticResource StringToVis}}"/>
+            <WrapPanel Margin="0,8,0,0">
+              <ComboBox Width="148" SelectedIndex="{Binding Parity, Converter={StaticResource EnumToIndex}}"
                         AutomationProperties.Name="{l:Loc PrintParity}">
                 <ComboBoxItem Content="{l:Loc PrintParityAll}"/>
                 <ComboBoxItem Content="{l:Loc PrintParityOdd}"/>
@@ -190,200 +190,301 @@
               </ComboBox>
               <CheckBox Content="{l:Loc PrintReverse}" IsChecked="{Binding ReversePages}" Margin="10,0,0,0"
                         VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
-            </StackPanel>
+            </WrapPanel>
 
-            <TextBlock Text="{l:Loc PrintGroupLayout}" Style="{StaticResource GroupCaption}"/>
-            <ComboBox SelectedIndex="{Binding Imposition, Converter={StaticResource EnumToIndex}}"
-                      AutomationProperties.Name="{l:Loc PrintGroupLayout}">
-              <ComboBoxItem Content="{l:Loc PrintLayoutSingle}"/>
-              <ComboBoxItem Content="{l:Loc PrintLayoutNUp}"/>
-              <ComboBoxItem Content="{l:Loc PrintLayoutPoster}"/>
-              <ComboBoxItem Content="{l:Loc PrintLayoutBooklet}"/>
-            </ComboBox>
-
-            <StackPanel Margin="0,8,0,0" Visibility="{Binding IsNUp, Converter={StaticResource BoolToVis}}">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Text="{l:Loc PrintNUpGrid}" Style="{StaticResource FieldLabel}"/>
-                <TextBox Text="{Binding NUpColumns, Delay=400}" Width="46"
-                         Style="{StaticResource ThemedTextBox}" AutomationProperties.Name="{l:Loc PrintNUpColumns}"/>
-                <TextBlock Text="×" Style="{StaticResource FieldLabel}" Margin="6,0"/>
-                <TextBox Text="{Binding NUpRows, Delay=400}" Width="46"
-                         Style="{StaticResource ThemedTextBox}" AutomationProperties.Name="{l:Loc PrintNUpRows}"/>
+            <Border Style="{StaticResource Section}">
+              <StackPanel>
+                <TextBlock Text="{l:Loc PrintGroupPaper}" Style="{StaticResource GroupCaption}"/>
+                <DockPanel Margin="0,0,0,0">
+                  <TextBlock Text="{l:Loc PrintPaperFormat}" Style="{StaticResource RowLabel}"/>
+                  <ComboBox ItemsSource="{Binding PaperSizes}" SelectedItem="{Binding SelectedPaper}"
+                            DisplayMemberPath="Name" AutomationProperties.Name="{l:Loc PrintGroupPaper}"/>
+                </DockPanel>
+                <TextBlock Text="{Binding PaperNote}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
+                           Foreground="{DynamicResource TextSecondary}"
+                           Visibility="{Binding PaperNote, Converter={StaticResource StringToVis}}"/>
+                <DockPanel Margin="0,6,0,0">
+                  <TextBlock Text="{l:Loc PrintOrientation}" Style="{StaticResource RowLabel}"/>
+                  <ComboBox SelectedIndex="{Binding Orientation, Converter={StaticResource EnumToIndex}}"
+                            AutomationProperties.Name="{l:Loc PrintOrientation}">
+                    <ComboBoxItem Content="{l:Loc PrintOrientationAuto}"/>
+                    <ComboBoxItem Content="{l:Loc PrintOrientationPortrait}"/>
+                    <ComboBoxItem Content="{l:Loc PrintOrientationLandscape}"/>
+                  </ComboBox>
+                </DockPanel>
+                <DockPanel Margin="0,6,0,0">
+                  <TextBlock Text="{l:Loc PrintSidesLabel}" Style="{StaticResource RowLabel}"/>
+                  <ComboBox SelectedIndex="{Binding Duplex, Converter={StaticResource EnumToIndex}}"
+                            AutomationProperties.Name="{l:Loc PrintDuplex}">
+                    <ComboBoxItem Content="{l:Loc PrintDuplexSimplex}"/>
+                    <ComboBoxItem Content="{l:Loc PrintDuplexLong}"/>
+                    <ComboBoxItem Content="{l:Loc PrintDuplexShort}"/>
+                    <ComboBoxItem Content="{l:Loc PrintDuplexManual}"/>
+                  </ComboBox>
+                </DockPanel>
+                <DockPanel Margin="0,6,0,0">
+                  <TextBlock Text="{l:Loc PrintColor}" Style="{StaticResource RowLabel}"/>
+                  <ComboBox SelectedIndex="{Binding Color, Converter={StaticResource EnumToIndex}}"
+                            AutomationProperties.Name="{l:Loc PrintColor}">
+                    <ComboBoxItem Content="{l:Loc PrintColorColor}"/>
+                    <ComboBoxItem Content="{l:Loc PrintColorGray}"/>
+                    <ComboBoxItem Content="{l:Loc PrintColorMono}"/>
+                    <ComboBoxItem Content="{l:Loc PrintColorPrinter}"/>
+                  </ComboBox>
+                </DockPanel>
+                <DockPanel Margin="0,6,0,0">
+                  <TextBlock Text="{l:Loc PrintScaleLabel}" Style="{StaticResource RowLabel}"/>
+                  <ComboBox SelectedIndex="{Binding SizeMode, Converter={StaticResource EnumToIndex}}"
+                            AutomationProperties.Name="{l:Loc PrintGroupSize}">
+                    <ComboBoxItem Content="{l:Loc PrintSizeActual}"/>
+                    <ComboBoxItem Content="{l:Loc PrintSizeFit}"/>
+                    <ComboBoxItem Content="{l:Loc PrintSizeShrink}"/>
+                    <ComboBoxItem Content="{l:Loc PrintSizeCustom}"/>
+                    <ComboBoxItem Content="{l:Loc PrintSizeFill}"/>
+                  </ComboBox>
+                </DockPanel>
+                <StackPanel Orientation="Horizontal" Visibility="{Binding IsCustomScale, Converter={StaticResource BoolToVis}}" Margin="0,6,0,0">
+                  <TextBlock Text="{l:Loc PrintScalePercent}" Style="{StaticResource FieldLabel}"/>
+                  <TextBox Text="{Binding CustomScalePercent, UpdateSourceTrigger=LostFocus}" Width="60"
+                           Style="{StaticResource ThemedTextBox}" AutomationProperties.Name="{l:Loc PrintScalePercent}"/>
+                </StackPanel>
+                <!-- Без полей — только если драйвер сообщил, что умеет; иначе пояснение, почему поля останутся. -->
+                <CheckBox Content="{l:Loc PrintBorderless}" IsChecked="{Binding Borderless}" Margin="0,8,0,0"
+                          Foreground="{DynamicResource TextBrush}" ToolTip="{l:Loc PrintBorderlessHint}"
+                          AutomationProperties.Name="{l:Loc PrintBorderless}"/>
+                <TextBlock Text="{Binding BorderlessNote}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
+                           Foreground="{DynamicResource TextSecondary}"
+                           Visibility="{Binding BorderlessNote, Converter={StaticResource StringToVis}}"/>
               </StackPanel>
-            </StackPanel>
+            </Border>
 
-            <StackPanel Margin="0,8,0,0" Visibility="{Binding IsPoster, Converter={StaticResource BoolToVis}}">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Text="{l:Loc PrintPosterScale}" Style="{StaticResource FieldLabel}"/>
-                <TextBox Text="{Binding PosterScalePercent, Delay=400}" Width="60"
-                         Style="{StaticResource ThemedTextBox}" AutomationProperties.Name="{l:Loc PrintPosterScale}"/>
-                <TextBlock Text="%" Style="{StaticResource FieldLabel}" Margin="6,0,0,0"/>
+            <Border Style="{StaticResource Section}">
+              <StackPanel>
+                <TextBlock Text="{l:Loc PrintGroupLayout}" Style="{StaticResource GroupCaption}"/>
+                <ComboBox SelectedIndex="{Binding Imposition, Converter={StaticResource EnumToIndex}}"
+                          AutomationProperties.Name="{l:Loc PrintGroupLayout}">
+                  <ComboBoxItem Content="{l:Loc PrintLayoutSingle}"/>
+                  <ComboBoxItem Content="{l:Loc PrintLayoutNUp}"/>
+                  <ComboBoxItem Content="{l:Loc PrintLayoutPoster}"/>
+                  <ComboBoxItem Content="{l:Loc PrintLayoutBooklet}"/>
+                </ComboBox>
+
+                <StackPanel Margin="0,8,0,0" Visibility="{Binding IsNUp, Converter={StaticResource BoolToVis}}">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{l:Loc PrintNUpGrid}" Style="{StaticResource FieldLabel}"/>
+                    <TextBox Text="{Binding NUpColumns, UpdateSourceTrigger=LostFocus}" Width="46"
+                             Style="{StaticResource ThemedTextBox}" AutomationProperties.Name="{l:Loc PrintNUpColumns}"/>
+                    <TextBlock Text="×" Style="{StaticResource FieldLabel}" Margin="6,0"/>
+                    <TextBox Text="{Binding NUpRows, UpdateSourceTrigger=LostFocus}" Width="46"
+                             Style="{StaticResource ThemedTextBox}" AutomationProperties.Name="{l:Loc PrintNUpRows}"/>
+                  </StackPanel>
+                </StackPanel>
+
+                <StackPanel Margin="0,8,0,0" Visibility="{Binding IsPoster, Converter={StaticResource BoolToVis}}">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{l:Loc PrintPosterScale}" Style="{StaticResource FieldLabel}"/>
+                    <TextBox Text="{Binding PosterScalePercent, UpdateSourceTrigger=LostFocus}" Width="60"
+                             Style="{StaticResource ThemedTextBox}" AutomationProperties.Name="{l:Loc PrintPosterScale}"/>
+                    <TextBlock Text="%" Style="{StaticResource FieldLabel}" Margin="6,0,0,0"/>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <TextBlock Text="{l:Loc PrintPosterOverlap}" Style="{StaticResource FieldLabel}"/>
+                    <TextBox Text="{Binding PosterOverlapMm, UpdateSourceTrigger=LostFocus}" Width="60"
+                             Style="{StaticResource ThemedTextBox}" AutomationProperties.Name="{l:Loc PrintPosterOverlap}"/>
+                    <TextBlock Text="{l:Loc UnitMm}" Style="{StaticResource FieldLabel}" Margin="6,0,0,0"/>
+                  </StackPanel>
+                </StackPanel>
+
+                <StackPanel Margin="0,8,0,0" Visibility="{Binding IsBooklet, Converter={StaticResource BoolToVis}}">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Width="240" TextWrapping="Wrap" Text="{l:Loc PrintSignature}" Style="{StaticResource FieldLabel}"/>
+                    <TextBox Text="{Binding SignatureSize, UpdateSourceTrigger=LostFocus}" Width="60"
+                             Style="{StaticResource ThemedTextBox}" AutomationProperties.Name="{l:Loc PrintSignature}"/>
+                  </StackPanel>
+                  <CheckBox Content="{l:Loc PrintCreep}" IsChecked="{Binding CompensateCreep}" Margin="0,6,0,0"
+                            Foreground="{DynamicResource TextBrush}"/>
+                  <TextBlock Text="{l:Loc PrintBookletDuplexHint}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"
+                             Foreground="{DynamicResource TextSecondary}"/>
+                </StackPanel>
               </StackPanel>
-              <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                <TextBlock Text="{l:Loc PrintPosterOverlap}" Style="{StaticResource FieldLabel}"/>
-                <TextBox Text="{Binding PosterOverlapMm, Delay=400}" Width="60"
-                         Style="{StaticResource ThemedTextBox}" AutomationProperties.Name="{l:Loc PrintPosterOverlap}"/>
-                <TextBlock Text="{l:Loc UnitMm}" Style="{StaticResource FieldLabel}" Margin="6,0,0,0"/>
-              </StackPanel>
-            </StackPanel>
+            </Border>
 
-            <StackPanel Margin="0,8,0,0" Visibility="{Binding IsBooklet, Converter={StaticResource BoolToVis}}">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Text="{l:Loc PrintSignature}" Style="{StaticResource FieldLabel}"/>
-                <TextBox Text="{Binding SignatureSize, Delay=400}" Width="60"
-                         Style="{StaticResource ThemedTextBox}" AutomationProperties.Name="{l:Loc PrintSignature}"/>
-              </StackPanel>
-              <CheckBox Content="{l:Loc PrintCreep}" IsChecked="{Binding CompensateCreep}" Margin="0,6,0,0"
-                        Foreground="{DynamicResource TextBrush}"/>
-              <TextBlock Text="{l:Loc PrintBookletDuplexHint}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"
-                         Foreground="{DynamicResource TextSecondary}"/>
-            </StackPanel>
-
-            <TextBlock Text="{l:Loc PrintGroupSize}" Style="{StaticResource GroupCaption}"/>
-            <ComboBox SelectedIndex="{Binding SizeMode, Converter={StaticResource EnumToIndex}}"
-                      AutomationProperties.Name="{l:Loc PrintGroupSize}">
-              <ComboBoxItem Content="{l:Loc PrintSizeActual}"/>
-              <ComboBoxItem Content="{l:Loc PrintSizeFit}"/>
-              <ComboBoxItem Content="{l:Loc PrintSizeShrink}"/>
-              <ComboBoxItem Content="{l:Loc PrintSizeCustom}"/>
-              <ComboBoxItem Content="{l:Loc PrintSizeFill}"/>
-            </ComboBox>
-            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-              <TextBlock Text="{l:Loc PrintScalePercent}" Style="{StaticResource FieldLabel}"/>
-              <TextBox Text="{Binding CustomScalePercent, Delay=400}" Width="60"
-                       Style="{StaticResource ThemedTextBox}" AutomationProperties.Name="{l:Loc PrintScalePercent}"/>
-            </StackPanel>
-
-            <TextBlock Text="{l:Loc PrintGroupPaper}" Style="{StaticResource GroupCaption}"/>
-            <ComboBox ItemsSource="{Binding PaperSizes}" SelectedItem="{Binding SelectedPaper}"
-                      DisplayMemberPath="Name" AutomationProperties.Name="{l:Loc PrintGroupPaper}"/>
-            <!-- Почему стоит не та бумага, что выбиралась: на этом принтере её нет
-                 или принтер не сообщил своих форматов. -->
-            <TextBlock Text="{Binding PaperNote}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
-                       Foreground="{DynamicResource TextSecondary}"
-                       Visibility="{Binding PaperNote, Converter={StaticResource StringToVis}}"/>
-            <!-- Без полей — только если драйвер сообщил, что умеет; иначе пояснение, почему поля останутся. -->
-            <CheckBox Content="{l:Loc PrintBorderless}" IsChecked="{Binding Borderless}" Margin="0,8,0,0"
-                      Foreground="{DynamicResource TextBrush}" ToolTip="{l:Loc PrintBorderlessHint}"
-                      AutomationProperties.Name="{l:Loc PrintBorderless}"/>
-            <TextBlock Text="{Binding BorderlessNote}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
-                       Foreground="{DynamicResource TextSecondary}"
-                       Visibility="{Binding BorderlessNote, Converter={StaticResource StringToVis}}"/>
-            <ComboBox Margin="0,6,0,0" SelectedIndex="{Binding Orientation, Converter={StaticResource EnumToIndex}}"
-                      AutomationProperties.Name="{l:Loc PrintOrientation}">
-              <ComboBoxItem Content="{l:Loc PrintOrientationAuto}"/>
-              <ComboBoxItem Content="{l:Loc PrintOrientationPortrait}"/>
-              <ComboBoxItem Content="{l:Loc PrintOrientationLandscape}"/>
-            </ComboBox>
-
-            <TextBlock Text="{l:Loc PrintGroupOutput}" Style="{StaticResource GroupCaption}"/>
-            <ComboBox SelectedIndex="{Binding Duplex, Converter={StaticResource EnumToIndex}}"
-                      AutomationProperties.Name="{l:Loc PrintDuplex}">
-              <ComboBoxItem Content="{l:Loc PrintDuplexSimplex}"/>
-              <ComboBoxItem Content="{l:Loc PrintDuplexLong}"/>
-              <ComboBoxItem Content="{l:Loc PrintDuplexShort}"/>
-              <ComboBoxItem Content="{l:Loc PrintDuplexManual}"/>
-            </ComboBox>
-            <ComboBox Margin="0,6,0,0" SelectedIndex="{Binding Color, Converter={StaticResource EnumToIndex}}"
-                      AutomationProperties.Name="{l:Loc PrintColor}">
-              <ComboBoxItem Content="{l:Loc PrintColorColor}"/>
-              <ComboBoxItem Content="{l:Loc PrintColorGray}"/>
-              <ComboBoxItem Content="{l:Loc PrintColorMono}"/>
-              <ComboBoxItem Content="{l:Loc PrintColorPrinter}"/>
-            </ComboBox>
-
-            <TextBlock Text="{l:Loc PrintGroupContent}" Style="{StaticResource GroupCaption}"/>
-            <ComboBox SelectedIndex="{Binding Annotations, Converter={StaticResource EnumToIndex}}"
-                      AutomationProperties.Name="{l:Loc PrintGroupContent}">
-              <ComboBoxItem Content="{l:Loc PrintAnnotNone}"/>
-              <ComboBoxItem Content="{l:Loc PrintAnnotPrintable}"/>
-              <ComboBoxItem Content="{l:Loc PrintAnnotAll}"/>
-            </ComboBox>
-            <!-- Поля формы отдельным списком: «пустой бланк» не должен уносить
-                 с листа комментарии, а «без комментариев» — значения полей. -->
-            <ComboBox Margin="0,6,0,0" SelectedIndex="{Binding Forms, Converter={StaticResource EnumToIndex}}"
-                      IsEnabled="{Binding CanChooseForms}"
-                      AutomationProperties.Name="{l:Loc PrintForms}">
-              <ComboBoxItem Content="{l:Loc PrintFormsWithValues}"/>
-              <ComboBoxItem Content="{l:Loc PrintFormsBlank}"/>
-            </ComboBox>
-            <CheckBox Content="{l:Loc PrintHighQuality}" IsChecked="{Binding HighQuality}" Margin="0,8,0,0"
-                      ToolTip="{l:Loc PrintHighQualityHint}"
-                      Foreground="{DynamicResource TextBrush}"/>
-            <TextBlock Text="{l:Loc PrintHighQualityHint}" FontSize="11" TextWrapping="Wrap" Margin="26,2,0,0"
-                       Foreground="{DynamicResource TextSecondary}"/>
-            <CheckBox Content="{l:Loc PrintAsImage}" IsChecked="{Binding PrintAsImage}" Margin="0,8,0,0"
-                      ToolTip="{l:Loc PrintAsImageHint}"
-                      AutomationProperties.Name="{l:Loc PrintAsImage}"
-                      Foreground="{DynamicResource TextBrush}"/>
-            <TextBlock Text="{l:Loc PrintAsImageHint}" FontSize="11" TextWrapping="Wrap" Margin="26,2,0,0"
-                       Foreground="{DynamicResource TextSecondary}"/>
-            <Button Content="{l:Loc PrintCommentSummary}" Style="{StaticResource LinkButton}"
-                    HorizontalAlignment="Left" Margin="0,8,0,0" Click="OnCommentSummary"/>
-
-            <TextBlock Text="{l:Loc PrintGroupMarks}" Style="{StaticResource GroupCaption}"/>
-            <CheckBox Content="{l:Loc PrintMarkCrop}" Foreground="{DynamicResource TextBrush}"
-                      IsChecked="{Binding MarkCrop}"/>
-            <CheckBox Content="{l:Loc PrintMarkRegistration}" Margin="0,4,0,0" Foreground="{DynamicResource TextBrush}"
-                      IsChecked="{Binding MarkRegistration}"/>
-            <CheckBox Content="{l:Loc PrintMarkBleed}" Margin="0,4,0,0" Foreground="{DynamicResource TextBrush}"
-                      IsChecked="{Binding MarkBleed}"/>
-            <CheckBox Content="{l:Loc PrintMarkFold}" Margin="0,4,0,0" Foreground="{DynamicResource TextBrush}"
-                      IsChecked="{Binding MarkFold}"/>
-            <CheckBox Content="{l:Loc PrintMarkPageInfo}" Margin="0,4,0,0" Foreground="{DynamicResource TextBrush}"
-                      IsChecked="{Binding MarkPageInfo}"/>
-            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-              <TextBlock Text="{l:Loc PrintBleed}" Style="{StaticResource FieldLabel}"/>
-              <TextBox Text="{Binding BleedMm, Delay=400}" Width="54" Style="{StaticResource ThemedTextBox}"
-                       AutomationProperties.Name="{l:Loc PrintBleed}"/>
-              <TextBlock Text="{l:Loc UnitMm}" Style="{StaticResource FieldLabel}" Margin="6,0,0,0"/>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-              <TextBlock Text="{l:Loc PrintUserMargin}" Style="{StaticResource FieldLabel}"/>
-              <TextBox Text="{Binding UserMarginMm, Delay=400}" Width="54" Style="{StaticResource ThemedTextBox}"
-                       AutomationProperties.Name="{l:Loc PrintUserMargin}"/>
-              <TextBlock Text="{l:Loc UnitMm}" Style="{StaticResource FieldLabel}" Margin="6,0,0,0"/>
-            </StackPanel>
-
-            <ItemsControl ItemsSource="{Binding Issues}" Margin="0,14,0,0">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <Border Background="#22D97706" CornerRadius="4" Padding="8,6" Margin="0,0,0,6">
-                    <StackPanel>
-                      <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="11"
-                                 Foreground="{DynamicResource TextBrush}"/>
-                      <TextBlock Text="{Binding Suggestion}" TextWrapping="Wrap" FontSize="11"
-                                 Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0"/>
-                    </StackPanel>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <Border Style="{StaticResource Section}">
+              <Expander Header="{l:Loc PrintGroupContent}" AutomationProperties.Name="{l:Loc PrintGroupContent}"
+                        Padding="6,6,4,2" FontSize="12">
+                <StackPanel>
+                  <ComboBox SelectedIndex="{Binding Annotations, Converter={StaticResource EnumToIndex}}"
+                            AutomationProperties.Name="{l:Loc PrintGroupContent}">
+                    <ComboBoxItem Content="{l:Loc PrintAnnotNone}"/>
+                    <ComboBoxItem Content="{l:Loc PrintAnnotPrintable}"/>
+                    <ComboBoxItem Content="{l:Loc PrintAnnotAll}"/>
+                  </ComboBox>
+                  <!-- Поля формы отдельным списком: «пустой бланк» не должен уносить
+                       с листа комментарии, а «без комментариев» — значения полей. -->
+                  <ComboBox Margin="0,6,0,0" SelectedIndex="{Binding Forms, Converter={StaticResource EnumToIndex}}"
+                            IsEnabled="{Binding CanChooseForms}"
+                            AutomationProperties.Name="{l:Loc PrintForms}">
+                    <ComboBoxItem Content="{l:Loc PrintFormsWithValues}"/>
+                    <ComboBoxItem Content="{l:Loc PrintFormsBlank}"/>
+                  </ComboBox>
+                  <CheckBox Content="{l:Loc PrintHighQuality}" IsChecked="{Binding HighQuality}" Margin="0,8,0,0"
+                            ToolTip="{l:Loc PrintHighQualityHint}"
+                            Foreground="{DynamicResource TextBrush}"/>
+                  <TextBlock Text="{l:Loc PrintHighQualityHint}" FontSize="11" TextWrapping="Wrap" Margin="26,2,0,0"
+                             Foreground="{DynamicResource TextSecondary}"/>
+                  <CheckBox Content="{l:Loc PrintAsImage}" IsChecked="{Binding PrintAsImage}" Margin="0,8,0,0"
+                            ToolTip="{l:Loc PrintAsImageHint}"
+                            AutomationProperties.Name="{l:Loc PrintAsImage}"
+                            Foreground="{DynamicResource TextBrush}"/>
+                  <TextBlock Text="{l:Loc PrintAsImageHint}" FontSize="11" TextWrapping="Wrap" Margin="26,2,0,0"
+                             Foreground="{DynamicResource TextSecondary}"/>
+                  <Button Content="{l:Loc PrintCommentSummary}" Style="{StaticResource LinkButton}"
+                          HorizontalAlignment="Left" Margin="0,8,0,0" Click="OnCommentSummary"/>
+                </StackPanel>
+              </Expander>
+            </Border>
+            <Border Style="{StaticResource Section}">
+              <Expander Header="{l:Loc PrintGroupMarks}" AutomationProperties.Name="{l:Loc PrintGroupMarks}"
+                        Padding="6,6,4,2" FontSize="12">
+                <StackPanel>
+                  <CheckBox Content="{l:Loc PrintMarkCrop}" Foreground="{DynamicResource TextBrush}"
+                            IsChecked="{Binding MarkCrop}"/>
+                  <CheckBox Content="{l:Loc PrintMarkRegistration}" Margin="0,4,0,0" Foreground="{DynamicResource TextBrush}"
+                            IsChecked="{Binding MarkRegistration}"/>
+                  <CheckBox Content="{l:Loc PrintMarkBleed}" Margin="0,4,0,0" Foreground="{DynamicResource TextBrush}"
+                            IsChecked="{Binding MarkBleed}"/>
+                  <CheckBox Content="{l:Loc PrintMarkFold}" Margin="0,4,0,0" Foreground="{DynamicResource TextBrush}"
+                            IsChecked="{Binding MarkFold}"/>
+                  <CheckBox Content="{l:Loc PrintMarkPageInfo}" Margin="0,4,0,0" Foreground="{DynamicResource TextBrush}"
+                            IsChecked="{Binding MarkPageInfo}"/>
+                  <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <TextBlock Text="{l:Loc PrintBleed}" Style="{StaticResource FieldLabel}"/>
+                    <TextBox Text="{Binding BleedMm, UpdateSourceTrigger=LostFocus}" Width="54" Style="{StaticResource ThemedTextBox}"
+                             AutomationProperties.Name="{l:Loc PrintBleed}"/>
+                    <TextBlock Text="{l:Loc UnitMm}" Style="{StaticResource FieldLabel}" Margin="6,0,0,0"/>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <TextBlock Text="{l:Loc PrintUserMargin}" Style="{StaticResource FieldLabel}"/>
+                    <TextBox Text="{Binding UserMarginMm, UpdateSourceTrigger=LostFocus}" Width="54" Style="{StaticResource ThemedTextBox}"
+                             AutomationProperties.Name="{l:Loc PrintUserMargin}"/>
+                    <TextBlock Text="{l:Loc UnitMm}" Style="{StaticResource FieldLabel}" Margin="6,0,0,0"/>
+                  </StackPanel>
+                </StackPanel>
+              </Expander>
+            </Border>
           </StackPanel>
         </ScrollViewer>
       </Border>
+
+      <!-- Выбор стороны и масштаб относятся к просмотру, не к параметрам бумаги. -->
+      <Grid Grid.Column="1" Background="{DynamicResource ViewerBg}">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Border Background="{DynamicResource PanelBg}" Padding="10,6" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,0,1">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+              <Button x:Name="ZoomOutButton" Style="{StaticResource ToolButton}" Click="OnZoomOut" ToolTip="{l:Loc ZoomOut}">
+                <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ZoomOut}" FontSize="16"/>
+              </Button>
+              <Button Style="{StaticResource ToolButton}" Click="OnFit" ToolTip="{l:Loc ZoomFitPage}">
+                <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.FitPage}" FontSize="16"/>
+              </Button>
+              <Button x:Name="ZoomInButton" Style="{StaticResource ToolButton}" Click="OnZoomIn" ToolTip="{l:Loc ZoomIn}">
+                <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ZoomIn}" FontSize="16"/>
+              </Button>
+            </StackPanel>
+            <Button Style="{StaticResource ToolButton}" Command="{Binding PreviousSheetCommand}" ToolTip="{l:Loc PrintPreviousSheet}">
+              <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ChevronLeft}" FontSize="15"/>
+            </Button>
+            <ComboBox x:Name="SheetBox" ItemsSource="{Binding Sheets}" SelectedIndex="{Binding SelectedSheetIndex}"
+                      MinWidth="116" MaxWidth="192" MaxDropDownHeight="350" VerticalAlignment="Center"
+                      VirtualizingPanel.IsVirtualizing="True" ScrollViewer.CanContentScroll="True"
+                      AutomationProperties.Name="{l:Loc PrintSheets}">
+              <ComboBox.ItemsPanel>
+                <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
+              </ComboBox.ItemsPanel>
+              <ComboBox.ItemTemplate>
+                <DataTemplate DataType="{x:Type vm:SheetThumbViewModel}">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{x:Static ux:Icons.Warning}" Style="{StaticResource ToolGlyph}"
+                               FontSize="12" Margin="5,0,0,0" Foreground="{DynamicResource DangerBrush}"
+                               ToolTip="{l:Loc PrintSheetClipped}"
+                               Visibility="{Binding HasWarning, Converter={StaticResource BoolToVis}}"/>
+                    <TextBlock Text="{Binding Caption}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Caption}"/>
+                  </DockPanel>
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button Style="{StaticResource ToolButton}" Command="{Binding NextSheetCommand}" ToolTip="{l:Loc PrintNextSheet}">
+              <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ChevronRight}" FontSize="15"/>
+            </Button>
+            <TextBlock Text="{Binding SheetSize}" Style="{StaticResource FieldLabel}" Margin="10,0,4,0"
+                       TextTrimming="CharacterEllipsis" ToolTip="{Binding SheetSize}"/>
+          </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="1" x:Name="PreviewArea" SizeChanged="OnPreviewAreaSizeChanged">
+          <ScrollViewer x:Name="PreviewScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Focusable="False">
+            <Border x:Name="SheetSurface" Background="White" Margin="18" SnapsToDevicePixels="True">
+              <Border.Style>
+                <Style TargetType="Border">
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding PreviewImage}" Value="{x:Null}">
+                      <Setter Property="Visibility" Value="Collapsed"/>
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Border.Style>
+              <Border.Effect>
+                <DropShadowEffect BlurRadius="16" ShadowDepth="3" Opacity="0.35" Color="{DynamicResource ShadowColor}"/>
+              </Border.Effect>
+              <Image Source="{Binding PreviewImage}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                     AutomationProperties.Name="{l:Loc PrintPreview}"/>
+            </Border>
+          </ScrollViewer>
+          <TextBlock Text="{Binding PreviewStatus}" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"
+                     TextAlignment="Center" VerticalAlignment="Center" Margin="24" IsHitTestVisible="False"/>
+        </Grid>
+
+        <!-- Даже при закрытых дополнительных настройках видна причина блокировки. -->
+        <ScrollViewer Grid.Row="2" MaxHeight="108" VerticalScrollBarVisibility="Auto" Background="{DynamicResource PanelBg}"
+                      Visibility="{Binding Issues.Count, Converter={StaticResource NonZero}}">
+          <ItemsControl ItemsSource="{Binding Issues}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border x:Name="Notice" Background="{DynamicResource WarningBg}" Padding="12,7">
+                  <DockPanel>
+                    <TextBlock x:Name="IssueIcon" Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Warning}"
+                               Foreground="{DynamicResource DangerBrush}" FontSize="15" Margin="0,0,9,0" VerticalAlignment="Top"/>
+                    <StackPanel>
+                      <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextBrush}"/>
+                      <TextBlock Text="{Binding Suggestion}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondary}"
+                                 Visibility="{Binding Suggestion, Converter={StaticResource StringToVis}}"/>
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+                <DataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding Level}" Value="Info">
+                    <Setter TargetName="Notice" Property="Background" Value="{DynamicResource PanelBg}"/>
+                    <Setter TargetName="IssueIcon" Property="Text" Value="{x:Static ux:Icons.Info}"/>
+                    <Setter TargetName="IssueIcon" Property="Foreground" Value="{DynamicResource Accent}"/>
+                  </DataTrigger>
+                </DataTemplate.Triggers>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Grid>
     </Grid>
 
-    <!-- Сводка и действия -->
-    <Border Grid.Row="2" Background="{DynamicResource ToolbarBg}"
-            BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,1,0,0" Padding="16,10">
-      <Grid>
-        <StackPanel VerticalAlignment="Center">
-          <TextBlock Text="{Binding SummaryText}" Foreground="{DynamicResource TextSecondary}" FontSize="12"/>
-          <StackPanel Orientation="Horizontal" Margin="0,6,0,0"
-                      Visibility="{Binding IsSubmitting, Converter={StaticResource BoolToVis}}">
-            <ProgressBar Value="{Binding SubmitProgress}" Maximum="100" Width="240" Height="6"
-                         VerticalAlignment="Center"/>
-            <TextBlock Text="{Binding SubmitStatus}" Foreground="{DynamicResource TextBrush}"
-                       FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center"/>
-          </StackPanel>
-        </StackPanel>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-          <!-- Отмена подготовки видна только пока она идёт: длинное задание
-               обязано прерываться, а не «доедать» тысячу листов. -->
-          <Button Content="{l:Loc PrintStop}" Style="{StaticResource LinkButton}"
-                  Command="{Binding CancelSubmitCommand}"
-                  Visibility="{Binding IsSubmitting, Converter={StaticResource BoolToVis}}"/>
+    <Border Grid.Row="2" Background="{DynamicResource ToolbarBg}" BorderBrush="{DynamicResource PanelBorder}"
+            BorderThickness="0,1,0,0" Padding="16,10">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding IsSubmitting, Converter={StaticResource WhenIdle}}">
           <Button Content="{l:Loc PrintSaveToFile}" Style="{StaticResource LinkButton}"
                   IsEnabled="{Binding CanSaveToFile}" Click="OnSaveToFile"/>
           <Button x:Name="PrintButton" Content="{l:Loc Print}" Style="{StaticResource PrimaryButton}"
@@ -391,7 +492,19 @@
           <Button Content="{l:Loc Cancel}" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"
                   IsCancel="True"/>
         </StackPanel>
-      </Grid>
+        <Button DockPanel.Dock="Right" Content="{l:Loc PrintStop}" Style="{StaticResource SecondaryButton}"
+                Command="{Binding CancelSubmitCommand}" Visibility="{Binding IsSubmitting, Converter={StaticResource BoolToVis}}"/>
+        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+          <TextBlock Text="{Binding SummaryText}" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}" FontSize="13"/>
+          <TextBlock Text="{Binding CopiesError}" TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" FontSize="13"
+                     Visibility="{Binding CopiesError, Converter={StaticResource StringToVis}}"/>
+          <DockPanel Margin="0,5,0,0" Visibility="{Binding IsSubmitting, Converter={StaticResource BoolToVis}}">
+            <ProgressBar Value="{Binding SubmitProgress}" Maximum="100" Width="160" Height="6" VerticalAlignment="Center"/>
+            <TextBlock Text="{Binding SubmitStatus}" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"
+                       FontSize="12" Margin="10,0,0,0"/>
+          </DockPanel>
+        </StackPanel>
+      </DockPanel>
     </Border>
   </Grid>
 </Window>

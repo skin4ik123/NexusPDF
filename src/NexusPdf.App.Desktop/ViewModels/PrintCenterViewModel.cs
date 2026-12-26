@@ -8,19 +8,16 @@ using NexusPdf.Application;
 using NexusPdf.Infrastructure;
 using NexusPdf.Printing;
 using NexusPdf.Printing.Windows;
+using NexusPdf.Ux;
 
 namespace NexusPdf.App.Desktop.ViewModels;
 
-/// <summary>Строка списка листов слева.</summary>
-public sealed partial class SheetThumbViewModel : ObservableObject
+/// <summary>Строка выбора стороны листа в предпросмотре.</summary>
+public sealed class SheetThumbViewModel
 {
-    public required int Index { get; init; }
     public required string Caption { get; init; }
-    public required bool IsFront { get; init; }
     public required bool HasWarning { get; init; }
-
-    [ObservableProperty]
-    private ImageSource? _image;
+    public override string ToString() => Caption;
 }
 
 /// <summary>
@@ -944,7 +941,13 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
     // ----- Размер и раскладка -----
 
     [ObservableProperty] private SizeMode _sizeMode = SizeMode.ShrinkOversized;
-    partial void OnSizeModeChanged(SizeMode value) => Recalculate();
+    partial void OnSizeModeChanged(SizeMode value)
+    {
+        OnPropertyChanged(nameof(IsCustomScale));
+        Recalculate();
+    }
+
+    public bool IsCustomScale => SizeMode == SizeMode.CustomScale;
 
     [ObservableProperty] private double _customScalePercent = 100;
     partial void OnCustomScalePercentChanged(double value) => Recalculate();
@@ -1000,7 +1003,37 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         Recalculate();
     }
 
-    [ObservableProperty] private int _copies = 1;
+    // Строка привязана сразу при вводе. При пустом или нечисловом значении
+    // обычная привязка к int оставляла бы в задании прежний тираж.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CopiesError))]
+    [NotifyCanExecuteChangedFor(nameof(IncreaseCopiesCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DecreaseCopiesCommand))]
+    private string _copiesText = "1";
+
+    private int? Copies => PrintCopyCount.Parse(CopiesText);
+    public string? CopiesError => Copies == null ? Loc.F("PrintCopiesError", PrintCopyCount.Maximum) : null;
+
+    private bool CanIncreaseCopies => Copies != PrintCopyCount.Maximum;
+    private bool CanDecreaseCopies => Copies != 1;
+
+    [RelayCommand(CanExecute = nameof(CanIncreaseCopies))]
+    private void IncreaseCopies() => StepCopies(true);
+
+    [RelayCommand(CanExecute = nameof(CanDecreaseCopies))]
+    private void DecreaseCopies() => StepCopies(false);
+
+    private void StepCopies(bool increase) =>
+        CopiesText = PrintCopyCount.Step(CopiesText, increase).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    partial void OnCopiesTextChanged(string value)
+    {
+        if (_suspendRecalc || _disposed) return;
+        // Подпись листа может содержать {copies}. В остальных случаях при
+        // удержании стрелки не нужно заново раскладывать и рисовать документ.
+        if (MarkPageInfo) Recalculate();
+        else UpdateJob();
+    }
 
     /// <summary>
     /// Высокое качество: 600 точек на дюйм вместо 300 для картинок, градиентов
@@ -1037,7 +1070,6 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         !Borderless || CanBorderless ? null
         : SelectedPrinter?.BorderlessChecked == true ? Loc.Get("PrintBorderlessUnsupported")
         : Loc.Get("PrintBorderlessUnknown");
-    partial void OnCopiesChanged(int value) => Recalculate();
 
     [ObservableProperty] private ColorMode _color = ColorMode.Color;
     partial void OnColorChanged(ColorMode value)
@@ -1111,16 +1143,51 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private PrintJobPlan? _plan;
 
-    public ObservableCollection<SheetThumbViewModel> Sheets { get; } = new();
+    private PrintJobPlan? _layout;
+    private int _sourcePages;
+    public BulkObservableCollection<SheetThumbViewModel> Sheets { get; } = new();
+    private bool _rebuildingSheets;
 
-    [ObservableProperty] private int _selectedSheetIndex;
-    partial void OnSelectedSheetIndexChanged(int value) => _ = RefreshPreviewAsync();
+    [ObservableProperty] private int _selectedSheetIndex = -1;
+    partial void OnSelectedSheetIndexChanged(int value)
+    {
+        if (!_rebuildingSheets) ShowSelectedSheet();
+    }
+
+    public bool CanGoBack => SelectedSheetIndex > 0;
+    public bool CanGoForward => SelectedSheetIndex >= 0 && SelectedSheetIndex + 1 < Sheets.Count;
+
+    [RelayCommand(CanExecute = nameof(CanGoBack))]
+    private void PreviousSheet() => SelectedSheetIndex--;
+
+    [RelayCommand(CanExecute = nameof(CanGoForward))]
+    private void NextSheet() => SelectedSheetIndex++;
+
+    public string SheetSize
+    {
+        get
+        {
+            if (_layout == null || SelectedSheetIndex < 0 || SelectedSheetIndex >= _layout.Sheets.Count) return "";
+            var paper = _layout.Sheets[SelectedSheetIndex].PaperSizePt;
+            return Loc.F("PrintSheetSize", Math.Round(Units.PointsToUnit(paper.WidthPt, LengthUnit.Millimeters)),
+                Math.Round(Units.PointsToUnit(paper.HeightPt, LengthUnit.Millimeters)));
+        }
+    }
+
+    private void ShowSelectedSheet()
+    {
+        PreviousSheetCommand.NotifyCanExecuteChanged();
+        NextSheetCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(SheetSize));
+        _ = RefreshPreviewAsync();
+    }
 
     [ObservableProperty] private ImageSource? _previewImage;
+    [ObservableProperty] private string _previewStatus = "";
 
     [ObservableProperty] private string _summaryText = "";
 
-    public ObservableCollection<PreflightIssue> Issues { get; } = new();
+    public BulkObservableCollection<PreflightIssue> Issues { get; } = new();
 
     /// <summary>
     /// Печать доступна, когда есть что печатать, принтер ответил (или ждать его
@@ -1156,11 +1223,9 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         RangeSummary = resolved.IsValid ? Loc.F("PrintPagesResolved", resolved.Normalized) : "";
         if (!resolved.IsValid)
         {
-            Plan = null;
-            Sheets.Clear();
-            Issues.Clear();
-            SummaryText = "";
-            RaisePlanFlags();
+            _layout = null;
+            UpdateJob();
+            RebuildSheetList();
             return;
         }
 
@@ -1180,44 +1245,47 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         sheets = _engine.ApplyDuplexPairing(sheets, Duplex, Imposition);
         sheets = _engine.ApplyMarksAndOverlays(sheets, settings, new OverlayContext(
             System.IO.Path.GetFileName(_document.Title), 1, sheets.Count,
-            1, Math.Max(1, Copies), DateTime.Now.ToString("dd.MM.yyyy"),
+            1, Copies ?? 1, DateTime.Now.ToString("dd.MM.yyyy"),
             caps.PrinterName, Environment.UserName));
 
-        var plan = new PrintJobPlan
+        _sourcePages = pages.Count;
+        _layout = new PrintJobPlan
         {
             JobName = _document.Title,
             PrinterName = caps.PrinterName,
             Capabilities = caps,
             Sheets = sheets,
-            Copies = Math.Max(1, Copies),
             Duplex = Duplex,
-            // Копии размножает программа, если принтер не сортирует комплекты
-            // или не принимает столько копий: задание уходит так, что напечатано
-            // будет ровно заказанное.
-            CollationBy = caps.SupportsCollation && caps.MaxCopies >= Math.Max(1, Copies)
-                ? CollationExecutor.Printer
-                : CollationExecutor.Application,
             OutputDpi = HighQuality ? 600 : 300,
             Borderless = PrintLayoutEngine.UsesBorderless(settings, caps),
         };
-        // Две проверки, а не одна: план знает геометрию, но не знает документ.
-        // Находки по документу идут ПОСЛЕ плановых — те могут заблокировать
-        // печать, и читать их надо первыми.
+        UpdateJob();
+        RebuildSheetList();
+    }
+
+    private void UpdateJob()
+    {
+        if (_layout == null || Copies is not int copies)
+        {
+            Plan = null;
+            Issues.Clear();
+            SummaryText = "";
+            RaisePlanFlags();
+            return;
+        }
+        var plan = _layout with
+        {
+            Copies = copies,
+            CollationBy = _layout.Capabilities.CollateCopies(copies),
+        };
         var issues = Preflight.Analyze(plan, _permissions)
             .Concat(DocumentPreflight.Analyze(_facts, Color, SelectedPrinter, Describe))
+            .OrderByDescending(issue => issue.Level)
             .ToList();
-        plan = plan with { Issues = issues };
-        Plan = plan;
-
-        Issues.Clear();
-        foreach (var issue in plan.Issues)
-            Issues.Add(issue);
-
-        RebuildSheetList(plan);
-        SummaryText = BuildSummary(plan, pages.Count);
+        Plan = plan with { Issues = issues };
+        Issues.ReplaceAll(issues);
+        SummaryText = BuildSummary(plan, _sourcePages);
         RaisePlanFlags();
-
-        _ = RefreshPreviewAsync();
     }
 
     /// <summary>Что известно о документе: читается один раз при открытии окна.</summary>
@@ -1300,24 +1368,31 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         },
     };
 
-    private void RebuildSheetList(PrintJobPlan plan)
+    private void RebuildSheetList()
     {
-        Sheets.Clear();
-        for (var i = 0; i < plan.Sheets.Count; i++)
+        // Сброс ItemsSource на мгновение снимает выбор в ComboBox. Сохраняем
+        // место и показываем только конечный результат, без перехода к листу 1.
+        var previous = SelectedSheetIndex;
+        _rebuildingSheets = true;
+        try
         {
-            var sheet = plan.Sheets[i];
-            Sheets.Add(new SheetThumbViewModel
-            {
-                Index = i,
-                Caption = plan.Duplex == DuplexMode.Simplex
-                    ? Loc.F("PrintSheetN", i + 1)
-                    : Loc.F(sheet.IsFront ? "PrintSheetFront" : "PrintSheetBack", i / 2 + 1),
-                IsFront = sheet.IsFront,
-                HasWarning = sheet.HasClippedContent,
-            });
+            if (_layout is not { } plan)
+                Sheets.Clear();
+            else
+                Sheets.ReplaceAll(plan.Sheets.Select((sheet, i) => new SheetThumbViewModel
+                {
+                    Caption = plan.Duplex == DuplexMode.Simplex
+                        ? Loc.F("PrintSheetN", i + 1)
+                        : Loc.F(sheet.IsFront ? "PrintSheetFront" : "PrintSheetBack", i / 2 + 1),
+                    HasWarning = sheet.HasClippedContent,
+                }));
+            SelectedSheetIndex = Sheets.Count == 0 ? -1 : Math.Clamp(previous, 0, Sheets.Count - 1);
         }
-        if (SelectedSheetIndex >= Sheets.Count)
-            SelectedSheetIndex = 0;
+        finally
+        {
+            _rebuildingSheets = false;
+        }
+        ShowSelectedSheet();
     }
 
     private string BuildSummary(PrintJobPlan plan, int sourcePages)
@@ -1360,17 +1435,21 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
     /// </summary>
     public async Task RefreshPreviewAsync()
     {
-        if (_disposed || Plan is not { } plan || plan.Sheets.Count == 0)
+        _previewCts?.Cancel();
+        _previewCts = null;
+        if (_disposed || _layout is not { } plan || plan.Sheets.Count == 0)
         {
             PreviewImage = null;
+            PreviewStatus = Loc.Get("PrintNothingToShow");
             return;
         }
 
         var index = Math.Clamp(SelectedSheetIndex, 0, plan.Sheets.Count - 1);
 
-        _previewCts?.Cancel();
-        var cts = new CancellationTokenSource();
+        using var cts = new CancellationTokenSource();
         _previewCts = cts;
+        PreviewStatus = Loc.Get("PrintPreviewLoading");
+        PreviewImage = null;
 
         try
         {
@@ -1381,12 +1460,18 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
 
             if (cts.IsCancellationRequested || !ReferenceEquals(cts, _previewCts)) return;
             PreviewImage = BitmapFactory.ToBitmapSource(image);
+            PreviewStatus = "";
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
+            if (cts.IsCancellationRequested || !ReferenceEquals(cts, _previewCts)) return;
             Serilog.Log.Warning(ex, "Не удалось построить предпросмотр печати");
-            PreviewImage = null;
+            PreviewStatus = Loc.Get("PrintPreviewFailed");
+        }
+        finally
+        {
+            if (ReferenceEquals(cts, _previewCts)) _previewCts = null;
         }
     }
 

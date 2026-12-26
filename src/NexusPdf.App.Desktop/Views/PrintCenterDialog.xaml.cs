@@ -30,6 +30,7 @@ public partial class PrintCenterDialog : Window
         _services = services;
         _model = new PrintCenterViewModel(document, services, preselectedPages);
         DataContext = _model;
+        _model.PropertyChanged += OnModelPropertyChanged;
         // Принтеры опрашиваются ПОСЛЕ показа окна: человек сразу видит
         // предпросмотр, а список и возможности приходят фоном.
         Loaded += async (_, _) => await _model.InitializeAsync();
@@ -49,14 +50,52 @@ public partial class PrintCenterDialog : Window
         dialog.ShowDialog();
     }
 
-    /// <summary>Место под лист минус поля вокруг него — в точках экрана с учётом масштаба Windows.</summary>
-    private void OnPreviewAreaSizeChanged(object sender, SizeChangedEventArgs e)
+    // Масштаб просмотра не меняет печатный масштаб документа.
+    private static readonly double[] ZoomSteps = [1, 1.5, 2, 3];
+    private int _zoomIndex;
+
+    private void OnZoomIn(object sender, RoutedEventArgs e) => SetZoom(_zoomIndex + 1);
+    private void OnZoomOut(object sender, RoutedEventArgs e) => SetZoom(_zoomIndex - 1);
+    private void OnFit(object sender, RoutedEventArgs e) => SetZoom(0);
+
+    private void SetZoom(int index)
     {
-        const double sheetMargins = 24 * 2;
+        _zoomIndex = Math.Clamp(index, 0, ZoomSteps.Length - 1);
+        SizePreview();
+    }
+
+    private void OnPreviewAreaSizeChanged(object sender, SizeChangedEventArgs e) => SizePreview();
+
+    private void OnModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PrintCenterViewModel.PreviewImage)) SizePreview();
+    }
+
+    private void SizePreview()
+    {
+        const double sheetMargins = 18 * 2;
+        var width = (PreviewArea.ActualWidth - sheetMargins) * ZoomSteps[_zoomIndex];
+        var height = (PreviewArea.ActualHeight - sheetMargins) * ZoomSteps[_zoomIndex];
+        if (width < 1 || height < 1) return;
+        ZoomOutButton.IsEnabled = _zoomIndex > 0;
+        ZoomInButton.IsEnabled = _zoomIndex < ZoomSteps.Length - 1;
+        if (_model.PreviewImage is { Width: > 0, Height: > 0 } image)
+        {
+            var scale = Math.Min(width / image.Width, height / image.Height);
+            SheetSurface.Width = Math.Floor(image.Width * scale);
+            SheetSurface.Height = Math.Floor(image.Height * scale);
+        }
         var dpi = VisualTreeHelper.GetDpi(this);
-        _model.SetPreviewArea(
-            (e.NewSize.Width - sheetMargins) * dpi.DpiScaleX,
-            (e.NewSize.Height - sheetMargins) * dpi.DpiScaleY);
+        _model.SetPreviewArea(width * dpi.DpiScaleX, height * dpi.DpiScaleY);
+    }
+
+    private void OnCopiesKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.None || e.Key is not (Key.Up or Key.Down)) return;
+        var command = e.Key == Key.Up ? _model.IncreaseCopiesCommand : _model.DecreaseCopiesCommand;
+        if (command.CanExecute(null)) command.Execute(null);
+        CopiesBox.SelectAll();
+        e.Handled = true;
     }
 
     /// <summary>
@@ -73,12 +112,12 @@ public partial class PrintCenterDialog : Window
         }
         else if (e.Key == Key.PageDown)
         {
-            if (_model.SelectedSheetIndex < _model.Sheets.Count - 1) _model.SelectedSheetIndex++;
+            if (_model.CanGoForward) _model.NextSheetCommand.Execute(null);
             e.Handled = true;
         }
         else if (e.Key == Key.PageUp)
         {
-            if (_model.SelectedSheetIndex > 0) _model.SelectedSheetIndex--;
+            if (_model.CanGoBack) _model.PreviousSheetCommand.Execute(null);
             e.Handled = true;
         }
     }
@@ -135,7 +174,7 @@ public partial class PrintCenterDialog : Window
 
     private async void OnSaveToFile(object sender, RoutedEventArgs e)
     {
-        if (_model.Plan is not { } plan) return;
+        if (!_model.CanSaveToFile || _model.Plan is not { } plan) return;
 
         var dialog = new SaveFileDialog
         {
@@ -184,7 +223,7 @@ public partial class PrintCenterDialog : Window
 
     private async void OnPrint(object sender, RoutedEventArgs e)
     {
-        if (_model.Plan is not { } plan || _model.SelectedPrinter == null) return;
+        if (!_model.CanPrint || _model.Plan is not { } plan) return;
 
         // Ручной дуплекс идёт своим путём: два задания с остановкой между ними.
         if (plan.Duplex == DuplexMode.Manual)
@@ -236,5 +275,16 @@ public partial class PrintCenterDialog : Window
         }
     }
 
-    private void OnClosed(object? sender, EventArgs e) => _model.Dispose();
+    private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (!_model.IsSubmitting || DialogResult == true) return;
+        e.Cancel = true;
+        _model.CancelSubmitCommand.Execute(null);
+    }
+
+    private void OnClosed(object? sender, EventArgs e)
+    {
+        _model.PropertyChanged -= OnModelPropertyChanged;
+        _model.Dispose();
+    }
 }

@@ -62,7 +62,7 @@ internal static class Program
         var exitCode = 0;
         app.Dispatcher.InvokeAsync(async () =>
         {
-            try { await AuditAsync(); }
+            try { await AuditAsync(args.Contains("--print-only")); }
             catch (Exception e)
             {
                 exitCode = 1;
@@ -80,7 +80,7 @@ internal static class Program
         return exitCode;
     }
 
-    private static async Task AuditAsync()
+    private static async Task AuditAsync(bool printOnly)
     {
         var settings = new AppSettings { Language = "ru", Theme = "light", SingleInstance = false };
         _services = new AppServices(new NexusPdf.Pdf.MuPdf.Engine.MuPdfRenderEngine(), settings,
@@ -119,6 +119,19 @@ internal static class Program
         _document = _main.ViewModel.ActiveDocument ?? throw new Exception("Fixture did not open");
         await Task.Delay(800);
         Capture(_main, "main-reader");
+        if (printOnly)
+        {
+            await InspectDialogAsync(typeof(PrintCenterDialog));
+            ThemeManager.Apply("dark");
+            await InspectDialogAsync(typeof(PrintCenterDialog), suffix: "-dark");
+            await _main.ViewModel.TryCloseAllAsync();
+            _main.Close();
+            await _services.DisposeAsync();
+            Require(!Results.Any(r => JsonSerializer.SerializeToElement(r).GetProperty("Kind").GetString() == "unhandled"),
+                "Printing raised no unhandled errors");
+            Require(BindingErrors.Count == 0, "Print controls have valid WPF bindings");
+            return;
+        }
         _document.IsOrganizeMode = true;
         await Task.Delay(400);
         Capture(_main, "main-organizer");
@@ -258,6 +271,7 @@ internal static class Program
 
     private static void VerifyDialogControls(Window window, string name)
     {
+        if (window is PrintCenterDialog) VerifyPrintControls(window, name);
         if (window is ExportDocumentDialog or ExportImagesDialog)
         {
             var all = (RadioButton)window.FindName("ScopeAll");
@@ -304,6 +318,47 @@ internal static class Program
                 b.TransformToAncestor(root).TransformBounds(new Rect(b.RenderSize)).Left >= -1),
                 name + " keeps every action within the visible window");
         }
+    }
+
+    private static void VerifyPrintControls(Window window, string name)
+    {
+        var model = (PrintCenterViewModel)window.DataContext;
+        var copies = (TextBox)window.FindName("CopiesBox");
+        var up = (RepeatButton)window.FindName("IncreaseCopies");
+        var down = (RepeatButton)window.FindName("DecreaseCopies");
+        var print = (Button)window.FindName("PrintButton");
+        var range = (TextBox)window.FindName("RangeBox");
+        var sheets = (ComboBox)window.FindName("SheetBox");
+        Require(!down.IsEnabled && up.IsEnabled && model.Plan?.Copies == 1 && !print.IsDefault,
+            name + " starts with one copy and Enter cannot send a job");
+        copies.Text = "12";
+        Require(model.Plan?.Copies == 12, name + " applies a typed quantity immediately");
+        up.Command.Execute(null);
+        Require(model.Plan?.Copies == 13 && copies.Text == "13", name + " increments the typed quantity");
+        down.Command.Execute(null);
+        Require(model.Plan?.Copies == 12 && copies.Text == "12", name + " decrements the typed quantity");
+        copies.Text = "999";
+        Require(!up.IsEnabled, name + " stops repeating at the upper bound");
+        foreach (var text in new[] { "", "abc", "0", "1000" })
+        {
+            copies.Text = text;
+            Require(model.Plan == null && !print.IsEnabled && !model.CanSaveToFile && model.CopiesError != null,
+                name + " blocks invalid copies [" + text + "]");
+        }
+        copies.Text = "2";
+        range.Text = "1-3";
+        Require(model.Plan?.Sheets.Count == 3 && sheets.SelectedIndex == 0, name + " selects the first preview side");
+        model.NextSheetCommand.Execute(null);
+        copies.Text = "3";
+        Require(sheets.SelectedIndex == 1 && model.Plan?.SheetCount == 9, name + " preserves the preview when changing copies");
+        range.Text = "2-3";
+        Require(sheets.SelectedIndex == 1 && model.Plan?.SheetCount == 6 && !model.CanGoForward,
+            name + " retains the current side across a new layout");
+        range.Text = "500";
+        Require(model.PreviewImage == null && model.Plan == null && !model.CanGoForward && !print.IsEnabled,
+            name + " clears an invalid preview and prevents submission");
+        range.Text = "2";
+        Require(model.Plan?.Sheets.Count == 1 && sheets.SelectedIndex == 0, name + " recovers from a range error");
     }
 
     private static object? Argument(ParameterInfo parameter)
