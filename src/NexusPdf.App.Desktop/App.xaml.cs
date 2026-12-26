@@ -147,7 +147,7 @@ public partial class App : System.Windows.Application
         {
             Dispatcher.Invoke(async () =>
             {
-                var target = WindowManager.ActiveOrFirst();
+                var target = WindowManager.TargetForOpen(received);
                 if (target == null) return;
                 // Activate сам не разворачивает; разрешение выйти вперёд прислал
                 // процесс, которому файл отдал Проводник.

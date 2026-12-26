@@ -7,6 +7,7 @@ namespace NexusPdf.App.Desktop.Services;
 public static class WindowManager
 {
     private static readonly List<MainWindow> Windows = new();
+    private static MainWindow? _lastActive;
 
     /// <param name="pendingFiles">
     /// Сколько файлов будет открыто сразу после показа окна (аргументы
@@ -20,8 +21,14 @@ public static class WindowManager
         var vm = new MainViewModel(services) { PendingOpens = pendingFiles };
         var window = new MainWindow(vm);
         Windows.Add(window);
-        window.Closed += (_, _) => Windows.Remove(window);
+        window.Activated += (_, _) => _lastActive = window;
+        window.Closed += (_, _) =>
+        {
+            Windows.Remove(window);
+            if (_lastActive == window) _lastActive = null;
+        };
         window.Show();
+        BringToFront(window);
 
         if (initialDocument != null)
         {
@@ -46,9 +53,29 @@ public static class WindowManager
             else
                 window.WindowState = System.Windows.WindowState.Normal;
         }
-        window.Activate();
-        if (handle != IntPtr.Zero)
-            SetForegroundWindow(handle);
+        if (handle == IntPtr.Zero || !window.IsVisible) return;
+
+        // Пока открыта печать или запрос пароля, главное окно заблокировано.
+        // Активировать нужно сам диалог, в том числе системный (без WPF Window).
+        if (!IsWindowEnabled(handle))
+        {
+            var popup = GetLastActivePopup(handle);
+            if (popup != handle && IsWindowVisible(popup) && IsWindowEnabled(popup))
+                SetForegroundWindow(popup);
+            return;
+        }
+
+        if (window.IsActive || window.Activate()) return;
+
+        // При первом Show окно ещё может не быть готово к активации.
+        // Одна попытка после раскладки, пока пользователь не переключился.
+        var foreground = GetForegroundWindow();
+        window.Dispatcher.InvokeAsync(() =>
+        {
+            if (window.IsVisible && !window.IsActive && window.WindowState != System.Windows.WindowState.Minimized &&
+                GetForegroundWindow() == foreground && IsWindowEnabled(handle))
+                window.Activate();
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private const int SwRestore = 9;
@@ -59,8 +86,32 @@ public static class WindowManager
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr window);
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetLastActivePopup(IntPtr window);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsWindowEnabled(IntPtr window);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr window);
+
     public static MainWindow? ActiveOrFirst() =>
-        Windows.FirstOrDefault(w => w.IsActive) ?? Windows.FirstOrDefault();
+        Windows.FirstOrDefault(w => w.IsActive) ?? _lastActive ?? Windows.FirstOrDefault();
+
+    // Проводник на переднем плане — у NexusPDF сейчас нет IsActive.
+    // Уже открытый PDF должен вернуться в своё окно, не создавая вторую вкладку.
+    public static MainWindow? TargetForOpen(IReadOnlyList<string> files)
+    {
+        var preferred = ActiveOrFirst();
+        if (files.Count != 1) return preferred;
+        bool HasFile(MainWindow w) => w.ViewModel.Documents.Any(d =>
+            string.Equals(d.FilePath, files[0], StringComparison.OrdinalIgnoreCase));
+        if (preferred != null && HasFile(preferred)) return preferred;
+        return Windows.FirstOrDefault(HasFile) ?? preferred;
+    }
 
     public static IEnumerable<MainViewModel> AllViewModels() =>
         Windows.Select(w => w.ViewModel);
