@@ -99,6 +99,10 @@ public sealed record PrinterCapabilities
     /// <summary>Максимум копий, который принимает драйвер; 1 — размножать придётся программе.</summary>
     public int MaxCopies { get; init; } = 1;
 
+    /// <summary>Если драйвер не умеет разобрать весь тираж по комплектам, это делает приложение.</summary>
+    public CollationExecutor CollateCopies(int copies) =>
+        SupportsCollation && MaxCopies >= copies ? CollationExecutor.Printer : CollationExecutor.Application;
+
     /// <summary>Есть ли у принтера автоматический дуплекс любого вида.</summary>
     public bool SupportsAnyDuplex => SupportsDuplexLongEdge || SupportsDuplexShortEdge;
 
