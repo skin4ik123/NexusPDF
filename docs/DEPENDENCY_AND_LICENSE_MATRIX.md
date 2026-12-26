@@ -23,9 +23,11 @@
 | Microsoft Visual C++ runtime (msvcp140, vcruntime140, vcruntime140_1) | из Visual Studio сборки | нужна нативным MuPDF и Tesseract; кладётся рядом с программой | Visual Studio Distributable Code | да | — | Visual Studio `VC\Redist\MSVC` | подпись Microsoft |
 | CommunityToolkit.Mvvm | 8.4.2 | MVVM-генераторы | MIT | да | да | nuget.org | SHA-512 NuGet |
 | Microsoft.Extensions.DependencyInjection | 10.0.16 | DI | MIT | да | да | nuget.org | SHA-512 NuGet |
+| System.Security.Cryptography.Pkcs / ProtectedData | 10.0.16 | подписи PDF и защита локальных данных | MIT | да | да | nuget.org | SHA-512 NuGet |
 | gong-wpf-dragdrop | 4.0.0 | drag-and-drop сетки страниц | BSD-3-Clause | да | да | nuget.org | SHA-512 NuGet |
 | Serilog + Sinks.File | 4.4.2 / 7.0.0 | журналирование | Apache-2.0 | да | да | nuget.org | SHA-512 NuGet |
-| xunit (только dev) | 2.x | тесты | Apache-2.0 | не поставляется | — | nuget.org | SHA-512 NuGet |
+| xunit / xunit.runner.visualstudio (только dev) | 2.9.3 / 4.0.2 | тесты и адаптер | Apache-2.0 | не поставляется | — | nuget.org | SHA-512 NuGet |
+| Microsoft.NET.Test.Sdk / System.Drawing.Common (в тестовых проектах) | 18.12.1 / 10.0.16 | запуск тестов и проверка изображений | MIT | — | — | nuget.org | SHA-512 NuGet |
 | WiX Toolset (только сборка) | 5.0.2 | MSI-установщик | MS-RL | инструмент сборки, в поставку не входит | — | nuget.org (dotnet tool) | SHA-512 NuGet |
 
 Примечание: WiX **v7** намеренно не используется — требует принятия платного
@@ -59,8 +61,9 @@ OSMF EULA; закреплена версия 5.0.2.
 
 ## Обновление зависимостей
 
-NuGet-пакеты обновляются через `dotnet outdated`/PR; нативный MuPDF — вместе
-с MuPDF.NET (пакет MuPDF.NativeAssets той же версии); его же берёт обработчик
-эскизов Проводника. Контроль
-целостности: NuGet сверяет SHA-512 из lock-графа с nuget.org; qpdf — SHA-256
-пин в скрипте загрузки.
+Для проверки прямых зависимостей используйте `dotnet list NexusPdf.slnx package --outdated`.
+Проверка известных уязвимостей включает и транзитивные зависимости
+(`dotnet list NexusPdf.slnx package --vulnerable --include-transitive`).
+Нативный MuPDF обновляется вместе с MuPDF.NET. У пакета MuPDF.NativeAssets
+своя нумерация версий. После обновления проверьте рендеринг, печать, формы
+и обработчик эскизов Проводника. Загрузчик qpdf сверяет SHA-256 с `tools/qpdf.lock.json`.
