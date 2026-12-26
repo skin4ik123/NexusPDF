@@ -22,9 +22,9 @@
 | .NET 10 (runtime/SDK) | 10.0.400 | платформа | MIT | да | да | dotnet.microsoft.com | подпись Microsoft |
 | Microsoft Visual C++ runtime (msvcp140, vcruntime140, vcruntime140_1) | из Visual Studio сборки | нужна нативным MuPDF и Tesseract; кладётся рядом с программой | Visual Studio Distributable Code | да | — | Visual Studio `VC\Redist\MSVC` | подпись Microsoft |
 | CommunityToolkit.Mvvm | 8.4.2 | MVVM-генераторы | MIT | да | да | nuget.org | SHA-512 NuGet |
-| Microsoft.Extensions.DependencyInjection | 10.0.15 | DI | MIT | да | да | nuget.org | SHA-512 NuGet |
+| Microsoft.Extensions.DependencyInjection | 10.0.16 | DI | MIT | да | да | nuget.org | SHA-512 NuGet |
 | gong-wpf-dragdrop | 4.0.0 | drag-and-drop сетки страниц | BSD-3-Clause | да | да | nuget.org | SHA-512 NuGet |
-| Serilog + Sinks.File | 4.4.1 / 7.0.0 | журналирование | Apache-2.0 | да | да | nuget.org | SHA-512 NuGet |
+| Serilog + Sinks.File | 4.4.2 / 7.0.0 | журналирование | Apache-2.0 | да | да | nuget.org | SHA-512 NuGet |
 | xunit (только dev) | 2.x | тесты | Apache-2.0 | не поставляется | — | nuget.org | SHA-512 NuGet |
 | WiX Toolset (только сборка) | 5.0.2 | MSI-установщик | MS-RL | инструмент сборки, в поставку не входит | — | nuget.org (dotnet tool) | SHA-512 NuGet |
 
