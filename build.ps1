@@ -96,6 +96,20 @@ dotnet publish src/NexusPdf.Cli -c $Configuration -r win-x64 --self-contained tr
     -p:PublishReadyToRun=true -o $publishDir
 if ($LASTEXITCODE -ne 0) { exit 1 }
 
+# The 2.0.2 installer already shipped .NET 10.0.16. An older build machine
+# must not silently downgrade the private runtime during an upgrade.
+$runtimeFloor = [version]'10.0.16'
+foreach ($name in 'NexusPdf', 'NexusPdfCli') {
+    $runtime = Get-Content (Join-Path $publishDir "$name.runtimeconfig.json") -Raw | ConvertFrom-Json
+    $frameworks = @($runtime.runtimeOptions.includedFrameworks)
+    if ($frameworks.name -notcontains 'Microsoft.NETCore.App') { throw "$name must be self-contained" }
+    foreach ($framework in $frameworks) {
+        if ([version]$framework.version -lt $runtimeFloor) {
+            throw "$name ships $($framework.name) $($framework.version). Use a .NET SDK with runtime $runtimeFloor or later."
+        }
+    }
+}
+
 # Свои символы встроены в сборки (DebugType=embedded в Directory.Build.props),
 # но сторонние пакеты кладут рядом собственные .pdb. Самый крупный — 80 МБ
 # символов SkiaSharp: пятая часть всей загрузки ради отладки чужой библиотеки,
