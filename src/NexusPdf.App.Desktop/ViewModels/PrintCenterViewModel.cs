@@ -1327,6 +1327,10 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
             .ToList();
 
         var settings = BuildSettings();
+        // A fitted snapshot may be much smaller than the paper. Keep this
+        // override local to the print plan so it never leaks into a saved profile.
+        if (IsRegionPrint && settings.Size == SizeMode.Fit)
+            settings = settings with { AllowEnlarge = true };
         var sheets = _engine.BuildSheets(pages, settings, paper, caps);
         sheets = _engine.ApplyDuplexPairing(sheets, Duplex, Imposition);
         sheets = _engine.ApplyMarksAndOverlays(sheets, settings, new OverlayContext(
@@ -1351,6 +1355,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         RebuildSheetList(editingRange);
     }
 
+    internal bool IsRegionPrint { get; set; }
     public string DocumentTitle => _document.Title;
     public int OutputPages => Plan == null ? 0 : _sourcePages;
 
