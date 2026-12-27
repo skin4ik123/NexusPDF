@@ -20,6 +20,8 @@ namespace NexusPdf.Pdf.Abstractions;
 /// <param name="TrimDarkEdges">
 /// Стирать тёмную кайму по краю — щель между крышкой сканера и листом.
 /// </param>
+/// <param name="Contrast">Contrast of scan images, 0 to 100.</param>
+/// <param name="Sharpness">Local edge enhancement, 0 to 100.</param>
 public sealed record ScanEnhanceOptions(
     bool Deskew = true,
     bool Despeckle = true,
@@ -28,7 +30,9 @@ public sealed record ScanEnhanceOptions(
     IReadOnlyList<int>? Pages = null,
     int BackgroundStrength = 60,
     bool NeutralizeTint = true,
-    bool TrimDarkEdges = false);
+    bool TrimDarkEdges = false,
+    int Contrast = 0,
+    int Sharpness = 0);
 
 /// <param name="PagesProcessed">Сколько страниц просмотрено.</param>
 /// <param name="PagesStraightened">На скольких исправлен наклон.</param>

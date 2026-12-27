@@ -11,7 +11,7 @@ namespace NexusPdf.App.Desktop;
 public partial class App : System.Windows.Application
 {
     private AppServices? _services;
-    private SingleInstanceService? _singleInstance;
+    internal LaunchOptions? Launch { private get; set; }
 
     public App()
     {
@@ -42,21 +42,8 @@ public partial class App : System.Windows.Application
         var startedAt = System.Diagnostics.Process.GetCurrentProcess().StartTime;
         double Elapsed() => (DateTime.Now - startedAt).TotalMilliseconds;
 
-        AppPaths.EnsureCreated();
-        var store = new JsonSettingsStore(AppPaths.SettingsFile);
-        var settings = store.Load();
-
-        var files = e.Args.Where(a => !a.StartsWith("--", StringComparison.Ordinal) && File.Exists(a)).ToList();
-
-        _singleInstance = new SingleInstanceService();
-        if (settings.SingleInstance && !_singleInstance.IsPrimary)
-        {
-            if (SingleInstanceService.TrySendToPrimary(files))
-            {
-                Shutdown();
-                return;
-            }
-        }
+        var (instance, store, settings, files, engine, first, crashed) = Launch!;
+        Launch = null; // Do not keep the first document alive after its tab closes.
 
         Log.Logger = LoggingSetup.Create();
         Log.Information("NexusPDF запускается. Версия {Version}",
@@ -66,7 +53,7 @@ public partial class App : System.Windows.Application
         // Файлы прошлых переносов страниц в Проводник больше никому не нужны.
         try
         {
-            if (_singleInstance.IsPrimary && Directory.Exists(AppPaths.DragOutFolder))
+            if (instance.IsPrimary && Directory.Exists(AppPaths.DragOutFolder))
                 Directory.Delete(AppPaths.DragOutFolder, recursive: true);
         }
         catch (Exception ex)
@@ -94,17 +81,7 @@ public partial class App : System.Windows.Application
         Services.Ux.DensityManager.Apply(settings.UiDensity);
         Services.Ux.TouchInputWatcher.Start(settings.UiDensity);
 
-        var crashed = CrashSentinel.PreviousSessionCrashed();
-        CrashSentinel.MarkSessionStarted();
-
-        // Один движок PDF — MuPDF: показ, правка, формы (с данными XFA гибридных
-        // форм) и сохранение. Скрипты форм — в песочнице; выключатель в настройках.
-        _services = new AppServices(
-            new NexusPdf.Pdf.MuPdf.Engine.MuPdfRenderEngine
-            {
-                FormScriptFactory = new NexusPdf.FormScripts.JintFormScriptRuntimeFactory(() => settings.RunFormScripts),
-            },
-            settings, store);
+        _services = new AppServices(engine, settings, store);
         Log.Debug("Запуск: службы созданы за {Elapsed:N0} мс", Elapsed());
 
         DispatcherUnhandledException += (_, args) =>
@@ -144,7 +121,7 @@ public partial class App : System.Windows.Application
         window.ViewModel.ShowCrashRestoreBanner = crashed && settings.LastSessionFiles.Count > 0;
         Log.Debug("Запуск: окно показано за {Elapsed:N0} мс", Elapsed());
 
-        _singleInstance.StartServer(received =>
+        instance.StartServer(received =>
         {
             Dispatcher.Invoke(async () =>
             {
@@ -159,7 +136,7 @@ public partial class App : System.Windows.Application
 
         if (files.Count > 0)
         {
-            _ = window.ViewModel.OpenFilesAsync(files)
+            _ = window.ViewModel.OpenFilesAsync(files, first)
                 .ContinueWith(_ => Log.Debug("Запуск: документ открыт за {Elapsed:N0} мс", Elapsed()),
                     TaskScheduler.Default);
         }
@@ -182,7 +159,6 @@ public partial class App : System.Windows.Application
                 // живого первичного процесса.
                 CrashSentinel.MarkCleanExit();
             }
-            _singleInstance?.Dispose();
             Log.Information("NexusPDF завершён.");
             Log.CloseAndFlush();
         }

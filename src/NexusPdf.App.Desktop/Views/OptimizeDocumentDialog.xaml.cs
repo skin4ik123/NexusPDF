@@ -38,6 +38,7 @@ public partial class OptimizeDocumentDialog : Window
         CompressionPresetKind.Custom,
     };
 
+    private int _pageCount;
     private ScanPreviewPage? _page;
     private SkewEstimate _skew;
     private DocumentImageProfile _profile = DocumentImageProfile.Unknown;
@@ -64,10 +65,11 @@ public partial class OptimizeDocumentDialog : Window
     /// <param name="hasStructureEngine">Есть ли qpdf; без него структуру трогать нечем.</param>
     public static ProcessingPlan? Show(
         Window? owner, ScanPreviewPage? page, int pageCount,
-        DocumentImageProfile? profile, bool hasStructureEngine)
+        DocumentImageProfile? profile, bool hasStructureEngine, bool clarity = false)
     {
         var dialog = new OptimizeDocumentDialog
         {
+            _pageCount = pageCount,
             _page = page,
             _profile = profile ?? DocumentImageProfile.Unknown,
             _hasStructureEngine = hasStructureEngine,
@@ -75,8 +77,8 @@ public partial class OptimizeDocumentDialog : Window
         if (owner is { IsLoaded: true })
             dialog.Owner = owner;
 
-        dialog.ScopeText.Text = Loc.F("OptimizeScope", pageCount);
         dialog.Prepare();
+        if (clarity) dialog.UseClarityPreset();
         dialog.ShowDialog();
         return dialog._result;
     }
@@ -137,6 +139,34 @@ public partial class OptimizeDocumentDialog : Window
     private bool QualityOn => QualityBox.IsChecked == true;
     private bool CompressOn => CompressBox.IsChecked == true;
 
+    private void OnClarity(object sender, RoutedEventArgs e) => UseClarityPreset();
+
+    private void UseClarityPreset()
+    {
+        _ready = false;
+        QualityBox.IsChecked = true;
+        CompressBox.IsChecked = StructureBox.IsChecked = false;
+        BackgroundBox.IsChecked = true;
+        StrengthSlider.Value = 35;
+        EdgesBox.IsChecked = DespeckleBox.IsChecked = DeskewBox.IsChecked = false;
+        ContrastSlider.Value = 28;
+        SharpnessSlider.Value = 46;
+        _ready = true;
+        Refresh();
+    }
+
+    private void ScanPagesChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_ready) UpdateScope();
+    }
+
+    private void UpdateScope()
+    {
+        ScopeText.Text = QualityOn && !string.IsNullOrWhiteSpace(ScanPages.Text)
+            ? Loc.Get(CompressOn || StructureBox.IsChecked == true ? "IxRangeMixed" : "IxRangeOnly")
+            : Loc.F("OptimizeScope", _pageCount);
+    }
+
     private void OnOptionChanged(object sender, RoutedEventArgs e) => Refresh();
 
     private void OnStrengthChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => Refresh();
@@ -175,6 +205,7 @@ public partial class OptimizeDocumentDialog : Window
     {
         if (!_ready) return;
 
+        UpdateScope();
         QualityPanel.IsEnabled = QualityOn;
         CompressPanel.IsEnabled = CompressOn;
         BackgroundPanel.IsEnabled = QualityOn && BackgroundBox.IsChecked == true;
@@ -209,7 +240,7 @@ public partial class OptimizeDocumentDialog : Window
     /// <summary>Набор галочек на момент запуска пересчёта.</summary>
     private readonly record struct PreviewRecipe(
         bool Quality, bool Deskew, bool Edges, bool Background, bool Despeckle,
-        int Strength, bool Tint);
+        int Strength, bool Tint, int Contrast, int Sharpness);
 
     /// <summary>
     /// Номер последнего запрошенного пересчёта. Ползунок силы шлёт событие на
@@ -241,7 +272,7 @@ public partial class OptimizeDocumentDialog : Window
             BackgroundBox.IsChecked == true,
             DespeckleBox.IsChecked == true,
             (int)StrengthSlider.Value,
-            TintBox.IsChecked == true);
+            TintBox.IsChecked == true, (int)ContrastSlider.Value, (int)SharpnessSlider.Value);
 
         var generation = ++_previewGeneration;
         var page = _page;
@@ -290,6 +321,7 @@ public partial class OptimizeDocumentDialog : Window
                     new ScanCleanup.BackgroundOptions(recipe.Strength, recipe.Tint));
             if (recipe.Despeckle)
                 ScanCleanup.Despeckle(pixels, width, height);
+            ScanDetail.Apply(pixels, width, height, recipe.Contrast, recipe.Sharpness);
         }
 
         return pixels;
@@ -299,9 +331,20 @@ public partial class OptimizeDocumentDialog : Window
     {
         ScanEnhanceOptions? enhance = null;
         if (QualityOn && (DeskewBox.IsChecked == true || DespeckleBox.IsChecked == true ||
-                          BackgroundBox.IsChecked == true || EdgesBox.IsChecked == true))
+                          BackgroundBox.IsChecked == true || EdgesBox.IsChecked == true ||
+                          SharpnessSlider.Value > 0 || ContrastSlider.Value > 0))
         {
+            IReadOnlyList<int>? pages = null;
+            if (!string.IsNullOrWhiteSpace(ScanPages.Text) &&
+                (!NexusPdf.Domain.PageRange.TryParse(ScanPages.Text, _pageCount, out pages, out _) || pages.Count == 0))
+            {
+                MessageBox.Show(this, Loc.F("ExportRangeHint", _pageCount), Title);
+                ScanPages.Focus();
+                return;
+            }
             enhance = new ScanEnhanceOptions(
+                Pages: pages?.Distinct().ToArray(),
+                Contrast: (int)ContrastSlider.Value, Sharpness: (int)SharpnessSlider.Value,
                 Deskew: DeskewBox.IsChecked == true,
                 Despeckle: DespeckleBox.IsChecked == true,
                 LevelBackground: BackgroundBox.IsChecked == true,

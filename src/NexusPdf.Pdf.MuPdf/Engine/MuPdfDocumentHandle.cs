@@ -52,14 +52,15 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle, IPrintRe
     {
         var count = mupdf.mupdf.fz_count_pages(source.Document);
         var pages = new List<PdfPageDescriptor>(count);
+        using var box = new FzRect();
+        using var ctm = new FzMatrix();
         for (var i = 0; i < count; i++)
         {
             FzRect bounds;
             try
             {
-                var box = new FzRect();
-                var ctm = new FzMatrix();
-                mupdf.mupdf.pdf_page_obj_transform(mupdf.mupdf.pdf_lookup_page_obj(source.Pdf, i), box, ctm);
+                using var pageObject = mupdf.mupdf.pdf_lookup_page_obj(source.Pdf, i);
+                mupdf.mupdf.pdf_page_obj_transform(pageObject, box, ctm);
                 bounds = mupdf.mupdf.fz_transform_rect(box, ctm);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -67,7 +68,8 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle, IPrintRe
                 using var page = mupdf.mupdf.fz_load_page(source.Document, i);
                 bounds = mupdf.mupdf.fz_bound_page(page);
             }
-            pages.Add(new PdfPageDescriptor(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0));
+            using (bounds)
+                pages.Add(new PdfPageDescriptor(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0));
         }
         return new PdfDocumentInfo(count, pages);
     }

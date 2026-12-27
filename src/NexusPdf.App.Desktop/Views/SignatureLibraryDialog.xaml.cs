@@ -8,7 +8,6 @@ using NexusPdf.Infrastructure;
 
 namespace NexusPdf.App.Desktop.Views;
 
-public sealed record SignaturePick(LoadedImage Image, double WidthPercent);
 
 public partial class SignatureLibraryDialog : Window
 {
@@ -20,7 +19,7 @@ public partial class SignatureLibraryDialog : Window
     }
 
     private readonly SignatureStore _store;
-    private SignaturePick? _result;
+    private MarkOptions? _result;
 
     private SignatureLibraryDialog(SignatureStore store)
     {
@@ -29,7 +28,7 @@ public partial class SignatureLibraryDialog : Window
         Reload();
     }
 
-    public static SignaturePick? Show(Window? owner, SignatureStore store)
+    public static MarkOptions? Show(Window? owner, SignatureStore store)
     {
         var dialog = new SignatureLibraryDialog(store) { Owner = owner };
         dialog.ShowDialog();
@@ -80,13 +79,29 @@ public partial class SignatureLibraryDialog : Window
         {
             // Проверяем, что файл декодируется, и сохраняем исходные байты (DPAPI).
             _ = ImageLoader.FromFile(dialog.FileName);
-            _store.Save(Path.GetFileNameWithoutExtension(dialog.FileName), File.ReadAllBytes(dialog.FileName));
+            var added = _store.Save(Path.GetFileNameWithoutExtension(dialog.FileName), File.ReadAllBytes(dialog.FileName));
             Reload();
+            SigList.SelectedItem = SigList.Items.Cast<Row>().FirstOrDefault(r => r.Template.FilePath == added.FilePath);
+            if (SigList.SelectedItem is { } item) SigList.ScrollIntoView(item);
         }
         catch (Exception ex)
         {
             ErrorDialog.Show(this, Loc.Get("ErrorTitle"), Loc.F("ErrorOpenFile", Path.GetFileName(dialog.FileName)), ex.ToString());
         }
+    }
+
+    private void Draw(object sender, RoutedEventArgs e)
+    {
+        var pad = new InkPadDialog { Owner = this };
+        if (pad.ShowDialog() != true || pad.Png is not { } png) return;
+        try
+        {
+            var added = _store.Save(pad.Label, png);
+            Reload();
+            SigList.SelectedItem = SigList.Items.Cast<Row>().FirstOrDefault(r => r.Template.FilePath == added.FilePath);
+            if (SigList.SelectedItem is { } item) SigList.ScrollIntoView(item);
+        }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, Title); }
     }
 
     private void OnDelete(object sender, RoutedEventArgs e)
@@ -102,7 +117,8 @@ public partial class SignatureLibraryDialog : Window
         try
         {
             var image = ImageLoader.FromBytes(_store.Load(row.Template));
-            _result = new SignaturePick(image, WidthSlider.Value);
+            _result = ImagePlaceDialog.Configure(this, image, signature: true, width: 25);
+            if (_result == null) return;
             DialogResult = true;
         }
         catch (Exception ex)

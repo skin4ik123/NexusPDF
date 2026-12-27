@@ -132,7 +132,7 @@ internal sealed partial class MuPdfOverlayWriter
                         throw new PdfEngineException("Неизвестный вид правки: «" + overlay.GetType().Name + "».");
                 }
             }
-            MuPdfContent.Append(_doc, _page, _content.ToString());
+            MuPdfContent.Append(_doc, _page, _content.ToString(), _underlay.ToString());
         }
         finally
         {
@@ -226,6 +226,8 @@ internal sealed partial class MuPdfOverlayWriter
     /// повернули после размещения) и центрируется в точке, соответствующей
     /// центру прямоугольника, — изображение стоит на экране прямо.
     /// </summary>
+    private readonly StringBuilder _underlay = new();
+
     private void AddImage(ImageOverlay image, double extraAngleDeg)
     {
         if (!double.IsFinite(image.XPt) || !double.IsFinite(image.YPt) ||
@@ -247,7 +249,18 @@ internal sealed partial class MuPdfOverlayWriter
         var d = cos * image.HeightPt * unit;
         var e = cx - 0.5 * (a + c);
         var f = cy - 0.5 * (b + d);
-        _content.Append("q ").Append(Matrix(new Affine(a, b, c, d, e, f)))
+        var output = image.Layer == ImageLayer.BehindPage ? _underlay : _content;
+        output.Append("q ");
+        if (image.Layer == ImageLayer.Multiply)
+        {
+            // Black text remains black under a blue stamp, even on an opaque scan.
+            var state = AlphaState(_doc, image.Opacity, 255);
+            mupdf.mupdf.pdf_dict_puts(state, "BM", mupdf.mupdf.pdf_new_name("Multiply"));
+            var blend = MuPdfContent.AddResource(_doc, _page, "ExtGState", "NxBlend", state);
+            output.Append('/').Append(blend).Append(" gs ");
+        }
+        else output.Append(Alpha(image.Opacity));
+        output.Append(Matrix(new Affine(a, b, c, d, e, f)))
             .Append(" cm /").Append(name).Append(" Do Q\n");
     }
 

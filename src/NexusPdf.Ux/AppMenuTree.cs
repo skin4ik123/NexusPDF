@@ -70,7 +70,7 @@ public static class AppMenuTree
         // Что делают со сканом: распознают текст и уменьшают файл.
         new MenuSection("MenuRecognize", new[]
         {
-            CommandIds.Ocr, CommandIds.OptimizeDocument,
+            CommandIds.Ocr, CommandIds.CaptureRegion, CommandIds.ImproveScans, CommandIds.OptimizeDocument,
         }),
         new MenuSection("MenuExport", new[]
         {
@@ -84,7 +84,7 @@ public static class AppMenuTree
         }),
         new MenuSection("MenuDocument", new[]
         {
-            CommandIds.ShowLayers, CommandIds.ShowAttachments, CommandIds.ToggleOutline,
+            CommandIds.ReadingMarks, CommandIds.ShowLayers, CommandIds.ShowAttachments, CommandIds.ToggleOutline,
         }),
     };
 

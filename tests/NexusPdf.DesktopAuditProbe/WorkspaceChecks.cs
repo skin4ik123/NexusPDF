@@ -52,6 +52,12 @@ internal static partial class Program
             "Final ten thumbnails finish painting after a jump");
         await Task.Delay(200);
         Capture(_main, "workspace-grid");
+        _document.GoToPage(1);
+        await AwaitCheck(() => list.ItemContainerGenerator.ContainerFromIndex(0) != null,
+            "Return to the beginning after a jump");
+        _document.GoToPage(count);
+        await AwaitCheck(() => list.ItemContainerGenerator.ContainerFromIndex(count - 1) != null,
+            "Page command reaches the last row");
         _document.IsOrganizeMode = false;
         _document.Document.Session.Undo();
         Require(_document.PageCount == 3 && !_document.IsDirty, "Large composition undoes");
@@ -127,5 +133,113 @@ internal static partial class Program
         Capture(win, "workspace-dark");
         win.Close();
         ThemeManager.Apply("light");
+        await CheckReaderTools();
+    }
+
+    private static async Task CheckReaderTools()
+    {
+        static T Control<T>(Window w, string key) where T : FrameworkElement => (T)w.FindName(key);
+        static void ClickButton(Window w, string name) =>
+            Control<Button>(w, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var pad = new InkPadDialog { Owner = _main };
+        pad.Show();
+        var canvas = Control<InkCanvas>(pad, "Pad");
+        var line = new System.Windows.Input.StylusPointCollection(new[]
+        {
+            new Point(70,100), new Point(140,145), new Point(250,40), new Point(327,136), new Point(450,56)
+        });
+        canvas.Strokes.Add(new System.Windows.Ink.Stroke(line, canvas.DefaultDrawingAttributes.Clone()));
+        var ink = ImageLoader.FromBytes(InkPadDialog.Encode(canvas.Strokes));
+        Require(ink.Bgra[3] == 0 && ink.Bgra.Any(p => p > 0), "Pen exports transparent PNG");
+        await Task.Delay(160);
+        Capture(pad, "draw");
+        pad.Close();
+        for (int i = 0; i < ink.Bgra.Length; i += 4)
+        {
+            if (ink.Bgra[i+3] == 0)
+                ink.Bgra[i] = ink.Bgra[i+1] = ink.Bgra[i+2] = 233;
+            ink.Bgra[i+3] = 255;
+        }
+        var edit = new ImagePlaceDialog(ink, true, null, 35) { Owner = _main };
+        edit.Show();
+        await AwaitCheck(() => Control<Image>(edit,"PreviewImage").Source != null, "Signature preview ready", 12);
+        Require(Control<ComboBox>(edit, "Layer").SelectedIndex == 1 && Control<CheckBox>(edit,"Cut").IsChecked == true,
+            "Signatures default to removing paper and Multiply");
+        await Task.Delay(150);
+        Capture(edit, "ink");
+        edit.Close();
+
+        _document.GoToPage(1);
+        var s = _document.Document.Session;
+        var a = new ImageOverlay(new byte[] { 231,40,30,255 }, 1, 1, 20, 30, 90, 35) { Layer = ImageLayer.Multiply };
+        _document.BeginPlacement((_, _, _) => a);
+        _document.PlacePendingOverlay(_document.Pages[0], 20, 30);
+        Require(_document.ImageSelected, "Placed image remains selected");
+        _document.SendObjectBackwardCommand.Execute(null);
+        Require(s.Model.Pages[0].OverlayList.OfType<ImageOverlay>().Single().Layer == ImageLayer.BehindPage,
+            "Send behind page");
+        Require(_document.RepeatSelectedImage(new[]{0,1,2,2}) == 2, "Repeat skips source and duplicates");
+        Require(s.Model.Pages.All(p => p.OverlayList.OfType<ImageOverlay>().Any(m => m.Layer == ImageLayer.BehindPage)),
+            "Copies preserve the layer");
+        s.Undo();
+        Require(s.Model.Pages.Skip(1).All(p => p.OverlayList.Count == 0), "One undo removes all copies");
+        s.Undo();
+        s.Undo();
+        Require(!_document.IsDirty, "Ink changes are reversible");
+
+        _document.SetZoom(1.25);
+        var marks = new ReadingMarksDialog(_document, _document.FilePath!) { Owner = _main };
+        marks.Show();
+        Control<TextBox>(marks,"Caption").Text = "NexusPDF";
+        ClickButton(marks,"Keep");
+        await Task.Delay(250);
+        Capture(marks, "marks");
+        marks.Close();
+        _document.SetZoom(1);
+        var reopened = new ReadingMarksDialog(_document, _document.FilePath!) { Owner = _main };
+        reopened.Show();
+        Require(Control<ListBox>(reopened,"Marks").Items.Count >= 1, "Bookmarks saved for Windows user");
+        ClickButton(reopened,"Jump");
+        Require(Math.Abs(_document.Zoom-1.25) < .0001, "Personal bookmark restores zoom");
+        var cleanup = new ReadingMarksDialog(_document, _document.FilePath!) { Owner = _main };
+        cleanup.Show();
+        ClickButton(cleanup,"Forget");
+        cleanup.Close();
+
+        var area = await NexusPdf.Application.RegionCapture.ReadAsync(_document.Document,0,10,10,408,62,default);
+        var dialog = new RegionDialog(area, _services.OcrEngine) { Owner = _main };
+        dialog.Show();
+        Require(Control<Image>(dialog,"Picture").Source != null, "Region preview visible");
+        if (_services.OcrEngine.IsAvailable)
+        {
+            ClickButton(dialog,"ReadButton");
+            await AwaitCheck(() => Control<Button>(dialog,"ReadButton").IsEnabled, "Region OCR completed", 90);
+            Require(!string.IsNullOrWhiteSpace(Control<TextBox>(dialog,"Recognized").Text), "Text found in selected area");
+        }
+        await Task.Delay(160);
+        Capture(dialog, "region");
+        dialog.Close();
+
+        var before = await _document.Document.RenderLogicalPageAsync(0,450,600,default);
+        var probe = CheckClarity();
+        OptimizeDocumentDialog.Show(_main, new ScanPreviewPage(before.Bgra,450,600,1),3,null,true,true);
+        await probe;
+        async Task CheckClarity()
+        {
+            await Task.Delay(1200);
+            var view = Application.Current.Windows.OfType<OptimizeDocumentDialog>().Single();
+            try
+            {
+                Require(Control<CheckBox>(view,"CompressBox").IsChecked == false &&
+                    Control<Slider>(view,"SharpnessSlider").Value > 0, "Clarity preset does not compress");
+                Control<TextBox>(view,"ScanPages").Text = "1,3";
+                Require(Control<TextBlock>(view,"ScopeText").Text ==
+                    NexusPdf.App.Desktop.Localization.Loc.Get("IxRangeOnly"), "Selected scan range is explicit");
+                view.UpdateLayout();
+                Capture(view, "clarity");
+            }
+            finally { view.Close(); }
+        }
+        Require(!_document.IsDirty, "Captures and reading marks do not edit the PDF");
     }
 }

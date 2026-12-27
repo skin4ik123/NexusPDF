@@ -45,7 +45,21 @@
               <TextBlock Text="{l:Loc OptimizeQualityHint}" Foreground="{DynamicResource TextSecondary}"
                          FontSize="11" TextWrapping="Wrap" Margin="26,4,0,0"/>
 
+              <Button Style="{StaticResource SecondaryButton}" Margin="26,9,0,0"
+                      Content="{l:Loc IxClarity}" Click="OnClarity" ToolTip="{l:Loc IxClarityHelp}"/>
               <StackPanel x:Name="QualityPanel" Margin="26,10,0,0">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding Value, ElementName=SharpnessSlider, StringFormat={}{0:0}}" Foreground="{DynamicResource TextSecondary}"/>
+                  <TextBlock Text="{l:Loc IxSharp}" Foreground="{DynamicResource TextBrush}"/>
+                </DockPanel>
+                <Slider Name="SharpnessSlider" AutomationProperties.Name="{l:Loc IxSharp}" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="OnStrengthChanged"/>
+                <DockPanel Margin="0,5,0,0">
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding Value, ElementName=ContrastSlider, StringFormat={}{0:0}}" Foreground="{DynamicResource TextSecondary}"/>
+                  <TextBlock Text="{l:Loc IxContrast}" Foreground="{DynamicResource TextBrush}"/>
+                </DockPanel>
+                <Slider Name="ContrastSlider" AutomationProperties.Name="{l:Loc IxContrast}" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="OnStrengthChanged"/>
+                <TextBlock Text="{l:Loc IxPages}" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" FontSize="11" Margin="0,4,0,3"/>
+                <TextBox x:Name="ScanPages" TextChanged="ScanPagesChanged" AutomationProperties.Name="{l:Loc IxPages}" Margin="0,0,0,9" ToolTip="{l:Loc RangeAllHint}"/>
                 <CheckBox x:Name="DeskewBox" Content="{l:Loc EnhanceDeskew}" IsChecked="True"
                           Foreground="{DynamicResource TextBrush}"
                           Checked="OnOptionChanged" Unchecked="OnOptionChanged"/>

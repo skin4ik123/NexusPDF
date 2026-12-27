@@ -27,7 +27,37 @@ public sealed record PdfSignatureInfo(
 public static class PdfSignatureInspector
 {
     public static Task<IReadOnlyList<PdfSignatureInfo>> InspectAsync(string filePath, CancellationToken ct) =>
-        Task.Run<IReadOnlyList<PdfSignatureInfo>>(() => Inspect(File.ReadAllBytes(filePath)), ct);
+        Task.Run(() => InspectFile(filePath, ct), ct);
+
+    // Большинство открываемых файлов не подписаны. Сканируем их тем же
+    // маркером, что Inspect, без копии всего PDF в управляемой памяти.
+    private static IReadOnlyList<PdfSignatureInfo> InspectFile(string filePath, CancellationToken ct)
+    {
+        using var file = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read,
+            bufferSize: 1, FileOptions.SequentialScan);
+        const int chunk = 64 * 1024;
+        if (file.Length > chunk)
+        {
+            ReadOnlySpan<byte> marker = "/ByteRange"u8;
+            var buffer = new byte[chunk + marker.Length - 1];
+            var overlap = 0;
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                var read = file.Read(buffer, overlap, chunk);
+                if (read == 0) return Array.Empty<PdfSignatureInfo>();
+                var span = buffer.AsSpan(0, overlap + read);
+                if (span.IndexOf(marker) >= 0) break;
+                overlap = Math.Min(marker.Length - 1, span.Length);
+                span[^overlap..].CopyTo(buffer);
+            }
+            file.Position = 0;
+        }
+        ct.ThrowIfCancellationRequested();
+        var bytes = GC.AllocateUninitializedArray<byte>(checked((int)file.Length));
+        file.ReadExactly(bytes);
+        return Inspect(bytes);
+    }
 
     public static IReadOnlyList<PdfSignatureInfo> Inspect(byte[] fileBytes)
     {

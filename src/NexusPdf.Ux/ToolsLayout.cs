@@ -48,7 +48,7 @@ public static class ToolsLayout
             CommandIds.MeasureCalibrate,
         }),
         new ToolsGroupLayout("MenuSecurity", new[] { CommandIds.Redact, CommandIds.ProtectWithPassword }),
-        new ToolsGroupLayout("MenuRecognize", new[] { CommandIds.Ocr, CommandIds.OptimizeDocument }),
+        new ToolsGroupLayout("MenuRecognize", new[] { CommandIds.Ocr, CommandIds.CaptureRegion, CommandIds.ImproveScans, CommandIds.OptimizeDocument }),
         new ToolsGroupLayout("MenuExport", new[]
         {
             CommandIds.ExportWord, CommandIds.ExportExcel, CommandIds.ExportImages, CommandIds.ExtractText,
@@ -60,7 +60,7 @@ public static class ToolsLayout
         }),
         new ToolsGroupLayout("MenuDocument", new[]
         {
-            CommandIds.DocumentProperties, CommandIds.ShowLayers, CommandIds.ShowAttachments,
+            CommandIds.DocumentProperties, CommandIds.ReadingMarks, CommandIds.ShowLayers, CommandIds.ShowAttachments,
         }),
         new ToolsGroupLayout("MenuPrint", new[] { CommandIds.Print, CommandIds.PrintQueue, CommandIds.BatchPrint }),
     };

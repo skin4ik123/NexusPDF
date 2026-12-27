@@ -606,6 +606,12 @@
           <TextBlock Text="{Binding SelectedObjectOrderText}" FontSize="11" Margin="0,2,0,10"
                      Foreground="{DynamicResource TextSecondary}"/>
 
+          <StackPanel Visibility="{Binding ImageSelected, Converter={StaticResource BoolToVis}}" Margin="0,0,0,10">
+            <Button Style="{StaticResource SecondaryButton}" HorizontalAlignment="Stretch" Command="{Binding AdjustImageCommand}"
+                    Content="{l:Loc IxAdjust}" ToolTip="{l:Loc IxTitle}"/>
+            <Button Style="{StaticResource LinkButton}" HorizontalAlignment="Left" Command="{Binding RepeatImageCommand}"
+                    Content="{l:Loc IxRepeat}" Margin="0,5,0,0"/>
+          </StackPanel>
           <TextBlock Text="{l:Loc UxObjectPosition}" FontSize="11" Margin="0,0,0,4"
                      Foreground="{DynamicResource TextSecondary}"/>
           <Grid>

@@ -50,7 +50,13 @@ public sealed record ImageOverlay(
     double YPt,
     double WidthPt,
     double HeightPt,
-    byte[]? EncodedJpeg = null) : PageOverlay;
+    byte[]? EncodedJpeg = null) : PageOverlay
+{
+    public ImageLayer Layer { get; init; }
+    public byte Opacity { get; init; } = 255;
+}
+
+public enum ImageLayer { Foreground, Multiply, BehindPage }
 
 /// <summary>Черновик заметки-комментария (значок с текстом). Точка — в отображаемых координатах на момент размещения.</summary>
 public sealed record NoteAnnotationDraft(
