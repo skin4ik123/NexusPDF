@@ -923,6 +923,24 @@ internal sealed partial class MuPdfFormSession : IDisposable
 
     // ----- Поля страницы для интерфейса -----
 
+    // The ordinary form editor must never hit-test or modify signature widgets.
+    // Return only positions. A populated or malformed /V is never a blank slot.
+    public IReadOnlyList<PdfFormFieldArea> GetUnsignedSignatureAreas(int pageIndex, int extraQuarterTurns)
+    {
+        var result = new List<PdfFormFieldArea>();
+        foreach (var widget in MuPdfFormFields.PageWidgets(_doc, pageIndex))
+        {
+            if (widget.Kind != PdfFormFieldKind.Signature || widget.IsHidden ||
+                widget.IsReadOnly || IsLocked(widget)) continue;
+            var value = mupdf.mupdf.pdf_dict_get_inheritable(widget.Obj, mupdf.mupdf.pdf_new_name("V"));
+            if (!MuPdfInterop.IsNull(value) || mupdf.mupdf.pdf_signature_is_signed(_doc, widget.Obj) != 0) continue;
+            var (x, y, w, h) = Displayed(pageIndex, extraQuarterTurns, widget.Rect);
+            if (w > 0 && h > 0 && double.IsFinite(x + y + w + h))
+                result.Add(new PdfFormFieldArea(x, y, w, h, PdfFormFieldKind.Signature, false));
+        }
+        return result;
+    }
+
     public IReadOnlyList<PdfFormFieldArea> GetFieldAreas(int pageIndex, int extraQuarterTurns)
     {
         var result = new List<PdfFormFieldArea>();

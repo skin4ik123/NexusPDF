@@ -46,10 +46,10 @@ public sealed class CalibrationStore
         string printer, string paper, string source, string currentDriver)
     {
         var key = PrintCalibration.MakeKey(printer, paper, source);
-        var found = LoadAll().FirstOrDefault(c => c.Key == key);
+        var found = LoadAll().FirstOrDefault(c => c != null && c.Key == key);
         if (found == null) return (null, false);
 
-        var changed = found.DriverName.Length > 0 &&
+        var changed = !string.IsNullOrEmpty(found.DriverName) &&
                       currentDriver.Length > 0 &&
                       !string.Equals(found.DriverName, currentDriver, StringComparison.Ordinal);
         return (found, changed);
@@ -75,7 +75,16 @@ public sealed class CalibrationStore
             var directory = Path.GetDirectoryName(_path);
             if (!string.IsNullOrEmpty(directory))
                 Directory.CreateDirectory(directory);
-            File.WriteAllText(_path, JsonSerializer.Serialize(items, Options));
+            var temp = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temp, JsonSerializer.Serialize(items, Options));
+                File.Move(temp, _path, overwrite: true);
+            }
+            finally
+            {
+                if (File.Exists(temp)) File.Delete(temp);
+            }
         }
         catch (Exception ex)
         {

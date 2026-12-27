@@ -105,6 +105,11 @@ internal sealed partial class MuPdfDocumentHandle
     public Task<PdfFormFieldKind> FormClickAsync(int pageIndex, int extraQuarterTurns, double xPt, double yPt, CancellationToken ct) =>
         Run(() => _forms?.Click(CheckedPage(pageIndex), extraQuarterTurns, xPt, yPt) ?? PdfFormFieldKind.Unknown, ct);
 
+    public Task<IReadOnlyList<PdfFormFieldArea>> GetUnsignedSignatureAreasAsync(
+        int pageIndex, int extraQuarterTurns, CancellationToken ct) =>
+        Run<IReadOnlyList<PdfFormFieldArea>>(() =>
+            Forms?.GetUnsignedSignatureAreas(CheckedPage(pageIndex), extraQuarterTurns) ?? [], ct);
+
     public Task<IReadOnlyList<PdfFormFieldArea>> GetFormFieldAreasAsync(int pageIndex, int extraQuarterTurns, CancellationToken ct) =>
         Run<IReadOnlyList<PdfFormFieldArea>>(() =>
             Forms?.GetFieldAreas(CheckedPage(pageIndex), extraQuarterTurns) ?? [], ct);

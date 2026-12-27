@@ -32,7 +32,7 @@ public sealed class ViewportFittingTests
     [Fact]
     public void Zoom_Never_Leaves_The_Wheel_Limits()
     {
-        Assert.Equal(TouchGestures.MaxZoom, ZoomFitting.ByWidth(100000, A4Width, 24));
+        Assert.Equal(ZoomFitting.MaxFitZoom, ZoomFitting.ByWidth(100000, A4Width, 24));
         Assert.Equal(TouchGestures.MinZoom, ZoomFitting.ByPage(100, 100, A4Width, A4Height, 24));
     }
 

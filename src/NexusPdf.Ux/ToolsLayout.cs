@@ -22,7 +22,8 @@ public static class ToolsLayout
         new ToolsGroupLayout("MenuPages", new[]
         {
             CommandIds.ToggleOrganize, CommandIds.RotateRight, CommandIds.RotateLeft,
-            CommandIds.Rotate180, CommandIds.Duplicate, CommandIds.ExtractPages,
+            CommandIds.Rotate180, CommandIds.RotateAllRight, CommandIds.RotateAllLeft,
+            CommandIds.Duplicate, CommandIds.ExtractPages,
             CommandIds.DeletePages,
         }),
         new ToolsGroupLayout("MenuContent", new[]

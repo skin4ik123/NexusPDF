@@ -74,8 +74,10 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
 
     public PrintCenterViewModel(
         DocumentViewModel document, AppServices services,
-        IReadOnlyList<int>? preselectedPageIndices = null)
+        IReadOnlyList<int>? preselectedPageIndices = null,
+        NexusPdf.Infrastructure.CalibrationStore? calibrations = null)
     {
+        _calibrations = calibrations ?? new NexusPdf.Infrastructure.CalibrationStore();
         _document = document;
         _services = services;
         _capsCache = new PrinterCapsCache(
@@ -629,6 +631,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         if (_disposed) return;
         OnPropertyChanged(nameof(PrinterStatusText));
         OnPropertyChanged(nameof(IsProbingPrinter));
+        OnPropertyChanged(nameof(CanMeasurePrinter));
         OnPropertyChanged(nameof(HasPrinter));
         OnPropertyChanged(nameof(CanPrint));
         OnPropertyChanged(nameof(CanBorderless));
@@ -1287,6 +1290,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
     {
         if (_suspendRecalc || _disposed) return;
 
+        RefreshCalibration();
         var pageCount = _document.Document.Session.Model.Pages.Count;
         var selection = new PageSelection
         {
@@ -1334,6 +1338,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         _layout = new PrintJobPlan
         {
             JobName = _document.Title,
+            RequirePhysicalSize = CalibrationEnabled,
             PrinterName = caps.PrinterName,
             Capabilities = caps,
             Sheets = sheets,
@@ -1420,6 +1425,8 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
     {
         Imposition = Imposition,
         Size = SizeMode,
+        CalibrationScaleX = CalibrationEnabled ? _calibration!.ScaleX : 1,
+        CalibrationScaleY = CalibrationEnabled ? _calibration!.ScaleY : 1,
         PrintAsImage = PrintAsImage,
         CustomScale = Math.Max(0.01, CustomScalePercent / 100.0),
         Orientation = Orientation,
@@ -1526,6 +1533,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(OutputPages));
         OnPropertyChanged(nameof(CanPrint));
         OnPropertyChanged(nameof(CanSaveToFile));
+        OnPropertyChanged(nameof(CanMeasurePrinter));
         OnPropertyChanged(nameof(HasPrinter));
         OnPropertyChanged(nameof(PrinterStatusText));
     }

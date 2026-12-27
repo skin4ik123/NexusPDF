@@ -57,6 +57,9 @@
       </DockPanel>
       <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="0,0,10,0">
+          <CheckBox Name="Guide" Visibility="Collapsed" Margin="0,0,0,10" Checked="GuideChanged" Unchecked="GuideChanged">
+            <TextBlock Text="{l:Loc SigGuideEnable}" TextWrapping="Wrap"/>
+          </CheckBox>
           <CheckBox Name="Cut" Content="{l:Loc IxCut}" Checked="Changed" Unchecked="Changed"/>
           <StackPanel IsEnabled="{Binding IsChecked, ElementName=Cut}" Margin="0,6,0,3">
             <DockPanel>

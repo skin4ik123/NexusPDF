@@ -1,6 +1,10 @@
 using System.IO;
 using System.Text;
 using System.Windows;
+using System.Windows.Input;
+using NexusPdf.App.Desktop.ViewModels;
+using NexusPdf.Infrastructure;
+using NexusPdf.Printing;
 using Microsoft.Win32;
 using NexusPdf.App.Desktop.Localization;
 using NexusPdf.App.Desktop.Services;
@@ -12,20 +16,67 @@ namespace NexusPdf.App.Desktop.Views;
 public partial class RegionDialog : Window
 {
     private readonly RegionCapture _region;
+    private readonly AppServices _services;
     private readonly ITextRecognizer _ocr;
     private readonly CancellationTokenSource _life = new();
 
-    public RegionDialog(RegionCapture region, ITextRecognizer ocr)
+    public RegionDialog(RegionCapture region, AppServices services)
     {
         InitializeComponent();
         _region = region;
-        _ocr = ocr;
+        _services = services;
+        _ocr = services.OcrEngine;
         var image = region.Image;
-        SizeInfo.Text = $"{image.PixelWidth} × {image.PixelHeight} px   ·   {region.Dpi:0.#} dpi";
+        SizeInfo.Text = Loc.F("IxRegionDimensions",
+            Units.PointsToUnit(region.WidthPoints, LengthUnit.Millimeters),
+            Units.PointsToUnit(region.HeightPoints, LengthUnit.Millimeters),
+            image.PixelWidth, image.PixelHeight, region.Dpi);
+        PrintButton.IsEnabled = FitRegion.IsEnabled = ActualRegion.IsEnabled = region.PrintRights.AllowPrint;
+        PrintButton.ToolTip = region.PrintRights.AllowPrint ? Loc.Get("IxRegionPrintHint") : Loc.Get("UxPrintForbidden");
+        if (!region.PrintRights.AllowPrint || !region.PrintRights.AllowHighQuality)
+            SizeInfo.Text += "   ·   " + Loc.Get(region.PrintRights.AllowPrint ? "IxRegionLimited" : "UxPrintForbidden");
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.P || Keyboard.Modifiers != ModifierKeys.Control) return;
+            e.Handled = true;
+            if (PrintButton.IsEnabled) PrintRegion(this, e);
+        };
         Picture.Source = BitmapFactory.ToBitmapSource(image);
-        ReadButton.IsEnabled = ocr.IsAvailable;
-        if (!ocr.IsAvailable) Message.Text = ocr.UnavailableReason;
+        ReadButton.IsEnabled = _ocr.IsAvailable;
+        if (!_ocr.IsAvailable) Message.Text = _ocr.UnavailableReason;
         Closed += (_, _) => { _life.Cancel(); _life.Dispose(); };
+    }
+
+    private async void PrintRegion(object sender, RoutedEventArgs e)
+    {
+        if (!PrintButton.IsEnabled || !_region.PrintRights.AllowPrint) return;
+        var ct = _life.Token;
+        var actual = ActualRegion.IsChecked == true;
+        PrintButton.IsEnabled = FitRegion.IsEnabled = ActualRegion.IsEnabled = false;
+        try
+        {
+            // Do not expose the source PDF to the print pipeline: even a
+            // "save layout" request must contain just the selected pixels.
+            var path = Path.Combine(Path.GetTempPath(), $"NexusPDF-area-{Guid.NewGuid():N}.pdf");
+            using var lease = TemporaryFileLease.Own(path);
+            var page = await Task.Run(() => _region.CreatePrintPage(ct), ct);
+            await _services.Engine.CreateImageDocumentAsync([page], path, ct);
+            ct.ThrowIfCancellationRequested();
+            var opened = await OpenedDocument.OpenAsync(_services.Engine, path, null, ct);
+            await using var document = new DocumentViewModel(opened, _services.Cache);
+            if (IsLoaded && !ct.IsCancellationRequested)
+                PrintCenterDialog.RunRegion(this, document, _services, actual);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (IsLoaded) ErrorDialog.Show(this, Loc.Get("IxPrintRegion"), ex.Message, ex.ToString());
+        }
+        finally
+        {
+            if (!ct.IsCancellationRequested)
+                PrintButton.IsEnabled = FitRegion.IsEnabled = ActualRegion.IsEnabled = true;
+        }
     }
 
     private async void SavePng(object sender, RoutedEventArgs e)

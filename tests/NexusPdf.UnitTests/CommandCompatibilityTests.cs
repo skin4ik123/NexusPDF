@@ -98,10 +98,6 @@ public sealed class CommandCompatibilityTests
     [InlineData("Ctrl+Add", "{Binding ZoomInActiveCommand}")]
     [InlineData("Ctrl+OemMinus", "{Binding ZoomOutActiveCommand}")]
     [InlineData("Ctrl+Subtract", "{Binding ZoomOutActiveCommand}")]
-    [InlineData("Ctrl+Shift+OemPlus", "{Binding RotateViewRightCommand}")]
-    [InlineData("Ctrl+Shift+Add", "{Binding RotateViewRightCommand}")]
-    [InlineData("Ctrl+Shift+OemMinus", "{Binding RotateViewLeftCommand}")]
-    [InlineData("Ctrl+Shift+Subtract", "{Binding RotateViewLeftCommand}")]
     [InlineData("Ctrl+D1", "{Binding ZoomActualActiveCommand}")]
     [InlineData("Ctrl+D0", "{Binding FitPageActiveCommand}")]
     [InlineData("Ctrl+Tab", "{Binding NextTabCommand}")]
@@ -115,6 +111,20 @@ public sealed class CommandCompatibilityTests
         var binding = Assert.Single(keys, e =>
             (e.Attribute("Modifiers") is { } mods ? mods.Value + "+" : "") + e.Attribute("Key")?.Value == gesture);
         Assert.Equal(command, binding.Attribute("Command")?.Value);
+    }
+
+    [Theory]
+    [InlineData("OemPlus", nameof(CommandIds.RotateRight))]
+    [InlineData("Add", nameof(CommandIds.RotateRight))]
+    [InlineData("OemMinus", nameof(CommandIds.RotateLeft))]
+    [InlineData("Subtract", nameof(CommandIds.RotateLeft))]
+    public void Rotation_shortcuts_invoke_the_page_edit_in_the_command_registry(string key, string commandName)
+    {
+        var view = XDocument.Load(Path.Combine(Desktop, "Views", "MainWindow.xaml"));
+        var binding = Assert.Single(view.Descendants(), e => e.Name.LocalName == "KeyBinding" &&
+            e.Attribute("Modifiers")?.Value == "Ctrl+Shift" && e.Attribute("Key")?.Value == key);
+        Assert.Equal("{Binding RunUxCommand}", binding.Attribute("Command")?.Value);
+        Assert.Equal("{x:Static ux:CommandIds." + commandName + "}", binding.Attribute("CommandParameter")?.Value);
     }
 
     [Theory]

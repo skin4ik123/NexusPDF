@@ -36,7 +36,7 @@ public sealed class ContextMenuComposer
             CommandIds.FitPage, CommandIds.FitWidth, CommandIds.ZoomActual,
             CommandIds.AddText, CommandIds.InsertImage, CommandIds.AddNote,
             CommandIds.EditText, CommandIds.EditRegionInPaint, CommandIds.EditPageInPaint,
-            CommandIds.PrintCurrentPage,
+            CommandIds.CaptureRegion, CommandIds.PrintCurrentPage,
             CommandIds.DocumentProperties,
         },
         [SelectionKind.Text] = new[]

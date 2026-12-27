@@ -130,7 +130,7 @@ internal partial class TwinWindow : Window
             {
                 DocumentViewModel.ZoomFit.Width => ZoomFitting.ByWidth(Viewport.ActualWidth, width, 22),
                 DocumentViewModel.ZoomFit.Page => ZoomFitting.ByPage(Viewport.ActualWidth, Viewport.ActualHeight, width, height, 14),
-                _ => ZoomFitting.Clamp(_zoom),
+                _ => ZoomSteps.Clamp(_zoom),
             };
             ScaleLabel.Content = $"{Math.Round(_zoom * 100)}%";
             Sheet.Width = ZoomFitting.SnapToPixels(width * ZoomFitting.PtToDiu * _zoom, dpi);
@@ -172,9 +172,9 @@ internal partial class TwinWindow : Window
     }
     private void OnPrev(object sender, RoutedEventArgs e) => Navigate(_navigation.Page - 1);
     private void OnNext(object sender, RoutedEventArgs e) => Navigate(_navigation.Page + 1);
-    private void Zoom(double value) { _fit = DocumentViewModel.ZoomFit.Manual; _zoom = ZoomFitting.Clamp(value); Schedule(); }
-    private void OnZoomIn(object sender, RoutedEventArgs e) => Zoom(_zoom * 1.15);
-    private void OnZoomOut(object sender, RoutedEventArgs e) => Zoom(_zoom / 1.15);
+    private void Zoom(double value) { _fit = DocumentViewModel.ZoomFit.Manual; _zoom = ZoomSteps.Clamp(value); Schedule(); }
+    private void OnZoomIn(object sender, RoutedEventArgs e) => Zoom(ZoomSteps.Next(_zoom, increase: true));
+    private void OnZoomOut(object sender, RoutedEventArgs e) => Zoom(ZoomSteps.Next(_zoom, increase: false));
     private void OnActual(object sender, RoutedEventArgs e) => Zoom(1);
     private void OnFitWidth(object sender, RoutedEventArgs e) { _fit = DocumentViewModel.ZoomFit.Width; Schedule(); }
     private void OnFitPage(object sender, RoutedEventArgs e) { _fit = DocumentViewModel.ZoomFit.Page; Schedule(); }
@@ -186,15 +186,16 @@ internal partial class TwinWindow : Window
         else if (e.Key == Key.PageDown) Navigate(_navigation.Page + 1);
         else if (e.Key == Key.Enter && PageBox.IsKeyboardFocusWithin)
             Navigate(int.TryParse(PageBox.Text, out int page) ? page : _navigation.Page);
-        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.Add or Key.OemPlus) Zoom(_zoom * 1.15);
-        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.Subtract or Key.OemMinus) Zoom(_zoom / 1.15);
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.D1 or Key.NumPad1) Zoom(1);
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.Add or Key.OemPlus) OnZoomIn(sender, e);
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.Subtract or Key.OemMinus) OnZoomOut(sender, e);
         else return;
         e.Handled = true;
     }
 
     private void OnWheel(object sender, MouseWheelEventArgs e)
     {
-        if (Keyboard.Modifiers == ModifierKeys.Control) Zoom(_zoom * (e.Delta > 0 ? 1.15 : 1 / 1.15));
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Delta != 0) Zoom(ZoomSteps.Next(_zoom, e.Delta > 0));
         else if (Viewport.ScrollableHeight < 1) Navigate(_navigation.Page - Math.Sign(e.Delta));
         else return;
         e.Handled = true;

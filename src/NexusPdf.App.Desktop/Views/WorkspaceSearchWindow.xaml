@@ -1,0 +1,92 @@
+<Window x:Class="NexusPdf.App.Desktop.Views.WorkspaceSearchWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:NexusPdf.App.Desktop.Localization"
+        xmlns:ux="clr-namespace:NexusPdf.Ux;assembly=NexusPdf.Ux"
+        Title="{l:Loc GlobalFindTitle}" Width="750" Height="575" MinWidth="570" MinHeight="420"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner" Background="{DynamicResource PanelBg}"
+        Foreground="{DynamicResource TextBrush}" PreviewKeyDown="OnKeyDownPreview" Closed="OnWindowClosed">
+  <Grid Margin="18">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+      </Grid.ColumnDefinitions>
+      <TextBox x:Name="Query" Style="{StaticResource ThemedTextBox}" Padding="10,6"
+               FontSize="15" AutomationProperties.Name="{l:Loc WsQuery}" ToolTip="{l:Loc WsQuery}"
+               MaxLength="256" KeyDown="OnQueryKey"/>
+      <Button x:Name="RunSearch" Grid.Column="1" Margin="10,0,0,0" MinWidth="106"
+              Style="{StaticResource PrimaryButton}" Click="StartSearch" Content="{l:Loc WsSearch}"/>
+      <Button x:Name="StopSearch" Grid.Column="1" Margin="10,0,0,0" MinWidth="106"
+              Style="{StaticResource SecondaryButton}" Click="CancelSearch" Visibility="Collapsed"
+              Content="{l:Loc BusyCancel}"/>
+    </Grid>
+    <StackPanel x:Name="Options" Grid.Row="1" Margin="0,10,0,10">
+      <WrapPanel>
+        <CheckBox x:Name="Tabs" Content="{l:Loc GlobalFindTabs}" IsChecked="True" Margin="0,4,18,4"/>
+        <CheckBox x:Name="UseOcr" Content="{l:Loc WsOcr}" Margin="0,4,0,4"
+                  ToolTipService.ShowOnDisabled="True" ToolTip="{l:Loc GlobalFindOcrHint}"/>
+      </WrapPanel>
+      <DockPanel Margin="0,5,0,0">
+        <CheckBox x:Name="IncludeFolder" DockPanel.Dock="Left" VerticalAlignment="Center"
+                  Content="{l:Loc GlobalFindFolder}" Margin="0,0,10,0"/>
+        <Button DockPanel.Dock="Right" Content="{l:Loc WsPick}" Style="{StaticResource SecondaryButton}"
+                Click="BrowseFolder" Margin="8,0,0,0"/>
+        <TextBox x:Name="Folder" Style="{StaticResource ThemedTextBox}" Padding="6,3"
+                 AutomationProperties.Name="{l:Loc GlobalFindFolder}" ToolTip="{l:Loc WsFolder}"
+                 TextChanged="OnFolderChanged"/>
+      </DockPanel>
+    </StackPanel>
+    <TextBlock x:Name="Status" Grid.Row="2" Text="{l:Loc GlobalFindStart}" TextWrapping="Wrap"
+               AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource TextSecondary}"
+               Margin="0,0,0,8"/>
+    <Border Grid.Row="3" Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource CardBorder}"
+            BorderThickness="1" CornerRadius="6" Padding="4">
+      <ListBox x:Name="Results" Background="Transparent" BorderThickness="0"
+               HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+               ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True"
+               VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
+               AutomationProperties.Name="{l:Loc GlobalFindResults}"
+               SelectionChanged="OnResultSelection" PreviewKeyDown="OnResultKey"
+               PreviewMouseLeftButtonUp="OnResultClick">
+        <ListBox.ItemContainerStyle>
+          <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}"/>
+          </Style>
+        </ListBox.ItemContainerStyle>
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <StackPanel ToolTip="{Binding Location}">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" Text="{Binding PageLabel}"
+                           Foreground="{DynamicResource Accent}" FontWeight="SemiBold"/>
+                <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/>
+              </DockPanel>
+              <TextBlock Margin="0,3,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"><Run Text="{Binding Prefix, Mode=OneWay}"/><Run Text="{Binding Match, Mode=OneWay}" FontWeight="Bold" Background="{DynamicResource SelectedBg}"/><Run Text="{Binding Suffix, Mode=OneWay}"/></TextBlock>
+              <TextBlock Margin="0,3,0,0" FontSize="11" Foreground="{DynamicResource TextSecondary}"
+                         Text="{Binding Location}" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
+    <DockPanel Grid.Row="4" Margin="0,12,0,0">
+      <Button DockPanel.Dock="Right" Margin="10,0,0,0" Style="{StaticResource SecondaryButton}"
+              Click="CloseWindow" Content="{l:Loc IxClose}"/>
+      <Button x:Name="OpenResult" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}"
+              Content="{l:Loc GlobalFindGo}" Click="OnOpenResult" IsEnabled="False"/>
+      <TextBlock Text="{l:Loc GlobalFindReturn}" Foreground="{DynamicResource TextSecondary}"
+                 FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0" TextWrapping="Wrap"/>
+    </DockPanel>
+  </Grid>
+</Window>

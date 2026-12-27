@@ -10,8 +10,11 @@ public static class ZoomFitting
     /// <summary>Пункт PDF (1/72 дюйма) в единицах WPF (1/96 дюйма).</summary>
     public const double PtToDiu = 96.0 / 72.0;
 
+    // Keep automatic fitting of small pages at the existing 400% ceiling.
+    public const double MaxFitZoom = 4.0;
+
     public static double Clamp(double zoom) =>
-        Math.Clamp(zoom, TouchGestures.MinZoom, TouchGestures.MaxZoom);
+        Math.Clamp(zoom, TouchGestures.MinZoom, MaxFitZoom);
 
     /// <summary>По ширине: лист занимает окно целиком, не считая полей по бокам.</summary>
     public static double ByWidth(double viewportWidthDiu, double pageWidthPt, double marginDiu) =>

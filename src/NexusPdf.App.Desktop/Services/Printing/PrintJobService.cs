@@ -104,7 +104,7 @@ public sealed class PrintJobService
             {
                 ct.ThrowIfCancellationRequested();
                 var partPlan = parts[p].Plan;
-                var jobName = parts.Count > 1
+                var jobName = partPlan.PlacedPageCount == 0 ? partPlan.JobName : parts.Count > 1
                     ? Loc.F("PrintJobNamePart", document.DisplayName, p + 1, parts.Count)
                     : Loc.F("PrintJobName", document.DisplayName);
 
@@ -188,6 +188,11 @@ public sealed class PrintJobService
         var ticket = queue.UserPrintTicket?.Clone() ?? new PrintTicket();
 
         ticket.CopyCount = Math.Max(1, ticketCopies);
+        if (plan.RequirePhysicalSize)
+        {
+            ticket.PageScalingFactor = 100;
+            ticket.PagesPerSheet = 1;
+        }
         ticket.Collation = plan.Collation == CollationMode.Collated ? Collation.Collated : Collation.Uncollated;
 
         ticket.Duplexing = plan.Duplex switch
@@ -221,6 +226,21 @@ public sealed class PrintJobService
                                ?? BuildMediaSize(FindPaper(plan.Capabilities, physical), physical);
 
         var validated = queue.MergeAndValidatePrintTicket(queue.UserPrintTicket, ticket);
+        if (plan.RequirePhysicalSize && validated.ValidatedPrintTicket is { } approved)
+        {
+            if (approved.PageScalingFactor is int factor && factor != 100 || approved.PagesPerSheet is > 1)
+                throw new PrintSubmitException("CalibrationDriverScaling");
+            var wrongOrientation = approved.PageOrientation switch
+            {
+                PageOrientation.Portrait or PageOrientation.ReversePortrait => landscape,
+                PageOrientation.Landscape or PageOrientation.ReverseLandscape => !landscape,
+                _ => false,
+            };
+            if (wrongOrientation || approved.PageMediaSize is { Width: > 0, Height: > 0 } size &&
+                (Math.Abs(Math.Min(size.Width.Value, size.Height.Value) - Units.PointsToDiu(physical.WidthPt)) > 3 ||
+                 Math.Abs(Math.Max(size.Width.Value, size.Height.Value) - Units.PointsToDiu(physical.HeightPt)) > 3))
+                throw new PrintSubmitException("CalibrationDriverPaper");
+        }
         if (plan.Borderless && validated.ValidatedPrintTicket is { } accepted && accepted.PageBorderless != PageBorderless.Borderless)
             Serilog.Log.Warning("Принтер {Printer} не принял печать без полей для этой бумаги — поля останутся", plan.PrinterName);
         if (validated.ValidatedPrintTicket != null)

@@ -39,12 +39,13 @@ public partial class SetupWindow : Window
         ("MachineUpgrade", "An existing installation for all users will be upgraded in the same mode. Remove the current installation first to change the mode.", "При обновлении установка для всех пользователей сохранится. Чтобы изменить режим, сначала удалите текущую версию.", "Після оновлення програма залишиться доступною всім користувачам. Щоб змінити режим, спершу видаліть поточну версію."),
         ("BadPath", "Enter a full folder path, for example C:\\Apps\\NexusPDF.", "Введите полный путь к папке, например C:\\Apps\\NexusPDF.", "Введіть повний шлях до папки, наприклад C:\\Apps\\NexusPDF."),
         ("Installing", "Installing…", "Установка…", "Встановлення…"),
-        ("Unpack", "Unpacking components…", "Распаковка компонентов…", "Розпакування компонентів…"),
+        ("Unpack", "Unpacking and checking the installer…", "Распаковка и проверка установщика…", "Розпакування та перевірка інсталятора…"),
+        ("Damaged", "The installer is incomplete or damaged. Download it again. Windows Installer has not started.", "Установщик повреждён или загружен не полностью. Скачайте его заново. Установка ещё не началась.", "Інсталятор пошкоджений або завантажений не повністю. Завантажте його знову. Інсталяція ще не почалася."),
+        ("Cabinet", "Windows could not read the installation archive (1335). Download the installer again and run it from a local drive.", "Windows не удалось прочитать архив установщика (1335). Скачайте его заново и запустите с локального диска.", "Windows не вдалося прочитати архів інсталятора (1335). Завантажте його знову й запустіть із локального диска."),
         ("Windows", "Running Windows Installer…", "Установщик Windows выполняет установку…", "Інсталятор Windows встановлює програму…"),
         ("Complete", "Installation complete", "Установка завершена", "Встановлення завершено"),
         ("Restart", "NexusPDF is installed. A restart may be needed to finish.", "NexusPDF установлен. Может потребоваться перезагрузка.", "NexusPDF встановлено. Може знадобитися перезавантаження."),
         ("Cancelled", "Installation was cancelled.", "Установка отменена.", "Встановлення скасовано."),
-        ("InUse", "Installation failed. Close NexusPDF if it is running and try again.", "Не удалось установить программу. Закройте NexusPDF, если он запущен, и повторите попытку.", "Не вдалося встановити програму. Закрийте NexusPDF, якщо він працює, і повторіть спробу."),
         ("OtherInstall", "Another installation is already running. Wait for it to finish.", "Дождитесь завершения другой установки.", "Дочекайтеся завершення іншого встановлення."),
         ("OtherVersion", "Another version of NexusPDF is installed. Remove it first.", "Уже установлена другая версия NexusPDF. Сначала удалите её.", "Уже встановлено іншу версію NexusPDF. Спершу видаліть її."),
         ("Log", "Installation log", "Журнал установки", "Журнал встановлення"),
@@ -182,6 +183,7 @@ public partial class SetupWindow : Window
         HeaderText.Text = T("Installing");
         CloseButton.IsEnabled = false;
         SetupLanguage.IsEnabled = false;
+        _lastLogPath = _lastError = null;
         ProgressStatus.Text = T("Unpack");
 
         try
@@ -214,13 +216,18 @@ public partial class SetupWindow : Window
                 var reason = result.ExitCode switch
                 {
                     1602 => T("Cancelled"),
-                    1603 => T("InUse"),
+                    1603 when await Task.Run(() => PackageIntegrity.HasCabinetError(result.LogPath)) => T("Cabinet"),
                     1618 => T("OtherInstall"),
                     1638 => T("OtherVersion"),
                     _ => $"{T("Failed")} (Windows Installer {result.ExitCode}).",
                 };
                 ShowError(reason + (_lastLogPath != null ? $"\n{T("Log")} — {_lastLogPath}" : ""));
             }
+        }
+        catch (PackageIntegrityException ex)
+        {
+            _lastError = ex.Message;
+            ShowError(T("Damaged"));
         }
         catch (Exception ex)
         {

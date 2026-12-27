@@ -30,4 +30,13 @@
                       LogicalName="NexusPdf.Setup.Payload.license.txt"/>
   </ItemGroup>
 
+  <Target Name="RecordMsiChecksum" BeforeTargets="GetAssemblyAttributes" Condition="'$(MsiPath)' != ''">
+    <GetFileHash Files="$(MsiPath)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_NexusMsiHash"/>
+    </GetFileHash>
+    <Error Condition="'$(_NexusMsiHash)' == ''" Text="Missing installer payload checksum."/>
+    <ItemGroup>
+      <AssemblyMetadata Include="NexusMsiSha256" Value="$(_NexusMsiHash)"/>
+    </ItemGroup>
+  </Target>
 </Project>
