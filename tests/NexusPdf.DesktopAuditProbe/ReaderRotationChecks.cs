@@ -115,10 +115,15 @@ internal static partial class Program
             "A permanent numpad turn discards the temporary view angle before editing the PDF");
         session.Undo();
         await Settle();
+        var selectionBefore = _document.OrganizeSelectedPages.Select(p => p.LogicalIndex).ToArray();
         _main.ViewModel.RunUxCommand.Execute(CommandIds.RotateAllRight);
         await Settle();
-        Require(Angles(90, 90, 90) && _document.CurrentPageNumber == 2 && _document.OrganizeSelectionCount == 2,
-            "Turning all pages keeps the reading anchor and does not select the whole document");
+        var selectionAfter = _document.OrganizeSelectedPages.Select(p => p.LogicalIndex).ToArray();
+        Require(Angles(90, 90, 90) && _document.CurrentPageNumber == 2 &&
+                selectionBefore.SequenceEqual(new[] { 0, 2 }) && selectionBefore.SequenceEqual(selectionAfter),
+            $"Turning all pages keeps the reading anchor and does not select the whole document " +
+            $"(page {_document.CurrentPageNumber}, angles {string.Join(",", _document.Pages.Select(p => p.RotationDegrees))}, " +
+            $"selection [{string.Join(",", selectionBefore)}] -> [{string.Join(",", selectionAfter)}])");
         session.Undo();
         await Settle();
         Require(Angles(0, 0, 0) && !_document.IsDirty, "A whole-document turn undoes in one action");
@@ -128,7 +133,8 @@ internal static partial class Program
         _document.SelectOrganizePages([0, 2]);
         Turn(Key.OemMinus);
         await Settle();
-        Require(Angles(270, 0, 270) && _document.IsOrganizeMode && _document.OrganizeSelectionCount == 2,
+        Require(Angles(270, 0, 270) && _document.IsOrganizeMode &&
+                _document.OrganizeSelectedPages.Select(p => p.LogicalIndex).SequenceEqual(new[] { 0, 2 }),
             "Ctrl+Shift+Minus rotates exactly the selected organizer pages");
         Turn(Key.Add);
         await Settle();

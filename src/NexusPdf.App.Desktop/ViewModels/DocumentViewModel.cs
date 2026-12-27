@@ -3397,7 +3397,6 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
                     page = new PageViewModel(this, i, reference, size);
                 }
                 page.SetLogicalIndex(i);
-                page.IsOrganizeSelected = selected.Contains(i);
                 rebuilt.Add(page);
             }
             foreach (var removed in previous.Values.SelectMany(q => q)) removed.CancelAll();
@@ -3406,6 +3405,10 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
             // один Reset вместо сотен отдельных уведомлений.
             var started = System.Diagnostics.Stopwatch.StartNew();
             Pages.Reconcile(rebuilt);
+            // ListBox clears IsSelected through the two-way binding when an item is
+            // replaced. Restore the selection after the last collection notification.
+            for (var i = 0; i < rebuilt.Count; i++)
+                rebuilt[i].IsOrganizeSelected = selected.Contains(i);
             if (rebuilt.Count > 50)
                 Serilog.Log.Debug("Список из {Count} страниц собран за {Ms:N0} мс",
                     rebuilt.Count, started.Elapsed.TotalMilliseconds);
