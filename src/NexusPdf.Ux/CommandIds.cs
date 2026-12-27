@@ -37,6 +37,8 @@ public static class CommandIds
     // Просмотр
     public const string ZoomIn = "view.zoomIn";
     public const string ZoomOut = "view.zoomOut";
+    public const string RotateViewRight = "view.rotateRight";
+    public const string RotateViewLeft = "view.rotateLeft";
     public const string ZoomActual = "view.zoomActual";
     public const string FitWidth = "view.fitWidth";
     public const string FitPage = "view.fitPage";

@@ -19,6 +19,24 @@ internal static partial class Program
         Require(check(), message);
     }
 
+    private static void VerifyLongDocumentScrollBar(ListBox list)
+    {
+        list.UpdateLayout();
+        var bar = Descendants(list).OfType<ScrollBar>().First(b =>
+            b.Orientation == Orientation.Vertical && b.IsVisible && b.Maximum > 0);
+        var track = (Track)bar.Template.FindName("PART_Track", bar);
+        var thumb = track.Thumb;
+        var slot = System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(thumb);
+        Require(slot.Height >= 35 && slot.Height < track.ActualHeight / 2 &&
+                thumb.ActualHeight <= slot.Height + 1,
+            list.Name + " has a usable thumb and travel on a 10,000-page document");
+        Require(thumb.InputHitTest(new Point(1, thumb.ActualHeight / 2)) != null,
+            list.Name + " thumb can be grabbed at its outer edge");
+        Require(Math.Abs(track.ValueFromPoint(new Point(track.ActualWidth / 2, 0)) - bar.Minimum) < 0.01 &&
+                Math.Abs(track.ValueFromPoint(new Point(track.ActualWidth / 2, track.ActualHeight)) - bar.Maximum) < 0.01,
+            list.Name + " scroll track reaches both ends");
+    }
+
     private static async Task ExerciseWorkspaceAsync()
     {
         _services.Settings.AutoVersions = false;
@@ -40,6 +58,7 @@ internal static partial class Program
             "Organizer displays a 10,000-page composition");
         var panel = Descendants(_main).OfType<PageGridPanel>().First(p=>p.IsVisible);
         var list = (ListBox)ItemsControl.GetItemsOwner(panel);
+        VerifyLongDocumentScrollBar(list);
         Require(panel.Children.Count < 120, "Only visible rows have containers");
         list.ScrollIntoView(list.Items[count-1]);
         await AwaitCheck(() => list.ItemContainerGenerator.ContainerFromIndex(count-1) != null,
@@ -59,6 +78,9 @@ internal static partial class Program
         await AwaitCheck(() => list.ItemContainerGenerator.ContainerFromIndex(count - 1) != null,
             "Page command reaches the last row");
         _document.IsOrganizeMode = false;
+        await AwaitCheck(() => Descendants(_main).OfType<ListBox>().Any(l =>
+            l.IsVisible && l.Name == "PagesList" && l.Items.Count == count), "Return to the long document");
+        VerifyLongDocumentScrollBar(Descendants(_main).OfType<ListBox>().First(l => l.IsVisible && l.Name == "PagesList"));
         _document.Document.Session.Undo();
         Require(_document.PageCount == 3 && !_document.IsDirty, "Large composition undoes");
 

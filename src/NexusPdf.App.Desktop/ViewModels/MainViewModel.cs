@@ -706,7 +706,7 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 var attempt = prepared ?? InitialDocument.OpenAsync(_services.Engine, path, password);
                 prepared = null; // при повторной попытке уже нужен пароль
-                var initial = await AwaitWithOpeningPreviewAsync(attempt);
+                var initial = await attempt;
                 var opened = initial.Document;
                 var concurrent = Documents.FirstOrDefault(d => SafeFileReplace.SamePath(d.FilePath, path));
                 if (concurrent != null || OutputReservation.IsWriting(path))
@@ -2865,6 +2865,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     [RelayCommand] private void UndoActive() => ActiveDocument?.UndoCommand.Execute(null);
     [RelayCommand] private void RedoActive() => ActiveDocument?.RedoCommand.Execute(null);
+    [RelayCommand] private void RotateViewRight() => ActiveDocument?.RotateView(1);
+    [RelayCommand] private void RotateViewLeft() => ActiveDocument?.RotateView(-1);
     [RelayCommand] private void ZoomInActive() => ActiveDocument?.ZoomInCommand.Execute(null);
     [RelayCommand] private void ZoomOutActive() => ActiveDocument?.ZoomOutCommand.Execute(null);
     [RelayCommand] private void ZoomActualActive() => ActiveDocument?.ZoomActualCommand.Execute(null);

@@ -80,6 +80,48 @@ internal static partial class Program
         return exitCode;
     }
 
+    private static async Task OpenReaderFixtureAsync(string target)
+    {
+        // Observe the first presented page, not intermediate values during measure.
+        double? firstWidth = null;
+        bool separatePreview = false;
+        void CheckFrame(object? sender, EventArgs args)
+        {
+            if (firstWidth != null) return;
+            if (_main.ViewModel.IsOpeningFiles)
+            {
+                separatePreview |= Descendants(_main).OfType<Image>().Any(image =>
+                    image.IsVisible && image.Source != null && image.ActualWidth > 128 && image.ActualHeight > 128);
+                return;
+            }
+            var reader = Descendants(_main).OfType<ListBox>().FirstOrDefault(list =>
+                list.Name == "PagesList" && list.IsVisible && list.Opacity > 0);
+            if (reader == null) return;
+            var card = Descendants(reader).OfType<Grid>().FirstOrDefault(grid =>
+                ViewBehaviors.GetRenderFullPage(grid) && grid.DataContext is PageViewModel { LogicalIndex: 0 });
+            if (card is { ActualWidth: > 0 }) firstWidth = card.ActualWidth;
+        }
+
+        if (_verify) CompositionTarget.Rendering += CheckFrame;
+        try
+        {
+            await _main.ViewModel.OpenFilesAsync(new[] { target });
+            _document = _main.ViewModel.ActiveDocument ?? throw new Exception("Fixture did not open");
+            await Task.Delay(800);
+        }
+        finally
+        {
+            if (_verify) CompositionTarget.Rendering -= CheckFrame;
+        }
+        if (!_verify) return;
+        Require(!separatePreview, "Opening does not flash a separately scaled preview");
+        var page = _document.Pages[0];
+        var fitted = ZoomFitting.ByWidth(_document.ViewportWidth, page.SizePt.WidthPoints, 24);
+        Require(_document.ViewportWidth > 50 && Math.Abs(_document.Zoom - fitted) < 0.0001 &&
+                firstWidth.HasValue && Math.Abs(firstWidth.Value - page.WidthDiu) <= 1,
+            $"First reader frame keeps its fitted page width ({firstWidth:F1} to {page.WidthDiu:F1} DIP)");
+    }
+
     private static async Task AuditAsync(bool printOnly, bool workspaceOnly)
     {
         var settings = new AppSettings { Language = "ru", Theme = "light", SingleInstance = false };
@@ -115,10 +157,9 @@ internal static partial class Program
                     30, 35, 16, 0xFF1E293B, 0) })).ToArray();
             await _services.Engine.ComposeAsync(pages, target, CancellationToken.None);
         }
-        await _main.ViewModel.OpenFilesAsync(new[] { target });
-        _document = _main.ViewModel.ActiveDocument ?? throw new Exception("Fixture did not open");
-        await Task.Delay(800);
+        await OpenReaderFixtureAsync(target);
         Capture(_main, "main-reader");
+        if (_verify && !printOnly) await VerifyReaderRotationAsync();
         if (workspaceOnly)
         {
             if (_verify) await VerifyWorkspaceNavigationAsync();
@@ -359,6 +400,100 @@ internal static partial class Program
         var print = (Button)window.FindName("PrintButton");
         var range = (TextBox)window.FindName("RangeBox");
         var sheets = (ComboBox)window.FindName("SheetBox");
+        var pageBox = (TextBox)window.FindName("CurrentPageBox");
+        var currentPage = (RadioButton)window.FindName("CurrentPageOption");
+        bool OnlyPage(int number) => model.Plan is { Sheets.Count: 1 } job &&
+            job.Sheets[0].Pages.Count == 1 && job.Sheets[0].Pages[0].SourcePageIndex == number - 1;
+        Require(model.CurrentPageNumber == _document.CurrentPageNumber &&
+                model.SelectedSheetIndex == model.CurrentPageNumber - 1,
+            name + " opens the preview on the page being read");
+        VerifySheetNavigator(window, name);
+        using (var repeated = new PrintCenterViewModel(_document, _services))
+        {
+            repeated.Imposition = ImpositionMode.NUp;
+            repeated.NUpColumns = 2;
+            repeated.NUpRows = 1;
+            repeated.RangeText = "1,1,2,3";
+            repeated.SelectedSheetIndex = 0;
+            repeated.TogglePreviewPagesCommand.Execute(null);
+            Require(repeated.Plan is { Sheets.Count: 1 } duplicate &&
+                    duplicate.Sheets[0].Pages.Select(p => p.SourcePageIndex).SequenceEqual(new[] { 0, 0 }) &&
+                    repeated.OutputPages == 2 && repeated.PreviewAction == Loc.Get("PrintAll"),
+                name + " preserves repeated pages on a two-up sheet");
+        }
+        using (var targeted = new PrintCenterViewModel(_document, _services, new[] { 2 }))
+        {
+            targeted.Scope = PageScope.CurrentPage;
+            Require(targeted.CurrentPageNumber == 3 && targeted.Plan?.Sheets[0].Pages[0].SourcePageIndex == 2,
+                name + " keeps the page targeted from a thumbnail or the organiser");
+        }
+        sheets.SelectedIndex = 2;
+        Require(model.Scope == PageScope.All && pageBox.Text == "3" && model.Plan?.Sheets.Count == 3,
+            name + " follows the preview without narrowing an all-pages job");
+        var only = (Button)window.FindName("PreviewOnlyButton");
+        Require(only.IsEnabled && model.PreviewPages == Loc.F("PrintPreviewPdfPages", "3", 3) &&
+                model.Sheets[2].Caption.Contains("3/3"), name + " separates PDF page and physical sheet numbering");
+        only.Command.Execute(null);
+        Require(OnlyPage(3) && model.PreviewAction == Loc.Get("PrintAll"),
+            name + " shortcut limits the job to PDF page three without submitting");
+        only.Command.Execute(null);
+        Require(model.Scope == PageScope.All && sheets.SelectedIndex == 2,
+            name + " shortcut restores all pages without moving the preview");
+        var originalOrientation = model.Orientation;
+        model.Orientation = NexusPdf.Printing.OrientationMode.Landscape;
+        model.Imposition = ImpositionMode.NUp;
+        Require(model.CurrentPageNumber == 3 &&
+                model.Plan!.Sheets[model.SelectedSheetIndex].Pages.Any(page => page.SourcePageIndex == 2),
+            name + " keeps the chosen source page in view when multiple pages share one side");
+        var rows = model.NUpRows;
+        var columns = model.NUpColumns;
+        model.NUpRows = 1;
+        model.NUpColumns = 2;
+        model.ReversePages = true;
+        Require(model.SelectedSheetIndex == 0 && model.CurrentPageNumber == 3,
+            name + " reversed imposition retains PDF page three");
+        only.Command.Execute(null);
+        Require(model.Scope == PageScope.Range && model.Plan is { Sheets.Count: 1 } subset &&
+                subset.Sheets[0].Pages.Select(p => p.SourcePageIndex).SequenceEqual(new[] { 2, 1 }),
+            name + " shortcut selects just the PDF pages on the reversed two-up side");
+        only.Command.Execute(null);
+        Require(model.Scope == PageScope.All && model.ReversePages,
+            name + " all pages preserves sorting after a multi-page shortcut");
+        model.ReversePages = false;
+        model.NUpRows = rows;
+        model.NUpColumns = columns;
+        model.Imposition = ImpositionMode.Single;
+        model.Orientation = originalOrientation;
+        Require(model.CurrentPageNumber == 3 && sheets.SelectedIndex == 2,
+            name + " returns to page three after changing paper layout");
+        currentPage.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
+        Require(model.Scope == PageScope.CurrentPage && OnlyPage(3) && pageBox.Text == "3",
+            name + " Current page prints the chosen PDF page even though it becomes sheet one");
+        model.Scope = PageScope.All;
+        Require(sheets.SelectedIndex == 2, name + " returns to the same PDF page after printing one page");
+        model.Parity = PageParity.OddOnly;
+        pageBox.Text = "2";
+        Require(OnlyPage(2) && currentPage.IsChecked == true && model.Parity == PageParity.All,
+            name + " an explicitly typed page clears an incompatible previous filter");
+        model.Parity = PageParity.OddOnly;
+        Require(model.Plan == null && model.RangeError != null && model.Parity == PageParity.OddOnly,
+            name + " an explicit filter conflict blocks printing instead of changing the user's page");
+        model.Parity = PageParity.All;
+        model.NextPageCommand.Execute(null);
+        Require(OnlyPage(3) && !model.NextPageCommand.CanExecute(null),
+            name + " page stepper reaches the last source page");
+        model.PreviousPageCommand.Execute(null);
+        Require(OnlyPage(2), name + " page stepper moves back one source page");
+        foreach (var text in new[] { "", "0", "4", "99999999999999", "-1", "abc" })
+        {
+            pageBox.Text = text;
+            Require(model.Plan == null && !model.CanPrint && !model.CanSaveToFile && model.RangeError != null,
+                name + " rejects an invalid source page instead of falling back to page one [" + text + "]");
+        }
+        pageBox.Text = "1";
+        Require(OnlyPage(1) && !model.PreviousPageCommand.CanExecute(null),
+            name + " restores a valid page and stops at the first source page");
+        model.Scope = PageScope.All;
         Require(!down.IsEnabled && up.IsEnabled && model.Plan?.Copies == 1 && !print.IsDefault,
             name + " starts with one copy and Enter cannot send a job");
         copies.Text = "12";
@@ -384,6 +519,15 @@ internal static partial class Program
         range.Text = "2-3";
         Require(sheets.SelectedIndex == 1 && model.Plan?.SheetCount == 6 && !model.CanGoForward,
             name + " retains the current side across a new layout");
+        Require(pageBox.Text == "3", name + " the second side of range 2-3 is PDF page 3");
+        model.ReversePages = true;
+        Require(pageBox.Text == "3" && sheets.SelectedIndex == 0,
+            name + " sorting keeps PDF page three in view on its new side");
+        model.NextSheetCommand.Execute(null);
+        Require(pageBox.Text == "2", name + " the preview follows reversed source indices");
+        model.Scope = PageScope.CurrentPage;
+        Require(OnlyPage(2), name + " current selection uses the source index in a reversed range");
+        model.ReversePages = false;
         range.Text = "500";
         Require(model.PreviewImage == null && model.Plan == null && !model.CanGoForward && !print.IsEnabled,
             name + " clears an invalid preview and prevents submission");
@@ -395,10 +539,24 @@ internal static partial class Program
         Require(model.Plan is { SheetCount: 6, SideCount: 9, Sheets.Count: 3 } &&
                 model.Sheets.Count == 4 && model.SummaryText.Contains("3 × 2 = 6"),
             name + " three duplex sets have six sheets, nine printed sides and a preview-only back");
+        var oldSize = new Size(window.Width, window.Height);
+        window.Width = 800;
+        window.Height = 500;
+        window.UpdateLayout();
+        var totals = (FrameworkElement)window.FindName("JobTotals");
+        Require(FitsWindow(window, totals) && FitsWindow(window, print) &&
+                Descendants(totals).OfType<TextBlock>().Any(t => t.Text == "6" && t.ActualWidth >= 8),
+            name + " keeps the total number of sheets visible in a compact window");
+        Capture(window, name + "-compact");
+        window.Width = oldSize.Width;
+        window.Height = oldSize.Height;
+        window.UpdateLayout();
         model.SelectedSheetIndex = 3;
         Require(!model.CanGoForward && model.PreviewImage != null && model.PreviewStatus == Loc.Get("PrintBlankPreviewLabel") &&
                 model.PaperPreviewNote.Contains(Loc.Get("PrintBlankReverse")),
             name + " shows a blank reverse without repeating page three");
+        Require(pageBox.Text.Length == 0 && !model.TogglePreviewPagesCommand.CanExecute(null),
+            name + " a blank reverse has no PDF page or print-only action");
         var current = model.Plan;
         model.ShowPaperGuides = false;
         Require(ReferenceEquals(model.Plan, current) && model.BindingGuide == new Thickness(),

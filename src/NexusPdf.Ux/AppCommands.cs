@@ -152,6 +152,10 @@ public static class AppCommands
             "Ctrl++", new[] { "крупнее", "увеличить", "zoom in", "приблизить", "масштаб" });
         yield return Safe(CommandIds.ZoomOut, "ZoomOut", Icons.ZoomOut, CommandCategory.View,
             "Ctrl+-", new[] { "мельче", "уменьшить", "zoom out", "отдалить", "масштаб" });
+        yield return Safe(CommandIds.RotateViewRight, "RotateViewRight", Icons.RotateRight, CommandCategory.View,
+            "Ctrl+Shift++", new[] { "поворот", "повернуть вид", "по часовой", "rotate view", "clockwise", "повернути" });
+        yield return Safe(CommandIds.RotateViewLeft, "RotateViewLeft", Icons.RotateLeft, CommandCategory.View,
+            "Ctrl+Shift+-", new[] { "поворот", "повернуть вид", "против часовой", "rotate view", "counterclockwise", "повернути" });
         yield return Safe(CommandIds.ZoomActual, "ZoomActual", Icons.ZoomActual, CommandCategory.View,
             "Ctrl+1", new[] { "фактический размер", "100", "actual size" });
         yield return Safe(CommandIds.FitWidth, "ZoomFitWidth", Icons.FitWidth, CommandCategory.View,

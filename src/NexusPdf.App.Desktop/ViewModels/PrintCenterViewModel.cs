@@ -83,7 +83,10 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
 
         _suspendRecalc = true;
         LoadProfiles();
-        CurrentPageNumber = document.CurrentPageNumber;
+        // Ctrl+P and the toolbar must respect the same organiser selection as the
+        // page context menu. An explicit target takes priority over that selection.
+        if (preselectedPageIndices == null && document.IsOrganizeMode && document.OrganizeSelectionCount > 0)
+            preselectedPageIndices = document.OrganizeSelectedPages.Select(p => p.LogicalIndex).ToArray();
         // Печать пришла из выбора страниц — объём сразу тот, который выбрал
         // пользователь. Заставлять его повторять выбор в диалоге незачем.
         if (preselectedPageIndices is { Count: > 0 })
@@ -91,6 +94,10 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
             ExplicitIndices = preselectedPageIndices.Distinct().OrderBy(i => i).ToList();
             Scope = PageScope.Selected;
         }
+        var initialIndex = Math.Clamp(document.CurrentPageNumber - 1, 0, Math.Max(0, document.PageCount - 1));
+        if (HasExplicitSelection && !ExplicitIndices.Contains(initialIndex))
+            initialIndex = ExplicitIndices[0];
+        SetPageText(PageText(initialIndex + 1));
         // Стандартная бумага сразу: окно открывается с рабочим списком форматов
         // ещё до того, как придут принтеры.
         SyncPaperList(StandardPapers, defaultPaperCode: null, reselect: true);
@@ -910,7 +917,19 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
     // ----- Страницы -----
 
     [ObservableProperty] private PageScope _scope = PageScope.All;
-    partial void OnScopeChanged(PageScope value) => Recalculate();
+    partial void OnScopeChanged(PageScope value)
+    {
+        if (value != PageScope.CurrentPage || !ClearPageFilter()) Recalculate();
+    }
+
+    // An explicit page takes priority over a previous filter. Clear it once,
+    // irrespective of whether a multi-digit number is typed or pasted.
+    private bool ClearPageFilter()
+    {
+        if (Parity == PageParity.All) return false;
+        Parity = PageParity.All; // OnParityChanged recalculates the job.
+        return true;
+    }
 
     [ObservableProperty] private string _rangeText = "";
 
@@ -924,7 +943,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         if (!string.IsNullOrWhiteSpace(value) && Scope != PageScope.Range)
             Scope = PageScope.Range; // пересчёт сделает обработчик объёма
         else
-            Recalculate();
+            RecalculatePlan(editingRange: true);
     }
 
     [ObservableProperty] private PageParity _parity = PageParity.All;
@@ -933,7 +952,63 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _reversePages;
     partial void OnReversePagesChanged(bool value) => Recalculate();
 
-    [ObservableProperty] private int _currentPageNumber = 1;
+    // A sheet number is not a PDF page number. Ranges, reverse order, N-up,
+    // posters, booklet imposition and duplex blanks can all change that mapping.
+    private string _currentPageText = "";
+    private static string PageText(int number) => number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public string PageCountText => Loc.F("PageCountOf", _document.PageCount);
+    public int CurrentPageNumber
+    {
+        get => int.TryParse(_currentPageText.Trim(), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : 0;
+        set => CurrentPageText = PageText(value);
+    }
+
+    public string CurrentPageText
+    {
+        get => _currentPageText;
+        set
+        {
+            if (!SetPageText(value)) return;
+            if (Scope != PageScope.CurrentPage) Scope = PageScope.CurrentPage;
+            else if (!ClearPageFilter()) Recalculate();
+        }
+    }
+
+    private bool SetPageText(string value)
+    {
+        if (!SetProperty(ref _currentPageText, value, nameof(CurrentPageText))) return false;
+        OnPropertyChanged(nameof(CurrentPageNumber));
+        PreviousPageCommand.NotifyCanExecuteChanged();
+        NextPageCommand.NotifyCanExecuteChanged();
+        return true;
+    }
+
+    private bool CanPreviousPage => CurrentPageNumber > 1 && CurrentPageNumber <= _document.PageCount;
+    private bool CanNextPage => CurrentPageNumber >= 1 && CurrentPageNumber < _document.PageCount;
+
+    [RelayCommand(CanExecute = nameof(CanPreviousPage))]
+    private void PreviousPage() => CurrentPageText = PageText(CurrentPageNumber - 1);
+
+    [RelayCommand(CanExecute = nameof(CanNextPage))]
+    private void NextPage() => CurrentPageText = PageText(CurrentPageNumber + 1);
+
+    private void FollowPreviewPage()
+    {
+        // Navigating the preview only updates the candidate for "Current page".
+        // It must never silently narrow the job or change a one-page job while
+        // viewing one of its poster tiles or a blank booklet/duplex reverse.
+        if (Scope == PageScope.CurrentPage || DisplayedSheet is not { } sheet) return;
+        if (OnExtraBack || sheet.Pages.Count == 0)
+        {
+            SetPageText("");
+            return;
+        }
+        var index = CurrentPageNumber - 1;
+        if (!sheet.Pages.Any(p => p.SourcePageIndex == index))
+            index = sheet.Pages[0].SourcePageIndex;
+        SetPageText(PageText(index + 1));
+    }
 
     [ObservableProperty] private string _rangeSummary = "";
     [ObservableProperty] private string? _rangeError;
@@ -1176,6 +1251,8 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
 
     private void ShowSelectedSheet()
     {
+        FollowPreviewPage();
+        UpdatePreviewSelection();
         PreviousSheetCommand.NotifyCanExecuteChanged();
         NextSheetCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(SheetSize));
@@ -1204,7 +1281,9 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
     /// Пересчёт плана. Вызывается на КАЖДОЕ изменение настроек: план — не кэш,
     /// а текущее состояние задания, и предпросмотр обязан ему соответствовать.
     /// </summary>
-    public void Recalculate()
+    public void Recalculate() => RecalculatePlan(editingRange: false);
+
+    private void RecalculatePlan(bool editingRange)
     {
         if (_suspendRecalc || _disposed) return;
 
@@ -1214,20 +1293,21 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
             Scope = Scope,
             RangeText = RangeText,
             ExplicitIndices = ExplicitIndices,
-            CurrentPageIndex = Math.Clamp(CurrentPageNumber - 1, 0, Math.Max(0, pageCount - 1)),
+            CurrentPageIndex = CurrentPageNumber - 1,
             Parity = Parity,
             ReverseOrder = ReversePages,
         };
 
         var resolved = selection.Resolve(pageCount);
-        RangeError = resolved.Error;
+        RangeError = Scope == PageScope.CurrentPage && (CurrentPageNumber < 1 || CurrentPageNumber > pageCount)
+            ? Loc.F("PrintPageInvalid", pageCount) : resolved.Error;
         RangeSummary = resolved.IsValid ? Loc.F("PrintPagesResolved", resolved.Normalized) : "";
         if (!resolved.IsValid)
         {
             _layout = null;
             _previewDetails = default;
             UpdateJob();
-            RebuildSheetList();
+            RebuildSheetList(editingRange);
             return;
         }
 
@@ -1263,8 +1343,11 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         };
         _previewDetails = PrintPreviewDetails.From(_layout);
         UpdateJob();
-        RebuildSheetList();
+        RebuildSheetList(editingRange);
     }
+
+    public string DocumentTitle => _document.Title;
+    public int OutputPages => Plan == null ? 0 : _sourcePages;
 
     private void UpdateJob()
     {
@@ -1371,7 +1454,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         },
     };
 
-    private void RebuildSheetList()
+    private void RebuildSheetList(bool editingRange)
     {
         // Сброс ItemsSource на мгновение снимает выбор в ComboBox. Сохраняем
         // место и показываем только конечный результат, без перехода к листу 1.
@@ -1386,17 +1469,32 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
                 var items = plan.Sheets.Select((sheet, i) => new SheetThumbViewModel
                 {
                     Caption = plan.Duplex == DuplexMode.Simplex
-                        ? Loc.F("PrintSheetN", i + 1)
-                        : Loc.F(sheet.IsFront ? "PrintSheetFront" : "PrintSheetBack", i / 2 + 1),
+                        ? Loc.F("PrintSheetN", $"{i + 1}/{_previewDetails.SheetsPerSet}")
+                        : Loc.F(sheet.IsFront ? "PrintSheetFront" : "PrintSheetBack", $"{i / 2 + 1}/{_previewDetails.SheetsPerSet}"),
                     HasWarning = sheet.HasClippedContent,
                 });
                 if (_previewDetails.ExtraBack)
                     items = items.Append(new SheetThumbViewModel
                     {
-                        Caption = Loc.F("PrintBackPreview", _previewDetails.SheetsPerSet),
+                        Caption = Loc.F("PrintBackPreview", $"{_previewDetails.SheetsPerSet}/{_previewDetails.SheetsPerSet}"),
                         HasWarning = false,
                     });
                 Sheets.ReplaceAll(items);
+                // Keep a source page in view through sorting, imposition and
+                // printer changes. Within a range edit keep the side position.
+                // Prefer the same tile if a poster spans several sheets.
+                var target = CurrentPageNumber - 1;
+                bool ContainsTarget(int side) => plan.Sheets[side].Pages.Any(p => p.SourcePageIndex == target);
+                if (!editingRange && target >= 0 &&
+                    (previous < 0 || previous >= plan.Sheets.Count || !ContainsTarget(previous)))
+                {
+                    for (var i = 0; i < plan.Sheets.Count; i++)
+                    {
+                        if (!ContainsTarget(i)) continue;
+                        previous = i;
+                        break;
+                    }
+                }
             }
             SelectedSheetIndex = Sheets.Count == 0 ? -1 : Math.Clamp(previous, 0, Sheets.Count - 1);
         }
@@ -1425,6 +1523,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
 
     private void RaisePlanFlags()
     {
+        OnPropertyChanged(nameof(OutputPages));
         OnPropertyChanged(nameof(CanPrint));
         OnPropertyChanged(nameof(CanSaveToFile));
         OnPropertyChanged(nameof(HasPrinter));

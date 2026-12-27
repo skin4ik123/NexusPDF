@@ -130,6 +130,7 @@ public static class AppMenuFactory
         foreach (var id in new[]
                  {
                      CommandIds.ZoomIn, CommandIds.ZoomOut, CommandIds.ZoomActual,
+                     CommandIds.RotateViewRight, CommandIds.RotateViewLeft,
                      CommandIds.FitWidth, CommandIds.FitPage,
                  })
         {

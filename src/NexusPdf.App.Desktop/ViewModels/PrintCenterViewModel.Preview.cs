@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using NexusPdf.App.Desktop.Localization;
 using NexusPdf.Printing;
 
@@ -16,6 +17,65 @@ public sealed partial class PrintCenterViewModel
         SelectedSheetIndex == _layout.Sheets.Count;
     private SheetPlan? DisplayedSheet => _layout is { Sheets.Count: > 0 } plan && SelectedSheetIndex >= 0
         ? plan.Sheets[Math.Min(SelectedSheetIndex, plan.Sheets.Count - 1)] : null;
+
+    // The shortcut changes the source selection only. It never submits a print
+    // job, copies a blank back or mistakes one poster tile for a PDF page.
+    private int[] _previewSourceIndices = [];
+    private string? _previewRange;
+    private bool _returnToAll;
+
+    [ObservableProperty] private string _previewPages = "";
+    [ObservableProperty] private string _previewAction = "";
+    [ObservableProperty] private string _previewActionHint = "";
+
+    private void UpdatePreviewSelection()
+    {
+        _previewSourceIndices = !OnExtraBack && DisplayedSheet is { } sheet
+            ? sheet.Pages.Select(page => page.SourcePageIndex).ToArray() : [];
+        var pages = PageRangeParser.Normalize(_previewSourceIndices);
+        if (Scope != PageScope.Range || RangeText != _previewRange) _previewRange = null;
+        _returnToAll = _layout != null && Scope != PageScope.All &&
+            (Scope == PageScope.CurrentPage || _previewRange != null || _sourcePages == _previewSourceIndices.Length);
+
+        PreviewPages = _layout == null ? "" : _previewSourceIndices.Length == 0
+            ? Loc.Get("PrintEmptySide") : Loc.F("PrintPreviewPdfPages", pages, _document.PageCount);
+        PreviewAction = _returnToAll ? Loc.Get("PrintAll") : _previewSourceIndices.Length switch
+        {
+            0 => Loc.Get("PrintOnlyThese"),
+            1 => Loc.F("PrintOnlyPage", pages),
+            _ => pages.Length <= 8 ? Loc.F("PrintOnlyPages", pages) : Loc.Get("PrintOnlyThese"),
+        };
+        PreviewActionHint = _returnToAll ? Loc.Get("PrintAll") : _previewSourceIndices.Length == 0
+            ? Loc.Get("PrintEmptySide") : Loc.F(IsPoster ? "PrintOnlyPosterHint" : "PrintOnlyHint", pages);
+        TogglePreviewPagesCommand.NotifyCanExecuteChanged();
+    }
+
+    private bool CanTogglePreviewPages => _returnToAll || _previewSourceIndices.Length > 0;
+
+    [RelayCommand(CanExecute = nameof(CanTogglePreviewPages))]
+    private void TogglePreviewPages()
+    {
+        if (_returnToAll)
+        {
+            Parity = PageParity.All;
+            Scope = PageScope.All;
+            return;
+        }
+        if (_previewSourceIndices.Length == 0) return;
+        if (_previewSourceIndices.Length == 1)
+        {
+            SetPageText(PageText(_previewSourceIndices[0] + 1));
+            Scope = PageScope.CurrentPage;
+            return;
+        }
+
+        // The resolver will reverse the range once more, so first undo the
+        // user's reverse-order setting. Keep parity, layout and duplex intact.
+        var indices = ReversePages ? Enumerable.Reverse(_previewSourceIndices).ToArray() : _previewSourceIndices;
+        _previewRange = PageRangeParser.Normalize(indices);
+        RangeText = _previewRange;
+        Scope = PageScope.Range;
+    }
 
     public string PaperPreviewNote
     {

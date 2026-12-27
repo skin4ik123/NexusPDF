@@ -16,7 +16,7 @@ public static class WindowManager
     /// «откройте файл» ровно тогда, когда файл уже открывается.
     /// </param>
     public static MainWindow OpenWindow(
-        AppServices services, DocumentViewModel? initialDocument, int pendingFiles = 0, Action<MainViewModel>? beforeShow = null)
+        AppServices services, DocumentViewModel? initialDocument, int pendingFiles = 0)
     {
         var vm = new MainViewModel(services) { PendingOpens = pendingFiles };
         var window = new MainWindow(vm);
@@ -27,7 +27,6 @@ public static class WindowManager
             Windows.Remove(window);
             if (_lastActive == window) _lastActive = null;
         };
-        beforeShow?.Invoke(vm);
         window.Show();
         BringToFront(window);
 
