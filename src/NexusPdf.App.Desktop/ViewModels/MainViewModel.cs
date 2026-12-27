@@ -2601,6 +2601,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
         }
 
+        DiscardSnapshots(doc);
         Documents.Remove(doc);
         ActiveDocument = Documents.LastOrDefault();
         OnPropertyChanged(nameof(HasDocuments));
@@ -2636,6 +2637,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         foreach (var doc in Documents.ToList())
         {
+            DiscardSnapshots(doc);
             Documents.Remove(doc);
             await doc.DisposeAsync();
         }

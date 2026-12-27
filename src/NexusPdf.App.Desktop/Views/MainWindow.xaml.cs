@@ -37,6 +37,7 @@ public partial class MainWindow : Window
         // Реестр команд проверяет себя в конструкторе: команда без обработчика
         // обязана обнаружиться на запуске, а не пустым пунктом меню у пользователя.
         _ = ViewModel.Ux;
+        ViewModel.StartVersioning(this);
         ViewModel.Ux.PaletteAnchor = CommandSearchAnchor;
         ViewModel.QuickPanel.Items.CollectionChanged += OnQuickPanelItemsChanged;
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -302,6 +303,11 @@ public partial class MainWindow : Window
         if (_forceClose) return;
 
         e.Cancel = true;
+        if (ViewModel.WorkspaceBusy)
+        {
+            ViewModel.ShowWorkspaceCommand.Execute(null);
+            return;
+        }
         // Снимок открытых файлов ДО закрытия вкладок — иначе «восстановить
         // прошлую сессию» после чистого выхода всегда видела бы пустой список.
         ViewModel.SnapshotBeforeExit();

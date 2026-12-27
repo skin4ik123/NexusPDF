@@ -131,7 +131,11 @@ public sealed class RenderCache
 
     private void EvictOverBudget()
     {
-        while (_usedBytes > _budgetBytes && _lru.Last is { } last)
+        var memory = GC.GetGCMemoryInfo();
+        bool pressure = memory.HighMemoryLoadThresholdBytes > 0 &&
+            memory.MemoryLoadBytes >= memory.HighMemoryLoadThresholdBytes * 0.90;
+        long limit = pressure ? Math.Max(16L << 20, _budgetBytes / 4) : _budgetBytes;
+        while (_usedBytes > limit && _lru.Last is { } last)
         {
             _usedBytes -= last.Value.Bytes;
             _map.Remove(last.Value.Key);

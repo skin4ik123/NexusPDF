@@ -74,6 +74,11 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     /// без этого флага закрытие вкладки тихо теряло бы введённые значения.</summary>
     private bool _formModified;
 
+    internal Guid RecoveryId { get; } = Guid.NewGuid();
+    internal long SnapshotRevision { get; private set; }
+    internal long StoredRevision { get; set; } = -1;
+    internal long StoredAt { get; set; } = -60_000;
+
     public bool IsDirty => Document.Session.IsDirty || _formModified;
     public int PageCount => Pages.Count;
     public bool CanUndo => !IsBusy && Document.Session.History.CanUndo;
@@ -123,6 +128,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
 
     public void SetDpiScale(double scale)
     {
+        _bottoms = null;
         if (!(scale > 0) || !double.IsFinite(scale) || Math.Abs(scale - DpiScale) < 0.0005) return;
         DpiScale = scale;
         foreach (var page in Pages)
@@ -291,6 +297,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
 
     partial void OnZoomChanged(double value)
     {
+        _bottoms = null;
         foreach (var page in Pages)
             page.NotifyZoomChanged();
         ClearHighlights();
@@ -378,20 +385,16 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
 
     public void UpdateCurrentPage(double verticalOffsetDiu, double viewportHeightDiu)
     {
-        double top = 0;
-        var anchor = verticalOffsetDiu + viewportHeightDiu / 3;
-        for (var i = 0; i < Pages.Count; i++)
+        if (_bottoms == null || _bottoms.Length != Pages.Count)
         {
-            var bottom = top + Pages[i].HeightDiu + PageMarginDiu;
-            if (anchor < bottom)
-            {
-                CurrentPageNumber = i + 1;
-                return;
-            }
-            top = bottom;
+            _bottoms = new double[Pages.Count];
+            double y = 0;
+            for (var i = 0; i < Pages.Count; i++)
+                _bottoms[i] = y += Pages[i].HeightDiu + PageMarginDiu;
         }
-        CurrentPageNumber = Pages.Count;
+        CurrentPageNumber = NexusPdf.Ux.ViewportLayout.CurrentPage(_bottoms, verticalOffsetDiu + viewportHeightDiu / 3);
     }
+    private double[]? _bottoms;
 
     public void GoToPage(int pageNumber)
     {
@@ -1271,6 +1274,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
 
     private void MarkFormModified()
     {
+        SnapshotRevision++;
         if (_formModified) return;
         _formModified = true;
         OnPropertyChanged(nameof(IsDirty));
@@ -2952,6 +2956,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
 
     private void OnSessionChanged()
     {
+        SnapshotRevision++;
         RebuildPages();
         if (_selectionPage != null && !Pages.Contains(_selectionPage)) ClearTextSelection();
         if (SelectedObject is { } selected && !Pages.Contains(selected.Page)) ClearObjectSelection();
@@ -3256,6 +3261,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
 
     private void RebuildPages()
     {
+        _bottoms = null;
         var model = Document.Session.Model;
         var sizes = Enumerable.Range(0, model.Pages.Count).Select(Document.GetLogicalPageSize).ToArray();
         var unchanged = new Dictionary<int, PageViewModel>();

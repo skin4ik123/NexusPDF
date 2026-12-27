@@ -139,6 +139,7 @@ public partial class App : System.Windows.Application
         // Окно создаётся, уже ЗНАЯ, что файл открывается: иначе оно успевает
         // показать стартовый экран «перетащите файл», и пользователь на долю
         // секунды видит приглашение открыть то, что и так открывается.
+        _ = Task.Run(NexusPdf.App.Desktop.ViewModels.MainViewModel.CleanVersions);
         var window = WindowManager.OpenWindow(_services, null, pendingFiles: files.Count);
         window.ViewModel.ShowCrashRestoreBanner = crashed && settings.LastSessionFiles.Count > 0;
         Log.Debug("Запуск: окно показано за {Elapsed:N0} мс", Elapsed());

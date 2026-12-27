@@ -130,4 +130,31 @@ public sealed class CompareTests : IAsyncLifetime
         File.WriteAllBytes(elementForm, bytes2);
         Assert.Equal("PDF/A-3A", PdfAClaimDetector.DetectClaim(elementForm));
     }
+    [Fact]
+    public async Task AlignedInsertAndMoveUseOriginalIndicesForTextAndPixels()
+    {
+        var dir = TempDir();
+        var a = Path.Combine(dir, "old.pdf");
+        var b = Path.Combine(dir, "new.pdf");
+        var scan = new PdfFixture.PageSpec(300,400, RawContent: "0 0 1 rg 10 21 256 302 re f");
+        var first = new PdfFixture.PageSpec(300,400, Text:"First page");
+        var second = new PdfFixture.PageSpec(300,400, Text:"Second page");
+        var extra = new PdfFixture.PageSpec(300,400, Text:"Inserted page");
+        File.WriteAllBytes(a, PdfFixture.Build(first, second, scan));
+        File.WriteAllBytes(b, PdfFixture.Build(extra, scan, first, second));
+        await using var session = await CompareSession.OpenAsync(_engine,a,null,b,null,default);
+        var summary = await session.AnalyzeAsync(null,default,align:true);
+        Assert.Equal(2, summary.DifferentPages);
+        var added = Assert.Single(summary.Pages, p => p.OnlyInSecond);
+        var moved = Assert.Single(summary.Pages, p => p.Moved);
+        Assert.Equal((2,1), (moved.FirstIndex,moved.SecondIndex));
+        Assert.Equal(0, moved.DiffPixels);
+        Assert.Equal(0, added.SecondIndex);
+        var images = await session.GetPageImagesAsync(added.PageIndex, default);
+        Assert.Null(images.First);
+        Assert.NotNull(images.Second);
+        Assert.Contains(await session.GetPageTextDiffAsync(added.PageIndex, default),
+            f => f.Kind == TextDiffKind.Added && f.Text.Contains("Inserted"));
+        Assert.All(summary.Pages.Where(p => !p.OnlyInSecond), p => Assert.Equal(0, p.DiffPixels));
+    }
 }

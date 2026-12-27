@@ -16,7 +16,13 @@ public sealed record PageCompareInfo(
     // сравнения не имеет права называть такое «идентичными».
     public const long DiffPixelThreshold = 4;
 
-    public bool IsDifferent =>
+    public int FirstIndex { get; init; } = OnlyInSecond ? -1 : PageIndex;
+    public int SecondIndex { get; init; } = OnlyInFirst ? -1 : PageIndex;
+    public bool Moved { get; init; }
+    public string PairLabel => $"{Number(FirstIndex)} → {Number(SecondIndex)}";
+    private static string Number(int index) => index < 0 ? "—" : (index + 1).ToString();
+
+    public bool IsDifferent => Moved ||
         OnlyInFirst || OnlyInSecond || SizeMismatch || DiffPixels > DiffPixelThreshold;
 }
 
@@ -96,9 +102,17 @@ public sealed class CompareSession : IAsyncDisposable
     }
 
     /// <summary>Полный проход по парам страниц: только статистика отличий.</summary>
-    public async Task<CompareSummary> AnalyzeAsync(IProgress<(int Done, int Total)>? progress, CancellationToken ct)
+    private PagePair[]? _alignment;
+    private PagePair Pair(int row) => _alignment is { } pairs ? pairs[row] :
+        new(row < _first.Info.PageCount ? row : -1, row < _second.Info.PageCount ? row : -1);
+
+    public async Task<CompareSummary> AnalyzeAsync(IProgress<(int Done, int Total)>? progress,
+        CancellationToken ct, bool align = false)
     {
-        var total = Math.Max(_first.Info.PageCount, _second.Info.PageCount);
+        _alignment = align ? PageAlignment.Align(
+            await PageAlignment.FingerprintAsync(_first, ct).ConfigureAwait(false),
+            await PageAlignment.FingerprintAsync(_second, ct).ConfigureAwait(false)) : null;
+        var total = _alignment?.Length ?? Math.Max(_first.Info.PageCount, _second.Info.PageCount);
         var pages = new List<PageCompareInfo>(total);
         var different = 0;
         for (var i = 0; i < total; i++)
@@ -131,10 +145,11 @@ public sealed class CompareSession : IAsyncDisposable
     /// </summary>
     public async Task<IReadOnlyList<TextDiffFragment>> GetPageTextDiffAsync(int pageIndex, CancellationToken ct)
     {
-        var textA = pageIndex < _first.Info.PageCount
-            ? await _first.GetPageTextAsync(pageIndex, ct).ConfigureAwait(false) : "";
-        var textB = pageIndex < _second.Info.PageCount
-            ? await _second.GetPageTextAsync(pageIndex, ct).ConfigureAwait(false) : "";
+        var pair = Pair(pageIndex);
+        var textA = pair.Left >= 0
+            ? await _first.GetPageTextAsync(pair.Left, ct).ConfigureAwait(false) : "";
+        var textB = pair.Right >= 0
+            ? await _second.GetPageTextAsync(pair.Right, ct).ConfigureAwait(false) : "";
 
         var wordsA = Tokenize(textA);
         var wordsB = Tokenize(textB);
@@ -257,24 +272,26 @@ public sealed class CompareSession : IAsyncDisposable
     private async Task<(PageCompareInfo Info, PageCompareImages? Images)> ComparePageAsync(
         int pageIndex, bool keepImages, CancellationToken ct)
     {
-        var inFirst = pageIndex < _first.Info.PageCount;
-        var inSecond = pageIndex < _second.Info.PageCount;
+        var pair = Pair(pageIndex);
+        var inFirst = pair.Left >= 0;
+        var inSecond = pair.Right >= 0;
         if (!inFirst || !inSecond)
         {
             var only = inFirst ? _first : _second;
-            var size = only.Info.Pages[pageIndex];
+            var index = inFirst ? pair.Left : pair.Right;
+            var size = only.Info.Pages[index];
             var scaleOnly = ScaleFor(Math.Max(size.WidthPoints, size.HeightPoints));
             var (w, h) = PixelSize(size, scaleOnly);
-            var info = new PageCompareInfo(pageIndex, inFirst, inSecond, false, 100, w * (long)h);
+            var info = new PageCompareInfo(pageIndex, inFirst, inSecond, false, 100, w * (long)h) { FirstIndex = pair.Left, SecondIndex = pair.Right };
             if (!keepImages)
                 return (info, null);
-            var image = await only.RenderPageAsync(pageIndex, w, h, 0, ct).ConfigureAwait(false);
+            var image = await only.RenderPageAsync(index, w, h, 0, ct).ConfigureAwait(false);
             return (info, new PageCompareImages(
                 inFirst ? image : null, inSecond ? image : null, null, w, h));
         }
 
-        var sizeA = _first.Info.Pages[pageIndex];
-        var sizeB = _second.Info.Pages[pageIndex];
+        var sizeA = _first.Info.Pages[pair.Left];
+        var sizeB = _second.Info.Pages[pair.Right];
         var sizeMismatch =
             Math.Abs(sizeA.WidthPoints - sizeB.WidthPoints) > 1 ||
             Math.Abs(sizeA.HeightPoints - sizeB.HeightPoints) > 1;
@@ -290,8 +307,8 @@ public sealed class CompareSession : IAsyncDisposable
         var width = Math.Max(wA, wB);
         var height = Math.Max(hA, hB);
 
-        var imageA = await _first.RenderPageAsync(pageIndex, wA, hA, 0, ct).ConfigureAwait(false);
-        var imageB = await _second.RenderPageAsync(pageIndex, wB, hB, 0, ct).ConfigureAwait(false);
+        var imageA = await _first.RenderPageAsync(pair.Left, wA, hA, 0, ct).ConfigureAwait(false);
+        var imageB = await _second.RenderPageAsync(pair.Right, wB, hB, 0, ct).ConfigureAwait(false);
         var canvasA = ToCanvas(imageA, width, height);
         var canvasB = ToCanvas(imageB, width, height);
 
@@ -331,7 +348,8 @@ public sealed class CompareSession : IAsyncDisposable
 
         var infoResult = new PageCompareInfo(
             pageIndex, false, false, sizeMismatch,
-            diffCount * 100.0 / (compareWidth * (long)compareHeight), diffCount);
+            diffCount * 100.0 / (compareWidth * (long)compareHeight), diffCount)
+            { FirstIndex = pair.Left, SecondIndex = pair.Right, Moved = pair.Moved };
         if (!keepImages)
             return (infoResult, null);
         return (infoResult, new PageCompareImages(

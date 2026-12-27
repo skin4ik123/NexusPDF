@@ -13,7 +13,7 @@ namespace NexusPdf.Pdf.MuPdf.Engine;
 /// добавочным поворотом) и «координаты страницы PDF» (пространство
 /// пользователя без поворота, начало в левом нижнем углу).
 /// </summary>
-internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle, IPrintRegionRenderer
+internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle, IPrintRegionRenderer, IScreenRegionRenderer
 {
     private readonly MuPdfRenderEngine _engine;
     private readonly MuPdfThread _thread;
@@ -119,6 +119,13 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle, IPrintRe
         int pageIndex, int pixelWidth, int pixelHeight, int extraQuarterTurns,
         PrintContentOptions options, CancellationToken ct) =>
         Run(() => Render(pageIndex, pixelWidth, pixelHeight, extraQuarterTurns, ForPrint(options)), ct);
+
+    public Task RenderScreenRegionAsync(int pageIndex, int pageWidth, int pageHeight, int extraQuarterTurns,
+        PrintRasterRegion region, CancellationToken ct)
+    {
+        region.Validate(pageWidth, pageHeight);
+        return Run(() => Render(pageIndex, pageWidth, pageHeight, extraQuarterTurns, RenderContent.Screen, region), ct);
+    }
 
     public Task RenderPrintRegionAsync(int pageIndex, int pageWidth, int pageHeight, int extraQuarterTurns,
         PrintContentOptions options, PrintRasterRegion region, CancellationToken ct)

@@ -81,7 +81,7 @@ public partial class CompareDialog : Window
         }
 
         _running = true;
-        RunButton.IsEnabled = false;
+        RunButton.IsEnabled = AlignPages.IsEnabled = ReportButton.IsEnabled = false;
         FirstButton.IsEnabled = false;
         SecondButton.IsEnabled = false;
         PageList.ItemsSource = null;
@@ -111,11 +111,12 @@ public partial class CompareDialog : Window
             SecondLabel.Text = Path.GetFileName(_secondPath);
             var progress = new Progress<(int Done, int Total)>(p =>
                 SummaryLabel.Text = Loc.F("CompareProgress", p.Done, p.Total));
-            var summary = await _session.AnalyzeAsync(progress, _closeCts.Token);
+            var summary = await _session.AnalyzeAsync(progress, _closeCts.Token, AlignPages.IsChecked == true);
+            ReportButton.IsEnabled = true;
 
             var rows = summary.Pages.Select(info => new Row(
                 info,
-                Loc.F("ComparePageLabel", info.PageIndex + 1, StatusText(info)),
+                Loc.F("ComparePageLabel", info.PairLabel, StatusText(info)),
                 info.IsDifferent ? Brushes.IndianRed : Brushes.SeaGreen)).ToList();
             PageList.ItemsSource = rows;
             SummaryLabel.Text = summary.DifferentPages == 0
@@ -140,7 +141,7 @@ public partial class CompareDialog : Window
             _running = false;
             UpdateRunAvailability();
             FirstButton.IsEnabled = true;
-            SecondButton.IsEnabled = true;
+            SecondButton.IsEnabled = AlignPages.IsEnabled = true;
             // Окно закрылось, пока шло сравнение: сессию освобождаем здесь —
             // OnClosing не имел права дисозить её под работающим анализом.
             if (_closeCts.IsCancellationRequested && _session is { } orphan)
@@ -151,7 +152,9 @@ public partial class CompareDialog : Window
         }
     }
 
-    private static string StatusText(PageCompareInfo info) => info switch
+    private static string StatusText(PageCompareInfo info) =>
+        info.Moved ? Loc.Get("MovedPage") + (info.SizeMismatch || info.DiffPixels > PageCompareInfo.DiffPixelThreshold
+            ? " · " + StatusText(info with { Moved = false }) : "") : info switch
     {
         { OnlyInFirst: true } => Loc.Get("CompareOnlyFirst"),
         { OnlyInSecond: true } => Loc.Get("CompareOnlySecond"),
@@ -204,6 +207,11 @@ public partial class CompareDialog : Window
         foreach (var fragment in fragments)
         {
             var run = new System.Windows.Documents.Run(fragment.Text + " ");
+            if (fragment.Kind is TextDiffKind.Added or TextDiffKind.Removed && fragment.Text.Any(char.IsDigit))
+            {
+                run.FontWeight = FontWeights.Bold;
+                run.Background = new SolidColorBrush(Color.FromArgb(60, 255, 186, 0));
+            }
             switch (fragment.Kind)
             {
                 case TextDiffKind.Removed:
@@ -218,6 +226,60 @@ public partial class CompareDialog : Window
             TextDiffBlock.Inlines.Add(run);
         }
         TextDiffPanel.Visibility = Visibility.Visible;
+    }
+
+    private async void OnReport(object sender, RoutedEventArgs e)
+    {
+        if (_running || _session is not { } session || PageList.ItemsSource is not List<Row> rows) return;
+        var picker = new SaveFileDialog { Filter = "HTML|*.html", FileName = "NexusPDF.html" };
+        if (picker.ShowDialog(this) != true) return;
+        if ((!picker.FileName.EndsWith(".html", StringComparison.OrdinalIgnoreCase) &&
+             !picker.FileName.EndsWith(".htm", StringComparison.OrdinalIgnoreCase)) ||
+            string.Equals(session.FirstPath, picker.FileName, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(session.SecondPath, picker.FileName, StringComparison.OrdinalIgnoreCase))
+        {
+            SummaryLabel.Text = Loc.Get("CompareHtmlPath");
+            return;
+        }
+        static string E(string s) => System.Net.WebUtility.HtmlEncode(s);
+        var tmp = picker.FileName + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        _running = true;
+        RunButton.IsEnabled = ReportButton.IsEnabled = FirstButton.IsEnabled = SecondButton.IsEnabled = false;
+        try
+        {
+            await using (var writer = new StreamWriter(new FileStream(tmp, FileMode.CreateNew, FileAccess.Write)))
+            {
+                await writer.WriteLineAsync("<!doctype html><meta charset=utf-8><style>body{max-width:58rem;margin:auto;font:16px/1.6 system-ui;color:#1e293b}h2{border-top:1px solid #ddd;font-size:18px;padding-top:12px}del{background:#ffe3e3}ins{background:#daf7e6}</style>");
+                await writer.WriteLineAsync($"<h1>{E(Loc.Get("CompareTitle"))}</h1><p>{E(Path.GetFileName(session.FirstPath))} → {E(Path.GetFileName(session.SecondPath))}</p><p>{E(SummaryLabel.Text)}</p>");
+                foreach (var row in rows.Where(r => r.Info.IsDifferent))
+                {
+                    _closeCts.Token.ThrowIfCancellationRequested();
+                    await writer.WriteLineAsync($"<h2>{E(row.Label)}</h2>");
+                    foreach (var f in await session.GetPageTextDiffAsync(row.Info.PageIndex, _closeCts.Token))
+                    {
+                        var word = E(f.Text);
+                        await writer.WriteAsync(f.Kind switch
+                        {
+                            TextDiffKind.Added => $"<ins>{word}</ins> ",
+                            TextDiffKind.Removed => $"<del>{word}</del> ",
+                            TextDiffKind.TooLong => E(Loc.Get("CompareTextTooLong")),
+                            _ => word + " "
+                        });
+                    }
+                }
+            }
+            _closeCts.Token.ThrowIfCancellationRequested();
+            File.Move(tmp, picker.FileName, true);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { SummaryLabel.Text = ex.Message; }
+        finally
+        {
+            try { File.Delete(tmp); } catch (IOException) { }
+            _running = false;
+            RunButton.IsEnabled = ReportButton.IsEnabled = FirstButton.IsEnabled = SecondButton.IsEnabled = true;
+            if (_closeCts.IsCancellationRequested) { _session = null; await session.DisposeAsync(); }
+        }
     }
 
     private void ClearImages()

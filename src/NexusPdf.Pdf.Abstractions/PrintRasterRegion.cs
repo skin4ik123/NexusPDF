@@ -25,3 +25,10 @@ public interface IPrintRegionRenderer
     Task RenderPrintRegionAsync(int pageIndex, int pageWidth, int pageHeight, int extraQuarterTurns,
         PrintContentOptions options, PrintRasterRegion region, CancellationToken ct);
 }
+
+/// <summary>Use screen rules for layers, annotations, form fields and hairlines.</summary>
+public interface IScreenRegionRenderer
+{
+    Task RenderScreenRegionAsync(int pageIndex, int pageWidth, int pageHeight, int extraQuarterTurns,
+        PrintRasterRegion region, CancellationToken ct);
+}

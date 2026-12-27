@@ -1,0 +1,188 @@
+<Window x:Class="NexusPdf.App.Desktop.Views.WorkspaceWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ux="clr-namespace:NexusPdf.Ux;assembly=NexusPdf.Ux"
+        xmlns:l="clr-namespace:NexusPdf.App.Desktop.Localization"
+        Title="{l:Loc WsTitle}" Width="994" Height="712" MinWidth="760" MinHeight="540"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource PanelBg}"
+        Foreground="{DynamicResource TextBrush}" Closing="ClosingWindow">
+  <Window.Resources>
+    <Style x:Key="Hint" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style x:Key="Heading" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource CardBg}"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorder}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="14"/>
+    </Style>
+    <Style TargetType="TabItem">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabItem">
+            <Border x:Name="Line" Padding="16,9" BorderBrush="Transparent" BorderThickness="0,0,0,3" Background="Transparent">
+              <ContentPresenter ContentSource="Header"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Line" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Line" Property="Background" Value="{DynamicResource HoverBg}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    </Style>
+    <Style x:Key="List" TargetType="ListBox">
+      <Setter Property="Background" Value="{DynamicResource InputBg}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+      <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}"/>
+    </Style>
+    <DataTemplate x:Key="FileRow">
+      <Grid Margin="5,4" ToolTip="{Binding Path}">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <StackPanel>
+          <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+          <TextBlock Text="{Binding Detail}" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+        </StackPanel>
+        <TextBlock Grid.Column="1" Text="{Binding Badge}" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+      </Grid>
+    </DataTemplate>
+  </Window.Resources>
+  <Grid Margin="18,12,18,14">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/><RowDefinition Height="3*" MinHeight="230"/>
+      <RowDefinition Height="Auto"/><RowDefinition Name="ResultsRow" Height="0"/><RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,8">
+      <TextBlock Text="{x:Static ux:Icons.FolderOpen}" FontFamily="{StaticResource IconFont}" Foreground="{DynamicResource Accent}" FontSize="22" VerticalAlignment="Center"/>
+      <TextBlock Margin="10,0,0,0" Text="{l:Loc WsTitle}" Style="{StaticResource Heading}" FontSize="19"/>
+    </DockPanel>
+    <TabControl Grid.Row="1" Name="Tabs" BorderThickness="0" Background="Transparent" Padding="0,10,0,0" SelectionChanged="TabChanged">
+      <TabItem Header="{l:Loc WsJobs}">
+        <Grid Name="PlanPanel">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="0.88*" MinWidth="344"/></Grid.ColumnDefinitions>
+          <Border Style="{StaticResource Card}" Margin="0,0,12,0">
+            <DockPanel>
+              <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Click="AddFiles" Content="{l:Loc BatchAdd}"/>
+                <TextBlock Style="{StaticResource Heading}" Name="CountLabel"/>
+              </DockPanel>
+              <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                <Button Click="MoveUp" MinWidth="36" Width="38" Padding="6,4" Style="{StaticResource SecondaryButton}" Content="{x:Static ux:Icons.ArrowUp}" FontFamily="{StaticResource IconFont}" ToolTip="{l:Loc WsUp}" AutomationProperties.Name="{l:Loc WsUp}"/>
+                <Button Click="MoveDown" MinWidth="36" Width="38" Padding="6,4" Style="{StaticResource SecondaryButton}" Content="{x:Static ux:Icons.ArrowDown}" FontFamily="{StaticResource IconFont}" ToolTip="{l:Loc WsDown}" AutomationProperties.Name="{l:Loc WsDown}" Margin="4,0,6,0"/>
+                <Button Click="RemoveSelected" Style="{StaticResource SecondaryButton}" Content="{l:Loc WsRemove}"/>
+                <Button Click="ClearFiles" Style="{StaticResource LinkButton}" Content="{l:Loc WsClear}" Margin="8,0,0,0"/>
+              </WrapPanel>
+              <Grid AllowDrop="True" Drop="DropFiles" Background="{DynamicResource InputBg}">
+                <ListBox Name="Inputs" SelectionMode="Extended" Style="{StaticResource List}" ItemTemplate="{StaticResource FileRow}"/>
+                <TextBlock Name="DropHint" Style="{StaticResource Hint}" Text="{l:Loc WsDrag}" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False" Margin="20" TextAlignment="Center"/>
+              </Grid>
+            </DockPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Grid.Column="1">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Margin="0,0,8,2">
+                <TextBlock Style="{StaticResource Heading}" Text="{l:Loc WsPlan}"/>
+                <DockPanel Margin="0,6,0,8">
+                  <Button DockPanel.Dock="Right" Content="{x:Static ux:Icons.Delete}" FontFamily="{StaticResource IconFont}" Style="{StaticResource SecondaryButton}" ToolTip="{l:Loc WsDeletePlan}" AutomationProperties.Name="{l:Loc WsDeletePlan}" Click="DeletePlan" MinWidth="36" Width="38" Padding="6,4"/>
+                  <Button DockPanel.Dock="Right" Content="{x:Static ux:Icons.Save}" FontFamily="{StaticResource IconFont}" Style="{StaticResource SecondaryButton}" ToolTip="{l:Loc WsSavePlan}" AutomationProperties.Name="{l:Loc WsSavePlan}" Click="SavePlan" MinWidth="36" Width="38" Padding="6,4" Margin="6,0,4,0"/>
+                  <ComboBox Name="Profiles" AutomationProperties.Name="{l:Loc WsPlan}" ToolTip="{l:Loc WsPlanHint}" SelectionChanged="SelectPlan"/>
+                </DockPanel>
+                <CheckBox Name="Inspect" Content="{l:Loc WsInspect}" Margin="0,4" ToolTip="{l:Loc WsInspectHint}"/>
+                <CheckBox Name="Enhance" Content="{l:Loc WsEnhance}" Margin="0,4"/>
+                <CheckBox Name="Ocr" Content="{l:Loc WsOcr}" Margin="0,4"/>
+                <CheckBox Name="Merge" Content="{l:Loc WsMerge}" Margin="0,4"/>
+                <DockPanel Margin="0,9,0,7">
+                  <TextBlock Text="{l:Loc WsMode}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                  <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Name="LimitPanel">
+                    <TextBox Name="Limit" AutomationProperties.Name="{l:Loc WsTarget}" Text="5" Width="65" Margin="6,0" VerticalContentAlignment="Center"/>
+                    <TextBlock Text="{l:Loc WsMB}" VerticalAlignment="Center"/>
+                  </StackPanel>
+                  <ComboBox Name="Compression" AutomationProperties.Name="{l:Loc WsMode}" SelectedIndex="0" SelectionChanged="CompressionChanged">
+                    <ComboBoxItem Content="{l:Loc WsNo}"/><ComboBoxItem Content="{l:Loc WsSmart}"/><ComboBoxItem Content="{l:Loc WsTarget}"/>
+                  </ComboBox>
+                </DockPanel>
+                <TextBlock Style="{StaticResource Hint}" Name="LimitHelp" Text="{l:Loc WsTargetHint}" Margin="0,0,0,8"/>
+                <TextBlock Text="{l:Loc BatchOutput}" Margin="0,3,0,5"/>
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="{l:Loc WsPick}" Click="ChooseOutput" Margin="6,0,0,0"/>
+                  <TextBox Name="Output" AutomationProperties.Name="{l:Loc BatchOutput}" VerticalContentAlignment="Center"/>
+                </DockPanel>
+                <TextBlock Text="{l:Loc WsDisk}" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
+              </StackPanel>
+            </ScrollViewer>
+          </Border>
+        </Grid>
+      </TabItem>
+      <TabItem Header="{l:Loc WsArchive}">
+        <Border Style="{StaticResource Card}" Name="SearchPanel">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="5,4">
+              <TextBlock Text="{l:Loc WsFolder}" Style="{StaticResource Heading}"/>
+              <DockPanel Margin="0,7,0,10">
+                <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Click="ChooseArchive" Content="{l:Loc WsPick}" Margin="8,0,0,0"/>
+                <TextBox Name="Folder" AutomationProperties.Name="{l:Loc WsFolder}" VerticalContentAlignment="Center"/>
+              </DockPanel>
+              <WrapPanel>
+                <Button Content="{l:Loc WsUpdate}" Style="{StaticResource SecondaryButton}" Name="IndexButton" Click="UpdateIndex"/>
+                <Button Content="{l:Loc WsForget}" Style="{StaticResource LinkButton}" Click="ForgetIndex" Margin="12,0,22,0"/>
+                <CheckBox Name="IndexOcr" Content="{l:Loc WsOcr}" VerticalAlignment="Center"/>
+              </WrapPanel>
+              <TextBlock Text="{l:Loc WsIndexHint}" Style="{StaticResource Hint}" Margin="0,10,0,16"/>
+              <TextBlock Text="{l:Loc WsQuery}" Style="{StaticResource Heading}"/>
+              <TextBox Name="Query" AutomationProperties.Name="{l:Loc WsQuery}" Margin="0,7,0,2" VerticalContentAlignment="Center" MinHeight="36" MaxLength="256" KeyDown="QueryKeyDown"/>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+      </TabItem>
+      <TabItem Header="{l:Loc WsVersions}">
+        <Border Style="{StaticResource Card}" Name="HistoryPanel">
+          <DockPanel>
+            <CheckBox DockPanel.Dock="Top" Content="{l:Loc WsAuto}" Name="Auto" Click="ChangeAuto"/>
+            <TextBlock DockPanel.Dock="Top" Text="{l:Loc WsHistoryHint}" Style="{StaticResource Hint}" Margin="0,6,0,10"/>
+            <WrapPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+              <Button Content="{l:Loc WsVersionCreate}" Style="{StaticResource SecondaryButton}" Name="SnapshotButton" Click="Snapshot"/>
+              <Button Content="{l:Loc WsDelete}" Style="{StaticResource LinkButton}" Click="DeleteVersion" Margin="12,0,0,0"/>
+            </WrapPanel>
+            <Grid>
+              <ListBox Name="History" Style="{StaticResource List}" ItemTemplate="{StaticResource FileRow}" MouseDoubleClick="RestoreVersion"/>
+              <TextBlock Name="NoHistory" Style="{StaticResource Hint}" Text="{l:Loc WsEmptyHistory}" HorizontalAlignment="Center"
+                         VerticalAlignment="Center" IsHitTestVisible="False" Margin="12" TextAlignment="Center"/>
+            </Grid>
+          </DockPanel>
+        </Border>
+      </TabItem>
+    </TabControl>
+    <DockPanel Name="ResultsTitle" Grid.Row="2" Margin="0,12,0,7">
+      <TextBlock Text="{l:Loc WsResults}" Style="{StaticResource Heading}"/>
+      <TextBlock Text="{l:Loc WsOpenHint}" Style="{StaticResource Hint}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+    </DockPanel>
+    <ListBox Grid.Row="3" Name="Results" Style="{StaticResource List}" ItemTemplate="{StaticResource FileRow}" MouseDoubleClick="OpenResult"/>
+    <DockPanel Grid.Row="4" Margin="0,12,0,0">
+      <Button DockPanel.Dock="Right" Name="ActionButton" Content="{l:Loc WsRun}" Style="{StaticResource PrimaryButton}" Click="Submit" MinWidth="144" Margin="8,0,0,0"/>
+      <Button DockPanel.Dock="Right" Name="StopButton" Visibility="Collapsed" Content="{l:Loc Cancel}" Style="{StaticResource SecondaryButton}" Click="StopJob"/>
+      <StackPanel VerticalAlignment="Center">
+        <TextBlock Name="Status" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Foreground="{DynamicResource TextSecondary}"/>
+        <ProgressBar Name="Progress" Height="4" IsIndeterminate="True" Visibility="Collapsed" Margin="0,6,12,0"/>
+      </StackPanel>
+    </DockPanel>
+  </Grid>
+</Window>

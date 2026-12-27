@@ -310,6 +310,7 @@ public sealed class UxCommandHub
         [CommandIds.CreateFromImages] = _ => _main.CreateFromImagesCommand.Execute(null),
         [CommandIds.MergePdfs] = _ => _main.MergePdfsCommand.Execute(null),
         [CommandIds.CompareDocuments] = _ => _main.CompareDocumentsCommand.Execute(null),
+        [CommandIds.Workspace] = _ => _main.ShowWorkspaceCommand.Execute(null),
         [CommandIds.BatchProcess] = _ => _main.ShowBatchCommand.Execute(null),
 
         // Документ целиком

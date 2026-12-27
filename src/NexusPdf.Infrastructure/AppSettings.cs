@@ -21,6 +21,7 @@ public sealed class AppSettings
     public List<string> RecentFiles { get; set; } = new();
     public List<string> LastSessionFiles { get; set; } = new();
     public int RenderCacheMegabytes { get; set; } = 256;
+    public bool AutoVersions { get; set; } = true;
     public bool SingleInstance { get; set; } = true;
 
     /// <summary>

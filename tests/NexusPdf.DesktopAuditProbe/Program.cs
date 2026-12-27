@@ -24,7 +24,7 @@ using NexusPdf.Pdf.Abstractions.TextBlocks;
 using NexusPdf.Printing;
 using NexusPdf.Ux;
 
-internal static class Program
+internal static partial class Program
 {
     private static readonly List<object> Results = new();
     private static readonly List<string> BindingErrors = new();
@@ -62,7 +62,7 @@ internal static class Program
         var exitCode = 0;
         app.Dispatcher.InvokeAsync(async () =>
         {
-            try { await AuditAsync(args.Contains("--print-only")); }
+            try { await AuditAsync(args.Contains("--print-only"), args.Contains("--workspace-only")); }
             catch (Exception e)
             {
                 exitCode = 1;
@@ -80,7 +80,7 @@ internal static class Program
         return exitCode;
     }
 
-    private static async Task AuditAsync(bool printOnly)
+    private static async Task AuditAsync(bool printOnly, bool workspaceOnly)
     {
         var settings = new AppSettings { Language = "ru", Theme = "light", SingleInstance = false };
         _services = new AppServices(new NexusPdf.Pdf.MuPdf.Engine.MuPdfRenderEngine(), settings,
@@ -119,6 +119,17 @@ internal static class Program
         _document = _main.ViewModel.ActiveDocument ?? throw new Exception("Fixture did not open");
         await Task.Delay(800);
         Capture(_main, "main-reader");
+        if (workspaceOnly)
+        {
+            await ExerciseWorkspaceAsync();
+            await _main.ViewModel.TryCloseAllAsync();
+            _main.Close();
+            await _services.DisposeAsync();
+            Require(!Results.Any(r => JsonSerializer.SerializeToElement(r).GetProperty("Kind").GetString() == "unhandled"),
+                "No unhandled errors in the workspace");
+            Require(BindingErrors.Count == 0, "Workspace controls have valid WPF bindings");
+            return;
+        }
         if (printOnly)
         {
             await InspectDialogAsync(typeof(PrintCenterDialog));

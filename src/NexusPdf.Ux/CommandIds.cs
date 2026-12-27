@@ -140,6 +140,7 @@ public static class CommandIds
     /// теперь один заход, и результат применяется к открытому документу.
     /// </summary>
     public const string OptimizeDocument = "convert.optimize-document";
+    public const string Workspace = "convert.workspace";
     public const string BatchProcess = "convert.batch";
 
     // Документ целиком
