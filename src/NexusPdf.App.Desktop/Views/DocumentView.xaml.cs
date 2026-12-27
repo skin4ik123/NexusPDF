@@ -1523,11 +1523,17 @@ public partial class DocumentView : UserControl
         {
             if (_pendingRotation != request) return;
             _pendingRotation = 0;
-            if (_vm != document || request != _explicitScrolls || document.IsOrganizeMode) return;
+            if (_vm != document || request != _explicitScrolls || document.IsOrganizeMode ||
+                page < 1 || page > document.PageCount) return;
             HookScroller();
             FitToViewport();
             _scroller?.ScrollToHorizontalOffset(0);
-            document.GoToPage(page, offset);
+            // Keep the reading marker (one third down the viewport) on this
+            // page when a wide and a tall sheet trade places in the layout.
+            var height = Math.Max(1, document.Pages[page - 1].ViewHeightDiu);
+            var marker = document.ViewportHeight / 3;
+            var anchored = Math.Clamp(offset * height, 1 - marker, height - marker);
+            document.GoToPage(page, anchored / height);
         }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
