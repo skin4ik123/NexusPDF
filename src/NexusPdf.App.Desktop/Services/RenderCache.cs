@@ -65,8 +65,8 @@ public sealed class RenderCache
         }
     }
 
-    public static string MakeKey(Guid sourceId, int sourcePageIndex, int rotation, int pixelWidth) =>
-        $"{sourceId:N}:{sourcePageIndex}:{rotation}:{pixelWidth}";
+    public static string MakeKey(Guid sourceId, int sourcePageIndex, int rotation, int pixelWidth, int pixelHeight) =>
+        $"{sourceId:N}:{sourcePageIndex}:{rotation}:{pixelWidth}x{pixelHeight}";
 
     public BitmapSource? TryGet(string key)
     {
@@ -91,6 +91,10 @@ public sealed class RenderCache
                 _map.Remove(key);
                 _usedBytes -= existing.Value.Bytes;
             }
+            // При большом увеличении один растр бывает больше лимита.
+            // Страница держит его сама до ухода с экрана. В LRU он лишь
+            // вытеснил бы весь кэш и тут же был бы вытеснен сам.
+            if (bytes > _budgetBytes) return;
             var node = _lru.AddFirst(new Entry(key, bitmap, bytes));
             _map[key] = node;
             _usedBytes += bytes;

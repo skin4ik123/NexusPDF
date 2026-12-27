@@ -145,28 +145,63 @@ public sealed class CompareSession : IAsyncDisposable
         if (wordsA.SequenceEqual(wordsB, StringComparer.Ordinal))
             return Array.Empty<TextDiffFragment>();
 
-        return await Task.Run(() => Diff(wordsA, wordsB), ct).ConfigureAwait(false);
+        return await Task.Run(() => Diff(wordsA, wordsB, ct), ct).ConfigureAwait(false);
     }
 
     private static string[] Tokenize(string text) =>
         text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 
-    /// <summary>Классический LCS-diff по словам со слиянием последовательных фрагментов.</summary>
-    private static IReadOnlyList<TextDiffFragment> Diff(string[] a, string[] b)
+    // Битовый LCS. Слова первой страницы обходятся с конца. Бит n-1-x
+    // столбца y равен LCS(x,y) - LCS(x+1,y). Если он нулевой, удаление
+    // не укорачивает решение. Сюда же попадают ничьи, как в старом diff.
+    // Храним по биту на ячейку, одновременно считаем 64 позиции.
+    private static ulong[] LcsChanges(string[] a, string[] b, int stride, CancellationToken ct)
     {
-        // Таблица длин LCS (n+1 x m+1).
-        var n = a.Length;
-        var m = b.Length;
-        var lcs = new int[n + 1, m + 1];
-        for (var i = n - 1; i >= 0; i--)
+        var matches = new Dictionary<string, ulong[]>(StringComparer.Ordinal);
+        for (var i = 0; i < a.Length; i++)
         {
-            for (var j = m - 1; j >= 0; j--)
+            var word = a[a.Length - 1 - i];
+            if (!matches.TryGetValue(word, out var mask))
+                matches.Add(word, mask = new ulong[stride]);
+            mask[i >> 6] |= 1UL << (i & 63);
+        }
+
+        var changes = new ulong[(b.Length + 1) * stride];
+        for (var y = b.Length - 1; y >= 0; y--)
+        {
+            ct.ThrowIfCancellationRequested();
+            var row = changes.AsSpan(y * stride, stride);
+            var prev = changes.AsSpan((y + 1) * stride, stride);
+            if (!matches.TryGetValue(b[y], out var mask))
             {
-                lcs[i, j] = a[i] == b[j]
-                    ? lcs[i + 1, j + 1] + 1
-                    : Math.Max(lcs[i + 1, j], lcs[i, j + 1]);
+                prev.CopyTo(row);
+                continue;
+            }
+
+            // S' = X & ~(X - ((S << 1) | 1)), X = S | mask.
+            // Сдвиг и вычитание идут через границы 64-битных блоков.
+            ulong carry = 1, borrow = 0;
+            for (var k = 0; k < stride; k++)
+            {
+                var old = prev[k];
+                var union = old | mask[k];
+                var shifted = (old << 1) | carry;
+                var diff = unchecked(union - shifted - borrow);
+                borrow = union < shifted || (union == shifted && borrow != 0) ? 1UL : 0;
+                carry = old >> 63;
+                row[k] = union & ~diff;
             }
         }
+        return changes;
+    }
+
+    internal static IReadOnlyList<TextDiffFragment> Diff(string[] a, string[] b, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var n = a.Length;
+        var m = b.Length;
+        var stride = (n + 63) >> 6;
+        var changes = LcsChanges(a, b, stride, ct);
 
         var fragments = new List<TextDiffFragment>();
         var kind = TextDiffKind.Same;
@@ -202,7 +237,7 @@ public sealed class CompareSession : IAsyncDisposable
                 x++;
                 y++;
             }
-            else if (lcs[x + 1, y] >= lcs[x, y + 1])
+            else if ((changes[y * stride + ((n - 1 - x) >> 6)] & (1UL << ((n - 1 - x) & 63))) == 0)
             {
                 Append(TextDiffKind.Removed, a[x]);
                 x++;
@@ -265,11 +300,17 @@ public sealed class CompareSession : IAsyncDisposable
         var compareWidth = sizeMismatch ? width : Math.Min(wA, wB);
         var compareHeight = sizeMismatch ? height : Math.Min(hA, hB);
 
-        var mask = keepImages ? new byte[width * height] : null;
+        byte[]? mask = null;
         long diffCount = 0;
         for (var y = 0; y < compareHeight; y++)
         {
+            ct.ThrowIfCancellationRequested();
             var rowStart = y * width;
+            // Документы обычно отличаются лишь несколькими строками.
+            // При любом несовпадении остаётся прежний допуск по трём каналам.
+            if (canvasA.AsSpan(rowStart * 4, compareWidth * 4)
+                .SequenceEqual(canvasB.AsSpan(rowStart * 4, compareWidth * 4)))
+                continue;
             for (var x = 0; x < compareWidth; x++)
             {
                 var o = (rowStart + x) * 4;
@@ -279,8 +320,11 @@ public sealed class CompareSession : IAsyncDisposable
                 if (delta > ChannelTolerance)
                 {
                     diffCount++;
-                    if (mask != null)
+                    if (keepImages)
+                    {
+                        mask ??= new byte[width * height];
                         mask[rowStart + x] = 1;
+                    }
                 }
             }
         }
@@ -306,7 +350,7 @@ public sealed class CompareSession : IAsyncDisposable
     /// <summary>Растр страницы на белом канвасе большего размера (от левого верхнего угла).</summary>
     private static byte[] ToCanvas(RenderedPageImage image, int width, int height)
     {
-        if (image.PixelWidth == width && image.PixelHeight == height)
+        if (image.PixelWidth == width && image.PixelHeight == height && image.Stride == width * 4)
             return image.Bgra;
         var canvas = new byte[width * height * 4];
         Array.Fill(canvas, (byte)0xFF);
