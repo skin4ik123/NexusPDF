@@ -35,7 +35,7 @@ internal static class DesktopEntry
         {
             FormScriptFactory = new NexusPdf.FormScripts.JintFormScriptRuntimeFactory(() => settings.RunFormScripts),
         };
-        var first = files.Count == 0 ? null : InitialDocument.OpenAsync(engine, files[0], null);
+        var first = files.Count == 0 ? null : InitialDocument.OpenAsync(engine, files[0], null, firstWindow: true);
         var app = new App { Launch = new LaunchOptions(instance, store, settings, files, engine, first, crashed) };
         app.InitializeComponent();
         return app.Run();

@@ -14,10 +14,20 @@ public sealed partial class MuPdfRenderEngine
     public Task<IPdfDocumentHandle> CreateBakedPageAsync(
         IPdfDocumentHandle source, int sourcePageIndex, int extraQuarterTurns,
         IReadOnlyList<PageOverlay> overlays, CancellationToken ct) =>
+        CreateBakedHandleAsync(source, sourcePageIndex, extraQuarterTurns, overlays, false, ct);
+
+    public Task<IPdfDocumentHandle> CreateTextOnlyPageAsync(
+        IPdfDocumentHandle source, int sourcePageIndex, int extraQuarterTurns,
+        IReadOnlyList<PageOverlay> overlays, CancellationToken ct) =>
+        CreateBakedHandleAsync(source, sourcePageIndex, extraQuarterTurns, overlays, true, ct);
+
+    private Task<IPdfDocumentHandle> CreateBakedHandleAsync(
+        IPdfDocumentHandle source, int sourcePageIndex, int extraQuarterTurns,
+        IReadOnlyList<PageOverlay> overlays, bool blank, CancellationToken ct) =>
         _thread.InvokeAsync<IPdfDocumentHandle>(() =>
         {
             var owner = Own(source);
-            var baked = Bake(owner, sourcePageIndex, extraQuarterTurns, overlays, blank: false);
+            var baked = Bake(owner, sourcePageIndex, extraQuarterTurns, overlays, blank);
             try
             {
                 return new MuPdfDocumentHandle(this, _thread, source.FilePath, baked, null);

@@ -23,6 +23,7 @@ public sealed partial class MainViewModel : ObservableObject
     public MainViewModel(AppServices services)
     {
         _services = services;
+        ShowCrashRestoreBanner = services.Settings.PendingRecoveryFiles.Count > 0;
         RecentFiles = new ObservableCollection<string>(services.Settings.RecentFiles);
         Panels = NexusPdf.Ux.PanelLayout.FromSetting(services.Settings.Panels);
         LoadPanelWidths();
@@ -53,13 +54,16 @@ public sealed partial class MainViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowToolsPanel))]
     [NotifyPropertyChangedFor(nameof(ShowPropertyPanel))]
     [NotifyPropertyChangedFor(nameof(ShowStatusBar))]
+    [NotifyPropertyChangedFor(nameof(ShowCommentsDock))]
+    [NotifyPropertyChangedFor(nameof(SideLimit))]
+    [NotifyPropertyChangedFor(nameof(DockLimit))]
     private NexusPdf.Ux.PanelLayout _panels = NexusPdf.Ux.PanelLayout.Default;
 
     public bool ShowQuickPanel => Panels.QuickPanel;
     public bool ShowToolRail => Panels.ToolRail;
     public bool ShowSidePanel => Panels.SidePanel;
-    public bool ShowToolsPanel => Panels.Tools;
-    public bool ShowPropertyPanel => Panels.Properties;
+    public bool ShowToolsPanel => Panels.Tools && CanShowDock("Tools");
+    public bool ShowPropertyPanel => Panels.Properties && CanShowDock("Properties");
     public bool ShowStatusBar => Panels.StatusBar;
 
     // ----- Ширина панелей -----
@@ -111,6 +115,7 @@ public sealed partial class MainViewModel : ObservableObject
             default:
                 return;
         }
+        UpdateDock(OwnerWindow?.ActualWidth ?? 1040);
         _services.Settings.PanelWidths =
             $"{SidePanelWidth:F0},{ToolsPanelWidth:F0},{CommentsPanelWidth:F0},{PropertiesPanelWidth:F0}";
     }
@@ -442,6 +447,12 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void ShowPanel(string? name)
     {
+        if (name == "Tools" && ActiveDocument?.IsOrganizeMode == true)
+        {
+            Ux.Invoke(NexusPdf.Ux.CommandIds.CommandPalette,
+                new Services.Ux.UxTarget { Context = Ux.Snapshot(), Document = ActiveDocument });
+            return;
+        }
         if (Enum.TryParse<NexusPdf.Ux.UiPanel>(name, out var panel))
             TogglePanel(panel);
     }
@@ -450,6 +461,13 @@ public sealed partial class MainViewModel : ObservableObject
     public void TogglePanel(NexusPdf.Ux.UiPanel panel)
     {
         // Панель комментариев принадлежит документу — у неё своё состояние.
+        if (panel is NexusPdf.Ux.UiPanel.Comments or NexusPdf.Ux.UiPanel.Tools or NexusPdf.Ux.UiPanel.Properties)
+        {
+            var key = panel.ToString();
+            bool reveal = Panels.IsVisible(panel) && !CanShowDock(key);
+            _dock = key;
+            if (reveal) { NotifyDock(); return; }
+        }
         if (panel == NexusPdf.Ux.UiPanel.Comments)
         {
             if (ActiveDocument is { } commentsDoc)
@@ -484,7 +502,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void SavePanels()
     {
-        _services.Settings.Panels = Panels.ToSetting();
+        _services.Settings.Panels = (Panels.IsPageOnly && _savedPanels != null ? _savedPanels : Panels).ToSetting();
         _services.SaveSettings();
     }
 
@@ -543,6 +561,18 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Настройка состава быстрой панели.</summary>
+    public void ChangePinned(string id)
+    {
+        var commands = QuickPanel.Save();
+        if (commands.Contains(id)) commands.RemoveAll(s => s == id);
+        else commands.Add(id);
+        QuickPanel.Load(commands);
+        _services.Settings.QuickCommands = QuickPanel.Save();
+        _services.Settings.QuickCommandsGeneration = NexusPdf.Ux.QuickPanelLayout.Generation;
+        _services.SaveSettings();
+        if (!ShowQuickPanel) TogglePanel(NexusPdf.Ux.UiPanel.QuickPanel);
+    }
+
     [RelayCommand]
     private void ConfigureQuickPanel()
     {
@@ -563,7 +593,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     public string EngineName => _services.Engine.EngineName;
     public bool HasRecentFiles => RecentFiles.Count > 0;
-    public bool HasLastSession => _services.Settings.LastSessionFiles.Count > 0;
+    public bool HasLastSession => _services.Settings.LastSessionFiles.Count > 0 ||
+                                  _services.Settings.PendingRecoveryFiles.Count > 0;
+    private int _openingBatches;
 
     /// <summary>Функции qpdf (пароль, оптимизация) видимы только при наличии движка.</summary>
     public bool HasPdfTools => _services.Tools.IsAvailable;
@@ -626,10 +658,17 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var list = paths as IReadOnlyList<string> ?? paths.ToList();
         if (list.Count == 0) return;
+        if (ClosingWindow)
+        {
+            var next = WindowManager.OpenWindow(_services, null, pendingFiles: list.Count);
+            await next.ViewModel.OpenFilesAsync(list, first);
+            return;
+        }
 
         // Место могло быть занято заранее — при создании окна под файлы из
         // проводника. Тогда занимать его второй раз не нужно.
-        PendingOpens = Math.Max(PendingOpens, list.Count);
+        if (_openingBatches++ == 0) PendingOpens = Math.Max(PendingOpens, list.Count);
+        else PendingOpens += list.Count;
         try
         {
             foreach (var path in list)
@@ -640,7 +679,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         finally
         {
-            PendingOpens = 0;
+            PendingOpens = --_openingBatches == 0 ? 0 : Math.Max(1, PendingOpens - list.Count);
         }
     }
 
@@ -667,8 +706,17 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 var attempt = prepared ?? InitialDocument.OpenAsync(_services.Engine, path, password);
                 prepared = null; // при повторной попытке уже нужен пароль
-                var initial = await attempt;
+                var initial = await AwaitWithOpeningPreviewAsync(attempt);
                 var opened = initial.Document;
+                var concurrent = Documents.FirstOrDefault(d => SafeFileReplace.SamePath(d.FilePath, path));
+                if (concurrent != null || OutputReservation.IsWriting(path))
+                {
+                    await opened.DisposeAsync();
+                    if (concurrent != null) ActiveDocument = concurrent;
+                    else InfoDialog.Show(OwnerWindow, Loc.Get("Open"), Loc.Get("WsBusy"));
+                    return;
+                }
+                SaveService.RememberSource(opened, path, FileRevision.Read(path));
                 var vm = new DocumentViewModel(opened, _services.Cache);
                 if (vm.Pages.Count > 0) vm.Pages[0].PrepareThumbnail(initial.Preview);
                 vm.PropertyChanged += (_, e) =>
@@ -732,13 +780,40 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private Task OpenRecent(string path) => OpenSingleAsync(path);
+    private Task OpenRecent(string path) => OpenFilesAsync([path]);
 
     [RelayCommand]
     private async Task RestoreSession()
     {
-        ShowCrashRestoreBanner = false;
-        await OpenFilesAsync(_services.Settings.LastSessionFiles.Where(File.Exists).ToList());
+        var settings = _services.Settings;
+        if (settings.PendingRecoveryFiles.Count == 0) settings.QueueSessionForRecovery();
+        var requested = settings.PendingRecoveryFiles.ToList();
+        _services.SaveSettings();
+        var pending = requested.Except(WindowManager.CollectOpenFiles(), StringComparer.OrdinalIgnoreCase).ToList();
+        var available = await Task.Run(() => pending.Where(File.Exists).ToList());
+        await OpenFilesAsync(available);
+        settings.FinishSessionRecovery(WindowManager.CollectOpenFiles());
+        RefreshRecovery();
+        if (settings.PendingRecoveryFiles.Count > 0)
+            InfoDialog.Show(OwnerWindow, Loc.Get("RestoreSession"),
+                Loc.F("RestoreRemaining", settings.PendingRecoveryFiles.Count));
+    }
+
+    [RelayCommand]
+    private void DismissRecovery()
+    {
+        _services.Settings.PendingRecoveryFiles.Clear();
+        RefreshRecovery();
+    }
+
+    private void RefreshRecovery()
+    {
+        foreach (var vm in WindowManager.AllViewModels())
+        {
+            vm.ShowCrashRestoreBanner = _services.Settings.PendingRecoveryFiles.Count > 0;
+            vm.OnPropertyChanged(nameof(HasLastSession));
+        }
+        _services.SaveSettings();
     }
 
     private void SyncRecent()
@@ -757,6 +832,8 @@ public sealed partial class MainViewModel : ObservableObject
     public void UpdateSessionSnapshot()
     {
         _services.Settings.LastSessionFiles = WindowManager.CollectOpenFiles().ToList();
+        foreach (var vm in WindowManager.AllViewModels())
+            vm.OnPropertyChanged(nameof(HasLastSession));
         _services.SaveSettings();
     }
 
@@ -771,87 +848,124 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    private bool IsFileOpenElsewhere(DocumentViewModel current, string targetPath)
-    {
-        var fullTarget = Path.GetFullPath(targetPath);
-        return WindowManager.AllViewModels()
-            .SelectMany(vm => vm.Documents)
-            .Where(d => !ReferenceEquals(d, current))
-            .SelectMany(d => d.Document.Handles.Values)
-            .Any(h => string.Equals(Path.GetFullPath(h.FilePath), fullTarget, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private bool RejectIfTargetOpenElsewhere(DocumentViewModel doc, string targetPath)
-    {
-        if (!IsFileOpenElsewhere(doc, targetPath)) return false;
-        ErrorDialog.Show(OwnerWindow, Loc.Get("ErrorTitle"),
-            Loc.Get("FileOpenElsewhere"), targetPath);
-        return true;
-    }
-
-    // ----- Сохранение -----
-
     [RelayCommand]
     private async Task Save()
     {
-        if (ActiveDocument is not { } doc) return;
-        if (doc.FilePath is not { } path)
-        {
-            await SaveAs();
-            return;
-        }
-        await SaveCoreAsync(doc, path);
+        if (ActiveDocument is { } doc) await SaveCoreAsync(doc, doc.FilePath);
     }
 
     [RelayCommand]
     private async Task SaveAs()
     {
-        if (ActiveDocument is not { } doc) return;
+        if (ActiveDocument is { } doc) await SaveCoreAsync(doc, null);
+    }
+
+    private string? ChooseSavePath(DocumentViewModel doc, bool copy = false)
+    {
         var dialog = new SaveFileDialog
         {
             Filter = Loc.Get("PdfFilter"),
-            FileName = doc.Title,
+            FileName = copy ? Path.GetFileNameWithoutExtension(doc.Title) + "-copy.pdf" : doc.Title,
             DefaultExt = ".pdf",
+            OverwritePrompt = true,
         };
-        if (dialog.ShowDialog(OwnerWindow) != true) return;
-        await SaveCoreAsync(doc, dialog.FileName);
+        return dialog.ShowDialog(OwnerWindow) == true ? dialog.FileName : null;
     }
 
-    private async Task SaveCoreAsync(DocumentViewModel doc, string targetPath)
+    private async Task<bool> CommitEditorsAsync(DocumentViewModel doc)
     {
-        if (doc.IsBusy) return; // идёт печать/сохранение — не трогаем документ
-        if (RejectIfTargetOpenElsewhere(doc, targetPath)) return;
-        doc.CommitTextBlock(); // набранное в блоке — часть сохраняемого
-        doc.CancelPlacement(); // курсор-прицел не должен жить во время сохранения
-        doc.IsBusy = true;
-        doc.StatusText = Loc.Get("SavingStatus");
-        doc.Busy.Start(Loc.Get("SavingStatus"), canCancel: false);
         try
         {
-            // Сохранение правит копию файла на месте: форма, закладки, вложения
-            // и пароль переживают любые правки страниц.
+            await PendingInlineEdits.FlushAsync(doc);
+            doc.CommitTextBlock();
+            if (doc.IsFormMode)
+                await doc.ReleaseFormFieldAsync(OwnerWindow == null ? 1 :
+                    System.Windows.Media.VisualTreeHelper.GetDpi(OwnerWindow).DpiScaleX);
+            return Documents.Contains(doc) && !PendingInlineEdits.HasPending(doc);
+        }
+        catch (Exception ex)
+        {
+            ErrorDialog.Show(OwnerWindow, Loc.Get("ErrorTitle"), Loc.F("ErrorSaveFile", doc.Title), ex.ToString());
+            return false;
+        }
+    }
+
+    private static bool HasChanges(DocumentViewModel doc) => doc.IsDirty ||
+        doc.Document.Handles.Values.Any(handle => handle.HasUnsavedFormChanges);
+
+    private readonly HashSet<DocumentViewModel> _pendingSaves = new();
+
+    private async Task<bool> SaveCoreAsync(DocumentViewModel doc, string? targetPath)
+    {
+        if (doc.IsBusy || !Documents.Contains(doc) || !_pendingSaves.Add(doc)) return false;
+        // ApplyInlineText deliberately ignores input while busy, so commit before taking the busy flag.
+        try
+        {
+            if (!await CommitEditorsAsync(doc) || doc.IsBusy) return false;
+        }
+        finally { _pendingSaves.Remove(doc); }
+
+        doc.IsBusy = true;
+        var written = false;
+        try
+        {
+            doc.CancelPlacement();
+            await doc.SignaturesLoaded;
+            var signedChange = doc.HasSignatures && SaveService.ChangesSignedContent(doc.Document);
+            if (signedChange)
+            {
+                if (!ConfirmDialog.Ask(OwnerWindow, Loc.Get("SaveAs"),
+                        Loc.Get("SaveSignedCopy"), Loc.Get("SaveUnsignedWarning"), Loc.Get("SaveAs")))
+                    return false;
+                targetPath = null;
+            }
+            targetPath ??= ChooseSavePath(doc, signedChange);
+            if (targetPath == null) return false;
+            var backup = _services.Settings.KeepBackupOnSave;
+            bool needsBackup = backup && File.Exists(targetPath) && !SaveService.HasBackupFor(doc.Document, targetPath);
+            using var output = OutputReservation.TryAcquire(OwnerWindow, targetPath,
+                signedChange ? null : doc, needsBackup);
+            if (output == null) return false;
+
+            doc.StatusText = Loc.Get("SavingStatus");
+            doc.Busy.Start(Loc.Get("SavingStatus"), canCancel: false);
             var hadRedactions = doc.Document.Session.Model.Pages
-                .Any(p => p.OverlayList.Any(o => o is NexusPdf.Pdf.Abstractions.RedactionDraft));
+                .Any(p => p.OverlayList.Any(o => o is RedactionDraft));
             var result = await _services.SaveService.SaveAsAsync(
-                doc.Document, targetPath, _services.Settings.KeepBackupOnSave, CancellationToken.None);
-            if (result.Reopened)
-                doc.ResetFormStateAfterSave();
+                doc.Document, targetPath, backup, CancellationToken.None);
+            written = true;
+            if (result.Reopened) doc.ResetFormStateAfterSave();
             _ = doc.LoadSignaturesAsync();
-            doc.StatusText = hadRedactions
-                ? Loc.Get("RedactionApplied")
+            doc.StatusText = !result.Reopened ? Loc.Get("SavePendingChanges")
+                : hadRedactions ? Loc.Get("RedactionApplied")
                 : Loc.F("SavedStatus", Path.GetFileName(targetPath));
             _services.Settings.TouchRecent(targetPath);
-            _services.SaveSettings();
+            UpdateSessionSnapshot();
             SyncRecent();
             OnPropertyChanged(nameof(WindowTitle));
             Log.Information("Сохранено: {Path}", targetPath);
+            return result.Reopened && !HasChanges(doc);
         }
         catch (Exception ex)
         {
             Log.Error(ex, "Ошибка сохранения {Path}", targetPath);
-            ErrorDialog.Show(OwnerWindow, Loc.Get("ErrorTitle"),
-                Loc.F("ErrorSaveFile", Path.GetFileName(targetPath)), ex.ToString());
-            doc.StatusText = Loc.Get("Ready");
+            string message = ex switch
+            {
+                SaveFailedException { Failure: SaveFailure.Backup } => Loc.Get("SaveBackupFailed"),
+                SaveFailedException { Failure: SaveFailure.FileChanged } => Loc.Get("SaveChanged"),
+                SaveFailedException { Failure: SaveFailure.Reopen } => Loc.Get("SaveReopenFailed"),
+                SaveFailedException { Failure: SaveFailure.RecoveryRequired } restore =>
+                    Loc.F("SaveRecoveryRequired", restore.Path),
+                SaveFailedException { Failure: SaveFailure.SignedOriginal } => Loc.Get("SaveSignedCopy"),
+                SaveFailedException { Failure: SaveFailure.SignatureCheck } or
+                    { InnerException: SaveFailedException { Failure: SaveFailure.SignatureCheck } } =>
+                    Loc.Get("SaveSignCheckFailed"),
+                _ when written => Loc.Get("SaveReopenFailed"),
+                _ => Loc.F("ErrorSaveFile", Path.GetFileName(targetPath) ?? doc.Title)
+            };
+            ErrorDialog.Show(OwnerWindow, Loc.Get("ErrorTitle"), message, ex.ToString());
+            doc.StatusText = message;
+            return false;
         }
         finally
         {
@@ -873,7 +987,8 @@ public sealed partial class MainViewModel : ObservableObject
             DefaultExt = ".pdf",
         };
         if (dialog.ShowDialog(OwnerWindow) != true) return;
-        if (RejectIfTargetOpenElsewhere(doc, dialog.FileName)) return;
+        using var output = OutputReservation.TryAcquire(OwnerWindow, dialog.FileName);
+        if (output == null || !await CommitEditorsAsync(doc)) return;
 
         doc.IsBusy = true;
         try
@@ -961,7 +1076,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private static void BeginImagePlacement(DocumentViewModel doc, MarkOptions pick)
     {
-        var (image, widthPercent, layer, opacity) = pick;
+        var (image, widthPercent, layer, opacity, _, _) = pick;
         doc.BeginPlacement((page, xPt, yPt) =>
         {
             var widthPt = Math.Min(page.SizePt.WidthPoints * widthPercent / 100.0,
@@ -1044,7 +1159,11 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task ToggleCommentsActive()
     {
         if (ActiveDocument is { } doc)
+        {
+            if (doc.IsCommentsVisible && !ShowCommentsDock) { SelectDock("Comments"); return; }
             await doc.ToggleCommentsCommand.ExecuteAsync(null);
+            SyncComments(doc);
+        }
     }
 
     [RelayCommand]
@@ -1091,7 +1210,8 @@ public sealed partial class MainViewModel : ObservableObject
             DefaultExt = ".pdf",
         };
         if (dialog.ShowDialog(OwnerWindow) != true) return;
-        if (RejectIfTargetOpenElsewhere(doc, dialog.FileName)) return;
+        using var output = OutputReservation.TryAcquire(OwnerWindow, dialog.FileName);
+        if (output == null || !await CommitEditorsAsync(doc)) return;
 
         doc.IsBusy = true;
         doc.StatusText = Loc.Get("SigningStatus");
@@ -1118,9 +1238,12 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void RecognizeText()
+    private Task RecognizeText() =>
+        ActiveDocument is { } doc ? RunRecognitionAsync(doc) : Task.CompletedTask;
+
+    private async Task RunRecognitionAsync(DocumentViewModel doc, int? editablePage = null)
     {
-        if (ActiveDocument is not { } doc || doc.IsBusy) return;
+        if (doc.IsBusy || !await CommitEditorsAsync(doc) || doc.IsBusy) return;
         if (!_services.Ocr.IsAvailable)
         {
             // Движок мог отвалиться уже после старта (нет VC++ runtime,
@@ -1135,7 +1258,7 @@ public sealed partial class MainViewModel : ObservableObject
         doc.IsBusy = true; // клики по страницам во время распознавания игнорируются
         try
         {
-            OcrDialog.Run(OwnerWindow, _services, doc);
+            OcrDialog.Run(OwnerWindow, _services, doc, editablePage: editablePage);
         }
         finally
         {
@@ -1209,6 +1332,9 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (ActiveDocument is not { } doc || doc.IsBusy) return;
 
+        if (!await CommitEditorsAsync(doc) || ActiveDocument != doc || doc.IsBusy) return;
+        var snapshot = doc.Document.Session.ChangeStamp;
+
         // Предпросмотр строится на ТЕКУЩЕЙ странице: наклон и фон у разных
         // страниц разные, и показывать чужую было бы обманом.
         ScanPreviewPage? preview = null;
@@ -1230,9 +1356,14 @@ public sealed partial class MainViewModel : ObservableObject
         // Разбор документа ДО окна: «умный» режим сжатия и подсказки должны
         // говорить об этом файле, а не вообще.
         var profile = await ReadImageProfileAsync(doc);
+        if (ActiveDocument != doc || doc.IsBusy || doc.Document.Session.ChangeStamp != snapshot) return;
         var plan = OptimizeDocumentDialog.Show(
             OwnerWindow, preview, doc.PageCount, profile, _services.Tools.IsAvailable, clarity);
-        if (plan == null) return;
+        if (plan == null || !await CommitEditorsAsync(doc) || ActiveDocument != doc ||
+            doc.IsBusy || doc.Document.Session.ChangeStamp != snapshot) return;
+        int reviewPage = preview?.PageNumber ?? 1;
+        if (plan.Enhance?.Pages is { Count: > 0 } chosen && !chosen.Contains(reviewPage - 1))
+            reviewPage = chosen[0] + 1;
 
         doc.IsBusy = true;
         var pages = Math.Max(1, doc.PageCount);
@@ -1257,7 +1388,8 @@ public sealed partial class MainViewModel : ObservableObject
         {
             var result = await _services.Tools.ProcessInPlaceAsync(
                 doc.Document, plan, NexusPdf.Infrastructure.AppPaths.ProcessedFolder,
-                progress, ct);
+                progress, ct, (before, after, token) => QualityReview.ReviewAsync(
+                    _services.Engine, before, after, reviewPage, () => OwnerWindow, token));
 
             // Документ переехал на обработанный источник: список страниц,
             // миниатюры и растровый кэш смотрят на прежний файл и обязаны
@@ -1431,10 +1563,18 @@ public sealed partial class MainViewModel : ObservableObject
                 return;
             }
 
+            using var output = OutputReservation.TryAcquire(OwnerWindow, dialog.FileName);
+            if (output == null) return;
             doc.IsBusy = true;
             doc.StatusText = Loc.Get("LayersApplying");
-            await doc.Document.PrimaryHandle.SaveWithLayerVisibilityAsync(
-                choice, dialog.FileName, CancellationToken.None);
+            await SafeFileReplace.WriteAndReplaceAsync(dialog.FileName,
+                tmp => doc.Document.PrimaryHandle.SaveWithLayerVisibilityAsync(choice, tmp, CancellationToken.None),
+                async tmp =>
+                {
+                    await using var check = await _services.Engine.OpenAsync(tmp, doc.Document.Password, CancellationToken.None);
+                    if (check.Info.PageCount != doc.Document.PrimaryHandle.Info.PageCount)
+                        throw new InvalidDataException();
+                }, keepBackup: false, CancellationToken.None);
             doc.StatusText = Loc.F("LayersSaved", Path.GetFileName(dialog.FileName));
             Log.Information("Копия со слоями сохранена: {Path}", dialog.FileName);
         }
@@ -1512,16 +1652,23 @@ public sealed partial class MainViewModel : ObservableObject
     /// текст там есть, но он невидимый слой поверх скана. Сказать «текста нет»
     /// было бы прямой неправдой — текст как раз есть, он просто другого рода.
     /// </summary>
-    private void ExplainNothingToEdit(DocumentViewModel doc, PageViewModel page, bool hiddenText)
+    private async void ExplainNothingToEdit(DocumentViewModel doc, PageViewModel page, bool hiddenText)
     {
-        if (hiddenText || HasSearchOnlyOcrLayer(doc, page))
+        if (doc.IsBusy || !Documents.Contains(doc) || !doc.Pages.Contains(page)) return;
+        var draft = HasSearchOnlyOcrLayer(doc, page);
+        if (hiddenText && !draft)
+        {
+            InfoDialog.Show(OwnerWindow, Loc.Get("TextEditTitle"), Loc.Get("OcrExistingText"));
+            return;
+        }
+        if (draft)
         {
             if (ConfirmDialog.Ask(OwnerWindow, Loc.Get("TextEditTitle"),
                     Loc.Get("TextEditOcrSearchOnly"),
                     Loc.Get("TextEditOcrSearchOnlyHint"),
                     Loc.Get("TextEditOcrRecognizeAgain")))
             {
-                OcrDialog.Run(OwnerWindow, _services, doc, preferEditable: true);
+                await RunRecognitionAsync(doc, page.LogicalIndex);
             }
             else
             {
@@ -1650,7 +1797,11 @@ public sealed partial class MainViewModel : ObservableObject
             ActiveToolGroup = ToolGroup.None;
     }
 
-    partial void OnActiveDocumentChanged(DocumentViewModel? value) => SyncRailWithDocument(value);
+    partial void OnActiveDocumentChanged(DocumentViewModel? value)
+    {
+        SyncRailWithDocument(value);
+        if (value != null) SyncComments(value);
+    }
 
     // Переключились на другую вкладку — ввод в блоке прежней закончен.
     partial void OnActiveDocumentChanging(DocumentViewModel? oldValue, DocumentViewModel? newValue) =>
@@ -1859,7 +2010,9 @@ public sealed partial class MainViewModel : ObservableObject
             if (doc == null) return;
 
             doc.IsOrganizeMode = profile.Organize;
+            if (profile.CommentsPanel) _dock = "Comments";
             doc.IsCommentsVisible = profile.CommentsPanel;
+            Panels = Panels.With(NexusPdf.Ux.UiPanel.Comments, doc.IsCommentsVisible);
             // Оглавление показывается только если оно у документа есть: пустая
             // вкладка вместо миниатюр была бы хуже, чем миниатюры.
             doc.IsOutlineVisible = profile.Outline && doc.HasBookmarks;
@@ -1901,11 +2054,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     public IReadOnlyList<DrawSwatch> DrawPalette { get; } = new[]
     {
-        new DrawSwatch("Красный", "FFE02424"),
-        new DrawSwatch("Синий", "FF2563EB"),
-        new DrawSwatch("Зелёный", "FF16A34A"),
-        new DrawSwatch("Оранжевый", "FFF59E0B"),
-        new DrawSwatch("Чёрный", "FF111827"),
+        new DrawSwatch(Loc.Get("DrawColorRed"), "FFE02424"),
+        new DrawSwatch(Loc.Get("DrawColorBlue"), "FF2563EB"),
+        new DrawSwatch(Loc.Get("DrawColorGreen"), "FF16A34A"),
+        new DrawSwatch(Loc.Get("DrawColorOrange"), "FFF59E0B"),
+        new DrawSwatch(Loc.Get("DrawColorBlack"), "FF111827"),
     };
 
     [RelayCommand]
@@ -2290,6 +2443,8 @@ public sealed partial class MainViewModel : ObservableObject
             DefaultExt = ".docx",
         };
         if (dialog.ShowDialog(OwnerWindow) != true) return;
+        using var output = OutputReservation.TryAcquire(OwnerWindow, dialog.FileName);
+        if (output == null || !await CommitEditorsAsync(doc)) return;
 
         doc.IsBusy = true;
         try
@@ -2360,18 +2515,24 @@ public sealed partial class MainViewModel : ObservableObject
             DefaultExt = ".xlsx",
         };
         if (dialog.ShowDialog(OwnerWindow) != true) return;
+        using var output = OutputReservation.TryAcquire(OwnerWindow, dialog.FileName);
+        if (output == null || !await CommitEditorsAsync(doc)) return;
 
         doc.IsBusy = true;
         try
         {
             var token = doc.Busy.Start(Loc.Get("ExportExcelTitle"), canCancel: true, determinate: true);
+            var options = new ExcelExportOptions(DecimalIsComma: request.DecimalIsComma, KeepLinks: request.KeepLinks);
+            var dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            ExcelExportOptions Review(IReadOnlyList<ExcelColumnReview> columns) => dispatcher.Invoke(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                var formats = ExcelReviewDialog.Choose(OwnerWindow, columns);
+                if (formats == null) throw new OperationCanceledException();
+                return options with { ColumnFormats = formats };
+            });
             var summary = await _services.Convert.ExportToExcelAsync(
-                doc.Document, dialog.FileName, request.Pages,
-                // Запятая как десятичный разделитель — по языку интерфейса:
-                // однозначно определить «1,234» из самой строки невозможно.
-                new ExcelExportOptions(
-                    DecimalIsComma: Loc.CurrentLanguage != "en",
-                    KeepLinks: request.KeepLinks),
+                doc.Document, dialog.FileName, request.Pages, options,
                 new PageAnalysisOptions(
                     DetectWhitespaceTables: request.DetectTables,
                     RecognizeScans: request.RecognizeScans),
@@ -2380,13 +2541,15 @@ public sealed partial class MainViewModel : ObservableObject
                     doc.Busy.Report(p.Total > 0 ? (double)p.Done / p.Total : 0,
                         Loc.F("ExportExcelProgress", p.Done, p.Total));
                 }),
-                token);
+                token, review: request.ReviewNumbers ? Review : null);
 
             doc.StatusText = Loc.F("ExportExcelDone", summary.Sheets, summary.Tables,
                 summary.RulingTables, summary.GuessedTables, summary.Links);
             if (summary.GuessedTables > 0)
                 doc.StatusText += " — " + Loc.F("ExportExcelGuessHint", summary.GuessedTables);
             doc.StatusText += ScanNote(summary.ScannedPages, summary.RecognizedPages);
+            if (summary.AmbiguousCells > 0)
+                doc.StatusText += " · " + Loc.F("ExcelAmbiguous", summary.AmbiguousCells, summary.PreservedCells);
             Log.Information("Экспорт в Excel: {File}, таблиц {Tables}", dialog.FileName, summary.Tables);
         }
         catch (OperationCanceledException)
@@ -2417,12 +2580,16 @@ public sealed partial class MainViewModel : ObservableObject
             DefaultExt = ".txt",
         };
         if (dialog.ShowDialog(OwnerWindow) != true) return;
+        using var output = OutputReservation.TryAcquire(OwnerWindow, dialog.FileName);
+        if (output == null || !await CommitEditorsAsync(doc)) return;
         doc.IsBusy = true;
         try
         {
             var text = await _services.Convert.ExtractTextAsync(
                 doc.Document, doc.Busy.Start(Loc.Get("ExtractTextMenu")));
-            await File.WriteAllTextAsync(dialog.FileName, text, System.Text.Encoding.UTF8);
+            await SafeFileReplace.WriteAndReplaceAsync(dialog.FileName,
+                tmp => File.WriteAllTextAsync(tmp, text, System.Text.Encoding.UTF8),
+                _ => Task.CompletedTask, keepBackup: false, CancellationToken.None);
             doc.StatusText = Loc.F("ExtractTextDone", Path.GetFileName(dialog.FileName));
         }
         catch (OperationCanceledException)
@@ -2541,19 +2708,8 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Цель записи не должна быть открыта ни в одной вкладке НИ ОДНОГО окна приложения.</summary>
-    private bool RejectIfTargetOpenAnywhere(string targetPath)
-    {
-        var full = Path.GetFullPath(targetPath);
-        var isOpen = WindowManager.AllViewModels()
-            .SelectMany(vm => vm.Documents)
-            .SelectMany(d => d.Document.Handles.Values)
-            .Any(h => string.Equals(Path.GetFullPath(h.FilePath), full, StringComparison.OrdinalIgnoreCase));
-        if (isOpen)
-            ErrorDialog.Show(OwnerWindow, Loc.Get("ErrorTitle"), Loc.Get("ConvertTargetIsOpen"), "");
-        return isOpen;
-    }
-
-    // ----- Печать и инструменты qpdf -----
+    private bool RejectIfTargetOpenAnywhere(string targetPath) =>
+        OutputReservation.Reject(OwnerWindow, targetPath);
 
     [RelayCommand]
     private void PrintActive()
@@ -2579,7 +2735,8 @@ public sealed partial class MainViewModel : ObservableObject
             DefaultExt = ".pdf",
         };
         if (dialog.ShowDialog(OwnerWindow) != true) return;
-        if (RejectIfTargetOpenElsewhere(doc, dialog.FileName)) return;
+        using var output = OutputReservation.TryAcquire(OwnerWindow, dialog.FileName);
+        if (output == null || !await CommitEditorsAsync(doc)) return;
 
         doc.IsBusy = true;
         doc.StatusText = Loc.Get("SavingStatus");
@@ -2606,65 +2763,86 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ----- Вкладки и окна -----
 
+    private bool _closingDocuments;
+    internal bool ClosingWindow { get; private set; }
+
     [RelayCommand]
     private async Task CloseTab(DocumentViewModel? doc)
     {
-        doc ??= ActiveDocument;
-        if (doc == null) return;
-        if (doc.IsBusy) return; // нельзя закрывать документ под печатью/сохранением
-
-        if (doc.IsDirty)
-        {
-            var choice = UnsavedChangesDialog.ShowForSingle(OwnerWindow, doc);
-            if (choice == UnsavedChangesResult.Cancel) return;
-            if (choice == UnsavedChangesResult.Save)
-            {
-                await SaveCoreAsync(doc, doc.FilePath ?? throw new InvalidOperationException());
-                if (doc.IsDirty) return; // сохранение не удалось — не закрываем
-            }
-        }
-
-        DiscardSnapshots(doc);
-        Documents.Remove(doc);
-        ActiveDocument = Documents.LastOrDefault();
-        OnPropertyChanged(nameof(HasDocuments));
-        OnPropertyChanged(nameof(ShowStartScreen));
-        OnPropertyChanged(nameof(IsOpeningFiles));
-        await doc.DisposeAsync();
-        UpdateSessionSnapshot();
+        if ((doc ?? ActiveDocument) is { } selected)
+            await CloseDocumentsAsync([selected], closingWindow: false);
     }
 
-    /// <summary>Попытка закрыть все вкладки окна (при закрытии окна). false — пользователь отменил.</summary>
-    public async Task<bool> TryCloseAllAsync()
-    {
-        if (Documents.Any(d => d.IsBusy) || _convertBusy)
-            return false; // печать, сохранение или конвертация ещё идут
+    public Task<bool> TryCloseAllAsync() =>
+        CloseDocumentsAsync(Documents.ToList(), closingWindow: true);
 
-        var dirty = Documents.Where(d => d.IsDirty).ToList();
-        if (dirty.Count > 0)
+    private async Task<bool> CloseDocumentsAsync(IReadOnlyList<DocumentViewModel> targets, bool closingWindow)
+    {
+        if (_closingDocuments || ClosingWindow || targets.Any(d => d.IsBusy || _pendingSaves.Contains(d) || !Documents.Contains(d)) ||
+            closingWindow && (_convertBusy || PendingOpens > 0 || RestoreSessionCommand.IsRunning || WorkspaceBusy))
+            return false;
+
+        _closingDocuments = true;
+        try
         {
-            var (result, toSave) = UnsavedChangesDialog.ShowForMany(OwnerWindow, dirty);
-            if (result == UnsavedChangesResult.Cancel)
-                return false;
-            if (result == UnsavedChangesResult.Save)
+            // Commit the live editors before checking IsDirty, including a first, still-focused edit.
+            foreach (var doc in targets)
+                if (!await CommitEditorsAsync(doc)) return false;
+
+            var revisions = targets.ToDictionary(d => d, d => d.SnapshotRevision);
+            var dirty = targets.Where(HasChanges).ToList();
+            var saved = new HashSet<DocumentViewModel>();
+            if (dirty.Count > 0)
             {
-                foreach (var doc in toSave)
+                var (result, toSave) = UnsavedChangesDialog.ShowForMany(OwnerWindow, dirty);
+                if (result == UnsavedChangesResult.Cancel) return false;
+                if (result == UnsavedChangesResult.Save)
                 {
-                    if (doc.FilePath is { } path)
-                        await SaveCoreAsync(doc, path);
-                    if (doc.IsDirty)
-                        return false; // сохранение сорвалось — отменяем закрытие
+                    foreach (var doc in toSave)
+                    {
+                        if (doc.SnapshotRevision != revisions[doc] ||
+                            !await SaveCoreAsync(doc, doc.FilePath)) return false;
+                        saved.Add(doc);
+                        revisions[doc] = doc.SnapshotRevision;
+                    }
                 }
             }
-        }
 
-        foreach (var doc in Documents.ToList())
-        {
-            DiscardSnapshots(doc);
-            Documents.Remove(doc);
-            await doc.DisposeAsync();
+            // A save can yield to another window. Never close newly opened tabs or edits
+            // made after the user selected which revisions to discard.
+            if (closingWindow && (PendingOpens > 0 || Documents.Count != targets.Count ||
+                                  _convertBusy || WorkspaceBusy)) return false;
+            foreach (var doc in targets)
+            {
+                if (doc.IsBusy || !Documents.Contains(doc) || doc.ActiveTextEdit != null ||
+                    PendingInlineEdits.HasPending(doc) || doc.SnapshotRevision != revisions[doc] ||
+                    HasChanges(doc) && (saved.Contains(doc) || !dirty.Contains(doc))) return false;
+            }
+
+            if (closingWindow)
+            {
+                SnapshotBeforeExit();
+                ClosingWindow = true;
+            }
+            foreach (var doc in targets)
+            {
+                if (!saved.Contains(doc)) DiscardSnapshots(doc);
+                Documents.Remove(doc);
+            }
+            if (ActiveDocument == null || targets.Contains(ActiveDocument))
+                ActiveDocument = Documents.LastOrDefault();
+            OnPropertyChanged(nameof(HasDocuments));
+            OnPropertyChanged(nameof(ShowStartScreen));
+            OnPropertyChanged(nameof(IsOpeningFiles));
+            if (!closingWindow) UpdateSessionSnapshot();
+            foreach (var doc in targets)
+            {
+                try { await doc.DisposeAsync(); }
+                catch (Exception ex) { Log.Warning(ex, "Could not release closed PDF"); }
+            }
+            return true;
         }
-        return true;
+        finally { _closingDocuments = false; }
     }
 
     [RelayCommand]
@@ -2674,7 +2852,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void DetachTab(DocumentViewModel? doc)
     {
         doc ??= ActiveDocument;
-        if (doc == null || Documents.Count == 0) return;
+        if (doc == null || doc.IsBusy || _closingDocuments || ClosingWindow || Documents.Count == 0) return;
         Documents.Remove(doc);
         ActiveDocument = Documents.LastOrDefault();
         OnPropertyChanged(nameof(HasDocuments));

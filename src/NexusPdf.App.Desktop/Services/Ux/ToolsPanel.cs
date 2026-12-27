@@ -140,7 +140,15 @@ public sealed partial class ToolsPanel : ObservableObject, IDropTarget
             ToolsLayout.FromSetting(savedLayout), id => hub.Registry.Find(id) != null);
 
         Groups = new ObservableCollection<ToolGroup>(layout.Select(g => Build(g.TitleKey, g.Commands)));
+        AddRemainingCommands();
         BuildRecentGroup();
+    }
+
+    private void AddRemainingCommands()
+    {
+        var shown = Groups.SelectMany(g => g.Items).Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
+        var remaining = _hub.Registry.All.Where(c => !shown.Contains(c.Id)).Select(c => c.Id).ToList();
+        if (remaining.Count != 0) Groups.Add(Build("V4Extra", remaining));
     }
 
     private ToolGroup Build(string key, IEnumerable<string> commands)
@@ -239,6 +247,7 @@ public sealed partial class ToolsPanel : ObservableObject, IDropTarget
         _recentGroup = null;
         foreach (var group in layout)
             Groups.Add(Build(group.TitleKey, group.Commands));
+        AddRemainingCommands();
         BuildRecentGroup();
         SaveLayout();
     }
@@ -255,7 +264,7 @@ public sealed partial class ToolsPanel : ObservableObject, IDropTarget
     /// </summary>
     public void MoveGroup(ToolGroup group, int insertIndex)
     {
-        if (ReferenceEquals(group, _recentGroup)) return;
+        if (ReferenceEquals(group, _recentGroup) || group.Key == "V4Extra") return;
 
         var from = Groups.IndexOf(group);
         if (from < 0) return;
@@ -298,7 +307,7 @@ public sealed partial class ToolsPanel : ObservableObject, IDropTarget
 
         var sourceGroup = Groups.FirstOrDefault(g => g.Items.Contains(item));
         // «Недавнее» — зеркало, а не раскладка: тащить из него и в него нечего.
-        if (sourceGroup == null || ReferenceEquals(sourceGroup, _recentGroup) ||
+        if (sourceGroup == null || sourceGroup.Key == "V4Extra" || Groups.Any(g => g.Key == "V4Extra" && ReferenceEquals(g.Items, target)) || ReferenceEquals(sourceGroup, _recentGroup) ||
             ReferenceEquals(target, _recentGroup?.Items))
             return;
         var source = sourceGroup.Items;

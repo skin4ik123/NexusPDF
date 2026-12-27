@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Collections.Specialized;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Controls;
 using System.Windows.Media;
 using NexusPdf.App.Desktop.ViewModels;
 
@@ -32,6 +33,17 @@ public partial class MainWindow : Window
         DataContext = viewModel;
         viewModel.OwnerWindow = this;
         InitializeComponent();
+        SizeChanged += (_, _) => ViewModel.UpdateDock(ActualWidth);
+        QuickPanelScroll.ScrollChanged += (_, _) =>
+        {
+            bool show = QuickPanelScroll.ScrollableWidth > .5 &&
+                !ShowResponsiveQuickPanelLabels && ViewModel.ShowQuickPanel;
+            if (!show && MoreQuick.IsVisible && !ShowResponsiveQuickPanelLabels && ViewModel.ShowQuickPanel
+                && QuickPanelScroll.ExtentWidth > QuickPanelScroll.ViewportWidth - 2) return;
+            MoreQuick.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        };
+        DocTabs.SelectionChanged += (_, _) => Dispatcher.BeginInvoke(new Action(() =>
+            (DocTabs.ItemContainerGenerator.ContainerFromItem(DocTabs.SelectedItem ?? this) as TabItem)?.BringIntoView()));
         PreviewKeyDown += OnPreviewKeyDown;
         FitToWorkArea();
         // Реестр команд проверяет себя в конструкторе: команда без обработчика
@@ -110,19 +122,13 @@ public partial class MainWindow : Window
     private void UpdateCommandSearchWidth()
     {
         if (TopBar.ActualWidth <= 0) return;
-        var side = Math.Max(ViewModel.ShowQuickPanel ? QuickPanelIconWidth() : 0, TopBarEnd.DesiredSize.Width);
-        var margin = CommandSearch.Margin.Left + CommandSearch.Margin.Right;
-        var width = Math.Min(Math.Clamp(TopBar.ActualWidth * 0.25, 220, 340), TopBar.ActualWidth - 2 * side - margin);
-        var compact = width < 200;
+        var spare = TopBar.ActualWidth - TopBarEnd.DesiredSize.Width
+            - (ViewModel.ShowQuickPanel ? QuickPanelIconWidth() : 0)
+            - CommandSearch.Margin.Left - CommandSearch.Margin.Right;
+        var width = Math.Min(Math.Clamp(TopBar.ActualWidth * .175, 190, 280), spare);
+        bool compact = width < 170;
         CommandSearch.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         CommandSearchCompact.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
-        // Значку центр не нужен: он встаёт к служебным кнопкам справа, а вся
-        // остальная ширина достаётся быстрой панели. При равных боковых
-        // колонках на самом узком окне Windows панели не хватало пары точек —
-        // правая колонка держала пустое место (рамка окна там шире, чем в Wine).
-        var end = TopBar.ColumnDefinitions[2];
-        if (compact != end.Width.IsAuto)
-            end.Width = compact ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
         if (!compact)
             CommandSearch.Width = Math.Floor(width);
     }
@@ -262,6 +268,16 @@ public partial class MainWindow : Window
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        // A focused TabControl or form must not consume the document navigation gesture.
+        if (e.Key == Key.Tab && (Keyboard.Modifiers == ModifierKeys.Control ||
+            Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)) && ViewModel.Documents.Count > 1)
+        {
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) ViewModel.PreviousTabCommand.Execute(null);
+            else ViewModel.NextTabCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+
         // Палитра команд: единственный способ найти команду, не зная, в какой
         // она вкладке. Ctrl+K перехватывается до полей ввода намеренно.
         if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)
@@ -308,9 +324,6 @@ public partial class MainWindow : Window
             ViewModel.ShowWorkspaceCommand.Execute(null);
             return;
         }
-        // Снимок открытых файлов ДО закрытия вкладок — иначе «восстановить
-        // прошлую сессию» после чистого выхода всегда видела бы пустой список.
-        ViewModel.SnapshotBeforeExit();
         if (await ViewModel.TryCloseAllAsync())
         {
             _forceClose = true;
@@ -454,6 +467,46 @@ public partial class MainWindow : Window
         _ = ViewModel.DropPagesOnDocumentAsync(target, dragged.Source, dragged.Indices);
     }
 
+    private void OnStartAreaClick(object sender, MouseButtonEventArgs e)
+    {
+        // ButtonBase already handles its own click, including Restore.
+        if (!e.Handled && e.ClickCount == 1 && ViewModel.OpenCommand.CanExecute(null))
+        {
+            e.Handled = true;
+            ViewModel.OpenCommand.Execute(null);
+        }
+    }
+
+    private void OnTabWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (DocTabs.Template.FindName("HeaderScroll", DocTabs) is not ScrollViewer { ScrollableWidth: > 0 } strip) return;
+        strip.ScrollToHorizontalOffset(strip.HorizontalOffset - e.Delta);
+        e.Handled = true;
+    }
+
+    private void OnChooseTab(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = TabPicker, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var document in ViewModel.Documents)
+        {
+            var item = new MenuItem
+            {
+                Header = new TextBlock { Text = (document.IsDirty ? "●  " : "") + document.Title,
+                    MaxWidth = 420, TextTrimming = TextTrimming.CharacterEllipsis },
+                ToolTip = document.FilePath,
+                IsCheckable = true,
+                IsChecked = ReferenceEquals(document, ViewModel.ActiveDocument),
+            };
+            System.Windows.Automation.AutomationProperties.SetName(item, document.AccessibleName);
+            item.Click += (_, _) =>
+            {
+                if (ViewModel.Documents.Contains(document)) ViewModel.ActiveDocument = document;
+            };
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
+
     private void OnTabRightClick(object sender, MouseButtonEventArgs e)
     {
         DocumentViewModel? document = null;
@@ -487,6 +540,24 @@ public partial class MainWindow : Window
     /// команд и отметки панелей зависят от того, что происходит сейчас, а не
     /// от того, что было при запуске.
     /// </summary>
+    private void OnTwin(object sender, RoutedEventArgs e) => ViewModel.ToggleTwin();
+
+    private void OnCycleTheme(object sender, RoutedEventArgs e) =>
+        ViewModel.SetThemeCommand.Execute(ViewModel.CurrentTheme == "dark" ? "light" : "dark");
+
+    private void OnOverflow(object sender, RoutedEventArgs e)
+    {
+        var list = new ContextMenu { PlacementTarget = MoreQuick };
+        foreach (var item in ViewModel.QuickPanel.Items)
+        {
+            if (item.IsSeparator) { list.Items.Add(new Separator()); continue; }
+            var entry = new MenuItem { Header = item.Title, Command = item.Invoke, ToolTip = item.Tooltip };
+            ToolTipService.SetShowOnDisabled(entry, true);
+            list.Items.Add(entry);
+        }
+        list.IsOpen = true;
+    }
+
     private void OnMenuButtonClick(object sender, RoutedEventArgs e)
     {
         var menu = AppMenuFactory.Build(ViewModel);

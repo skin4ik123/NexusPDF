@@ -26,7 +26,7 @@ public static class CellValueParser
     private static readonly string[] DateFormats =
     {
         "dd.MM.yyyy", "d.M.yyyy", "dd.MM.yy", "dd/MM/yyyy", "d/M/yyyy",
-        "yyyy-MM-dd", "dd-MM-yyyy", "MM/dd/yyyy",
+        "yyyy-MM-dd", "dd-MM-yyyy", "M/d/yyyy",
     };
 
     private static readonly char[] GroupChars = { ' ', ' ', ' ', '\'' };
@@ -37,12 +37,16 @@ public static class CellValueParser
     };
 
     /// <summary>
-    /// <paramref name="decimalIsComma"/> решает спор «1,234»: в русской записи
-    /// это 1.234, в английской — 1234. Однозначно из самой строки это не
-    /// следует, поэтому решает язык, а не догадка.
+    /// <paramref name="decimalIsComma"/> решает спор «1,234»: при выборе запятой
+    /// это 1.234, при выборе точки — 1234. Однозначно из самой строки это не
+    /// следует. Без явного выбора спорное значение остаётся исходным текстом.
     /// </summary>
-    public static ParsedValue Parse(string? text, bool decimalIsComma)
+    public static ParsedValue Parse(string? text, bool? decimalIsComma = null) =>
+        Parse(text, decimalIsComma, out _);
+
+    public static ParsedValue Parse(string? text, bool? decimalIsComma, out bool ambiguous)
     {
+        ambiguous = false;
         var value = (text ?? string.Empty).Trim();
         if (value.Length == 0) return ParsedValue.AsText(value);
 
@@ -79,7 +83,7 @@ public static class CellValueParser
             }
         }
 
-        if (!TryParseNumber(body, decimalIsComma, out var number))
+        if (!TryParseNumber(body, decimalIsComma, out var number, out ambiguous))
             return ParsedValue.AsText(value);
 
         return kind switch
@@ -90,8 +94,9 @@ public static class CellValueParser
         };
     }
 
-    private static bool TryParseNumber(string body, bool decimalIsComma, out double number)
+    private static bool TryParseNumber(string body, bool? decimalIsComma, out double number, out bool ambiguous)
     {
+        ambiguous = false;
         number = 0;
         if (body.Length == 0) return false;
 
@@ -109,58 +114,57 @@ public static class CellValueParser
         }
         if (body.Length == 0) return false;
 
-        var cleaned = new string(body.Where(c => !GroupChars.Contains(c)).ToArray());
-        if (cleaned.Length == 0) return false;
-        if (!cleaned.All(c => char.IsAsciiDigit(c) || c == '.' || c == ',')) return false;
-        if (!cleaned.Any(char.IsAsciiDigit)) return false;
-
-        // Ведущий ноль — признак кода, а не количества: «007» и «0123» должны
-        // остаться как есть.
-        var digitsOnly = new string(cleaned.Where(char.IsAsciiDigit).ToArray());
-        if (digitsOnly.Length > MaxDigits) return false;
-        if (cleaned.Length > 1 && cleaned[0] == '0' && char.IsAsciiDigit(cleaned[1])) return false;
-
-        var dot = cleaned.LastIndexOf('.');
-        var comma = cleaned.LastIndexOf(',');
-        int decimalAt;
-
-        if (dot >= 0 && comma >= 0)
+        // Проверяем группы до удаления пробелов. «12 34» и «1,2,3» не
+        // должны тихо превратиться в 1234 и 123.
+        var dot = body.LastIndexOf('.');
+        var comma = body.LastIndexOf(',');
+        var decimalAt = Math.Max(dot, comma);
+        var candidate = false;
+        if (decimalAt >= 0 && (dot < 0 || comma < 0))
         {
-            // Есть оба разделителя — десятичным может быть только последний.
-            decimalAt = Math.Max(dot, comma);
-        }
-        else if (dot < 0 && comma < 0)
-        {
-            decimalAt = -1;
-        }
-        else
-        {
-            var only = dot >= 0 ? '.' : ',';
-            var occurrences = cleaned.Count(c => c == only);
-            if (occurrences > 1)
+            var separator = body[decimalAt];
+            if (body.IndexOf(separator) != decimalAt)
+                decimalAt = -1;
+            else if (decimalAt is >= 1 and <= 3 && body.Length - decimalAt == 4 &&
+                     body[0] != '0' && body[..decimalAt].All(char.IsAsciiDigit))
             {
-                decimalAt = -1; // повторяется — это разделитель тысяч
-            }
-            else
-            {
-                var at = dot >= 0 ? dot : comma;
-                var after = cleaned.Length - at - 1;
-                var isDecimalChar = only == (decimalIsComma ? ',' : '.');
-                // Ровно три цифры после — спорный случай, решает язык.
-                decimalAt = after == 3 && !isDecimalChar ? -1 : at;
+                candidate = true;
+                if (decimalIsComma.HasValue && (separator == ',') != decimalIsComma.Value)
+                    decimalAt = -1;
             }
         }
 
-        var integerPart = decimalAt < 0
-            ? new string(cleaned.Where(char.IsAsciiDigit).ToArray())
-            : new string(cleaned[..decimalAt].Where(char.IsAsciiDigit).ToArray());
-        var fractionPart = decimalAt < 0
-            ? string.Empty
-            : new string(cleaned[(decimalAt + 1)..].Where(char.IsAsciiDigit).ToArray());
-        if (integerPart.Length == 0 && fractionPart.Length == 0) return false;
-
-        var normalized = integerPart.Length == 0 ? "0" : integerPart;
-        if (fractionPart.Length > 0) normalized += "." + fractionPart;
+        var integer = decimalAt < 0 ? body : body[..decimalAt];
+        var fraction = decimalAt < 0 ? "" : body[(decimalAt + 1)..];
+        if (decimalAt >= 0 && (fraction.Length == 0 || !fraction.All(char.IsAsciiDigit))) return false;
+        var digits = 0;
+        var groupLength = 0;
+        var group = '\0';
+        foreach (var c in integer)
+        {
+            if (char.IsAsciiDigit(c))
+            {
+                digits++;
+                groupLength++;
+                continue;
+            }
+            if (c != ',' && c != '.' && !GroupChars.Contains(c)) return false;
+            var separator = char.IsWhiteSpace(c) ? ' ' : c;
+            if (group == '\0')
+            {
+                if (groupLength is < 1 or > 3) return false;
+                group = separator;
+            }
+            else if (group != separator || groupLength != 3) return false;
+            groupLength = 0;
+        }
+        if (group != '\0' && groupLength != 3) return false;
+        if (digits + fraction.Length > MaxDigits || digits > 1 && integer[0] == '0') return false;
+        ambiguous = candidate;
+        if (candidate && !decimalIsComma.HasValue) return false;
+        var normalized = digits == 0 ? "0" : group == '\0' ? integer
+            : new string(integer.Where(char.IsAsciiDigit).ToArray());
+        if (fraction.Length > 0) normalized += "." + fraction;
 
         if (!double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out number))
             return false;
@@ -174,12 +178,17 @@ public static class CellValueParser
         if (value.Length is < 6 or > 10) return false;
         if (!value.Any(char.IsAsciiDigit)) return false;
 
+        // Если и 3 апреля, и 4 марта допустимы, сохраняем исходную запись.
+        // Excel трактует ранние даты особым образом, их тоже оставляем текстом.
+        var found = false;
         foreach (var format in DateFormats)
         {
-            if (DateTime.TryParseExact(value, format, CultureInfo.InvariantCulture,
-                    DateTimeStyles.None, out date))
-                return true;
+            if (!DateTime.TryParseExact(value, format, CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out var parsed)) continue;
+            if (parsed < new DateTime(1900, 3, 1) || found && parsed != date) return false;
+            date = parsed;
+            found = true;
         }
-        return false;
+        return found;
     }
 }

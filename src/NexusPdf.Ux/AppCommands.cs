@@ -18,6 +18,18 @@ public static class AppCommands
 
     public static IEnumerable<CommandDescriptor> All()
     {
+        yield return new CommandDescriptor
+        {
+            Id = CommandIds.CheckCopy, TitleKey = "V4CheckCopy", Glyph = Icons.DocumentProperties,
+            Category = CommandCategory.File, Group = MenuGroup.Properties, Danger = CommandDanger.Safe,
+            OpensDialog = true, Keywords = ["контроль", "проверить перед отправкой", "preflight", "перевірити копію"]
+        };
+        yield return new CommandDescriptor
+        {
+            Id = CommandIds.SideBySide, TitleKey = "V4CompareView", Glyph = Icons.FitPage,
+            Category = CommandCategory.View, Group = MenuGroup.Quick, Danger = CommandDanger.Safe,
+            Unavailable = NeedsDocument, Keywords = ["два окна", "разделить вид", "split view", "дві сторінки"]
+        };
         // ---------- Файл ----------
         yield return new CommandDescriptor
         {
@@ -78,7 +90,7 @@ public static class AppCommands
             Id = CommandIds.Copy, TitleKey = "UxCopy", Glyph = Icons.Copy,
             Category = CommandCategory.Edit, Group = MenuGroup.Clipboard,
             Danger = CommandDanger.Safe, Shortcut = "Ctrl+C",
-            Keywords = new[] { "копировать", "copy", "буфер обмена" },
+            Keywords = new[] { "копировать", "copy", "копировать текст", "copy text", "копіювати текст", "буфер обмена" },
             Unavailable = c => !c.HasTextSelection ? "UxNoTextSelection" : null,
         };
         yield return new CommandDescriptor
@@ -174,7 +186,7 @@ public static class AppCommands
             Id = CommandIds.DeletePages, TitleKey = "DeletePages", Glyph = Icons.DeletePages,
             Category = CommandCategory.Pages, Group = MenuGroup.Dangerous,
             SupportsMultiSelection = true,
-            Keywords = new[] { "удалить страницы", "убрать страницы", "delete pages" },
+            Keywords = new[] { "удалить страницу", "удалить страницы", "delete page", "видалити сторінку", "видалити сторінки", "убрать страницы", "delete pages" },
             Unavailable = c => NeedsEditableDocument(c)
                 ?? (c.PageCount > 0 && c.PageCount <= Math.Max(c.SelectedCount, 1)
                     ? "UxCannotDeleteAllPages" : null),
@@ -226,8 +238,23 @@ public static class AppCommands
             new[] { "добавить текст", "надпись", "текстовый блок", "add text", "text box" });
         yield return Content(CommandIds.InsertImage, "InsertImageMenu", Icons.InsertImage, true,
             new[] { "вставить изображение", "картинка", "фото", "insert image" });
+        yield return new CommandDescriptor
+        {
+            Id = CommandIds.AdjustImage, TitleKey = "IxAdjust", DescriptionKey = "IxAdjustHint",
+            Glyph = Icons.Layers, Category = CommandCategory.Content, Group = MenuGroup.Primary, OpensDialog = true,
+            Keywords = ["убрать фон", "удалить фон", "remove background", "прибрати фон", "прозрачность",
+                "прозорість", "opacity", "layer", "за текстом", "под текст", "фон подписи"],
+            Unavailable = NeedsImage,
+        };
+        yield return new CommandDescriptor
+        {
+            Id = CommandIds.RepeatImage, TitleKey = "IxRepeat", DescriptionKey = "IxRepeatHelp",
+            Glyph = Icons.DuplicatePages, Category = CommandCategory.Content, Group = MenuGroup.Primary, OpensDialog = true,
+            Keywords = ["повторить подпись", "повторити підпис", "repeat signature", "repeat image", "на всех страницах"],
+            Unavailable = c => NeedsImage(c) ?? (c.PageCount < 2 ? "IxRepeatMore" : null),
+        };
         yield return Content(CommandIds.InsertSignatureImage, "InsertSignatureMenu", Icons.InsertSignature, true,
-            new[] { "подпись картинкой", "факсимиле", "вставить подпись" });
+            new[] { "подпись", "signature", "sign", "підпис", "убрать фон", "удалить фон", "remove background", "прибрати фон", "прозрачность", "прозорість", "подпись картинкой", "факсимиле", "вставить подпись" });
         yield return new CommandDescriptor
         {
             Id = CommandIds.EditText, TitleKey = "UxEditText", DescriptionKey = "TextEditTool", Glyph = Icons.EditText, Category = CommandCategory.Content, Group = MenuGroup.Primary,
@@ -317,7 +344,7 @@ public static class AppCommands
             Id = CommandIds.ToggleFormMode, TitleKey = "FormMode", DescriptionKey = "FormHint", Glyph = Icons.FormFill, Category = CommandCategory.Forms, Group = MenuGroup.Primary,
             Danger = CommandDanger.Safe,
             Keywords = new[] { "формы", "заполнить", "анкета", "forms" },
-            Unavailable = NeedsDocument,
+            Unavailable = c => NeedsDocument(c) ?? (c.SupportsForms ? null : "V4NoForm"),
         };
 
         // ---------- Защита ----------
@@ -341,7 +368,7 @@ public static class AppCommands
             Id = CommandIds.SignWithCertificate, TitleKey = "SignMenu", Glyph = Icons.Sign,
             Category = CommandCategory.Security, Group = MenuGroup.Special,
             Danger = CommandDanger.Safe, OpensDialog = true,
-            Keywords = new[] { "подписать", "подпись", "сертификат", "sign" },
+            Keywords = new[] { "подписать", "цифровая подпись", "сертификат", "digital signature", "sign digitally", "цифровий підпис" },
             Unavailable = NeedsDocument,
         };
         yield return new CommandDescriptor
@@ -390,7 +417,7 @@ public static class AppCommands
             Id = CommandIds.Print, TitleKey = "Print", DescriptionKey = "PrintTooltip", Glyph = Icons.Print,
             Category = CommandCategory.Print, Group = MenuGroup.Primary,
             Danger = CommandDanger.Safe, Shortcut = "Ctrl+P", OpensDialog = true,
-            Keywords = new[] { "печать", "распечатать", "print", "принтер" },
+            Keywords = new[] { "печать", "распечатать", "print", "роздрукувати", "друк", "копии", "копії", "копій", "copies", "число копий", "кількість копій", "number of copies", "принтер" },
             Unavailable = NeedsPrintableDocument,
         };
         yield return new CommandDescriptor
@@ -411,13 +438,13 @@ public static class AppCommands
 
         // ---------- Преобразование ----------
         yield return Tool(CommandIds.ImproveScans, "IxImprove", Icons.PaintImage,
-            new[] { "контраст", "качество", "резкость", "улучшить скан", "sharpen", "contrast" });
+            new[] { "контраст", "качество", "резкость", "улучшить скан", "улучшить качество", "покращити", "покращити якість", "improve quality", "sharpen", "contrast" });
         yield return Tool(CommandIds.CaptureRegion, "IxCapture", Icons.ExportImages,
-            new[] { "фрагмент", "скриншот", "выделение", "область", "распознать", "snapshot", "ocr", "png" });
+            new[] { "фрагмент", "скриншот", "выделение", "область", "распознать", "snapshot", "распознать область", "розпізнати область", "ocr area", "png" });
         yield return Tool(CommandIds.ReadingMarks, "IxMarks", Icons.Bookmark,
-            new[] { "мои закладки", "личные", "запомнить", "bookmarks", "reading" });
+            new[] { "закладки", "закладки читання", "мои закладки", "личные", "запомнить", "bookmarks", "reading" });
         yield return Tool(CommandIds.OptimizeDocument, "OptimizeDocMenu", Icons.Optimize,
-            new[] { "оптимизировать", "сжать", "уменьшить размер", "compress", "линеаризовать",
+            new[] { "оптимизировать", "сжать", "стиснути", "зменшити розмір", "reduce file size", "уменьшить размер", "compress", "линеаризовать",
                     "быстрый просмотр в сети", "оптимизировать картинки",
                     "скан", "кривой скан", "выровнять наклон", "кривая страница",
                     "убрать шум", "почистить скан", "выровнять фон", "засвет", "серый фон",
@@ -539,6 +566,9 @@ public static class AppCommands
 
     private static string? NeedsEditableDocument(SelectionContext c) =>
         !c.HasDocument ? "UxNoDocument" : !c.AllowsEditing ? "UxEditForbidden" : null;
+
+    private static string? NeedsImage(SelectionContext c) =>
+        NeedsEditableDocument(c) ?? (c.HasSelectedImage || c.Kind == SelectionKind.Image ? null : "IxPickImage");
 
     private static string? NeedsPrintableDocument(SelectionContext c) =>
         !c.HasDocument ? "UxNoDocument" : !c.AllowsPrinting ? "UxPrintForbidden" : null;

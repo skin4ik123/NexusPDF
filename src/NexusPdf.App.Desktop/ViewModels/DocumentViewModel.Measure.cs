@@ -168,7 +168,8 @@ public sealed partial class DocumentViewModel
         try
         {
             var index = Math.Clamp(CurrentPageNumber - 1, 0, Pages.Count - 1);
-            var (handle, pageIndex) = await Document.ResolveTextPageAsync(index, CancellationToken.None);
+            await using var pageLease = await Document.AcquireTextPageAsync(index, CancellationToken.None);
+            var (handle, pageIndex) = pageLease;
             var text = await handle.GetPageTextAsync(pageIndex, CancellationToken.None);
             var found = MeasurementMath.FindScaleInText(text);
             if (found is not { } ratio || !IsMeasuring) return;

@@ -46,6 +46,7 @@ public sealed record SelectionContext
 {
     public static readonly SelectionContext Empty = new();
 
+    public bool SupportsForms { get; init; } = true;
     public bool HasDocument { get; init; }
     public WorkMode Mode { get; init; } = WorkMode.View;
     public SelectionKind Kind { get; init; } = SelectionKind.Nothing;
@@ -87,6 +88,7 @@ public sealed record SelectionContext
     /// выделения нет, а объект на странице выбран.
     /// </summary>
     public bool HasSelectedObject { get; init; }
+    public bool HasSelectedImage { get; init; }
 
     public bool HasMultipleSelection => SelectedCount > 1;
 

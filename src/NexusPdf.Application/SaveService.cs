@@ -16,6 +16,45 @@ public sealed record SaveResult(bool Reopened, bool SignaturesPreserved);
 public sealed class SaveService
 {
     private readonly IPdfRenderEngine _engine;
+    private sealed record SourceRevision(string Path, FileRevision Revision);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<OpenedDocument, SourceRevision>
+        SourceRevisions = new();
+
+    // A Save As round trip A → B → A must keep both original backups.
+    // A weak key releases this small per-tab set when the document is closed.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<OpenedDocument, HashSet<string>>
+        SavedBackups = new();
+
+    public static bool HasBackupFor(OpenedDocument document, string path)
+    {
+        if (!SavedBackups.TryGetValue(document, out var files)) return false;
+        var target = Path.GetFullPath(path);
+        return files.Contains(target) && File.Exists(target + ".bak");
+    }
+
+
+    public static void RememberSource(OpenedDocument document, string path, FileRevision revision) =>
+        SourceRevisions.AddOrUpdate(document, new SourceRevision(Path.GetFullPath(path), revision));
+
+    public static bool IsSourcePath(OpenedDocument document, string target) =>
+        SafeFileReplace.SamePath(document.Session.FilePath, target) ||
+        document.Handles.Values.Any(h => SafeFileReplace.SamePath(h.FilePath, target));
+
+    public static bool ChangesSignedContent(OpenedDocument document) =>
+        !KeepsPageStructure(document) ||
+        document.Session.Model.Pages.Any(p => p.OverlayList.Any(RedactionBaker.NeedsRaster));
+
+    private static bool CanAppend(IReadOnlyList<ComposedPage> composition, IPdfDocumentHandle handle) =>
+        KeepsStructureOf(composition, handle) &&
+        !RedactionBaker.HasRedactions(composition);
+
+    private static void EnsureSourceIsCurrent(OpenedDocument document, string target)
+    {
+        if (SourceRevisions.TryGetValue(document, out var source) &&
+            SafeFileReplace.SamePath(source.Path, target))
+            source.Revision.AssertUnchanged(target);
+    }
+
 
     public SaveService(IPdfRenderEngine engine) => _engine = engine;
 
@@ -27,9 +66,9 @@ public sealed class SaveService
         KeepsPageStructure(document) &&
         document.Session.Model.Pages.All(p => p.OverlayList.Count == 0);
 
-    /// <summary>Страницы на своих местах, но есть добавленные правки.</summary>
+    /// <summary>Правки можно добавить без замены исходных страниц и удаления скрытого текста.</summary>
     public static bool CanSaveDirectWithOverlays(OpenedDocument document) =>
-        KeepsPageStructure(document) &&
+        !ChangesSignedContent(document) &&
         document.Session.Model.Pages.Any(p => p.OverlayList.Count > 0);
 
     private static bool KeepsPageStructure(OpenedDocument document)
@@ -117,7 +156,10 @@ public sealed class SaveService
         try
         {
             var workingSource = baseHandle.FilePath;
-            if (baseHandle.HasUnsavedFormChanges || !document.IsHandleCurrent(baseHandle) ||
+            var externalChange = SourceRevisions.TryGetValue(document, out var revision)
+                && SafeFileReplace.SamePath(revision.Path, workingSource)
+                && revision.Revision != FileRevision.Read(workingSource);
+            if (externalChange || baseHandle.HasUnsavedFormChanges || !document.IsHandleCurrent(baseHandle) ||
                 !File.Exists(workingSource))
             {
                 snapshot = Path.Combine(Path.GetTempPath(), "NexusPDF-save-" + Guid.NewGuid().ToString("N") + ".pdf");
@@ -143,7 +185,7 @@ public sealed class SaveService
     /// Сохранение документа в файл (в свой или новый).
     ///
     /// Порядок: правки пишутся в копию файла-основы → результат проверяется
-    /// повторным открытием → подменяет цель двумя переименованиями (с откатом).
+    /// повторным открытием → атомарно заменяет цель.
     /// Открытый документ до самого конца не меняется и свой файл не
     /// отпускает: неудача на любом шаге оставляет вкладку рабочей, все правки,
     /// историю и признак несохранённости — на месте, а файл на диске — целым.
@@ -153,6 +195,10 @@ public sealed class SaveService
     {
         var fullTarget = Path.GetFullPath(targetPath);
         SafeFileReplace.ThrowIfReadOnly(fullTarget);
+        var sameTarget = SafeFileReplace.SamePath(document.Session.FilePath, fullTarget);
+        if (!sameTarget) ThrowIfTargetIsOpenSource(document, fullTarget);
+        EnsureSourceIsCurrent(document, fullTarget);
+        var expected = FileRevision.Read(fullTarget);
 
         // Поле, в котором стоит курсор, фиксируется ДО отметок: фиксация меняет
         // значения (а в гибридной XFA-форме ещё и переносит их на поля с общим
@@ -170,10 +216,18 @@ public sealed class SaveService
         foreach (var handle in document.Handles.Values)
             formStamps[handle] = handle.FormChangeStamp;
 
-        await using var baked = await document.BuildCompositionBakedAsync(_engine, ct);
-        var composition = baked.Composition;
-        if (composition.Count == 0)
+        // Проверяем именно оригинал назначения и тот же снимок страниц,
+        // который пойдёт в запись. Стирание и вымарка заменяют страницу
+        // целиком, поэтому отказываем до создания промежуточных растров.
+        var sourcePages = document.BuildComposition();
+        if (sourcePages.Count == 0)
             throw new InvalidOperationException("The document has no pages.");
+        if (sameTarget && !CanAppend(sourcePages, document.PrimaryHandle) &&
+            await IsSignedAsync(document.PrimaryHandle, ct))
+            throw new SaveFailedException(SaveFailure.SignedOriginal, fullTarget);
+
+        await using var baked = await RedactionBaker.BakeAsync(_engine, document, sourcePages, ct);
+        var composition = baked.Composition;
 
         var baseHandle = ChooseBase(document, composition);
         var password = ReferenceEquals(baseHandle, document.PrimaryHandle) ? document.Password : null;
@@ -181,24 +235,28 @@ public sealed class SaveService
         // Подписанный документ без изменения состава страниц сохраняется
         // ДОПИСЫВАНИЕМ: подписанные байты остаются как были, и подписи целы.
         // Полная перезапись сделала бы их недействительными без единого слова.
-        var incremental = KeepsStructureOf(composition, baseHandle) &&
-                          await IsSignedAsync(baseHandle, ct);
+        var incremental = CanAppend(composition, baseHandle) && await IsSignedAsync(baseHandle, ct);
 
-        var backupPath = keepBackup && !document.BackupTaken && File.Exists(fullTarget)
+        var alreadyBackedUp = HasBackupFor(document, fullTarget);
+        var backupPath = keepBackup && !alreadyBackedUp && expected.Exists
             ? fullTarget + ".bak"
             : null;
+        if (backupPath != null) ThrowIfTargetIsOpenSource(document, backupPath);
 
         var outcome = await SafeFileReplace.WriteAndReplaceRetainingAsync(
             fullTarget,
             tempPath => WriteCurrentStateAsync(document, composition, tempPath,
                 new InPlaceSaveOptions(Incremental: incremental), ct),
-            tempPath => ValidateAsync(tempPath, composition.Count, password, ct),
+            tempPath => ValidateSaveAsync(tempPath, composition.Count, password,
+                incremental ? baseHandle.FilePath : null, ct),
             backupPath,
-            beforeReplace: null,
+            beforeReplace: () => { expected.AssertUnchanged(fullTarget); return Task.CompletedTask; },
             ct);
         if (backupPath != null)
-            document.BackupTaken = true;
+            SavedBackups.GetValue(document, static _ => new(StringComparer.OrdinalIgnoreCase)).Add(fullTarget);
+        document.BackupTaken = alreadyBackedUp || backupPath != null;
         document.PreserveTemporaryFile(fullTarget);
+        RememberSource(document, fullTarget, FileRevision.Read(fullTarget));
 
         // Пока файл записывался, человек мог продолжить работу. Тогда документ
         // НЕ переоткрывается из записанного файла (это стёрло бы новые правки):
@@ -220,7 +278,17 @@ public sealed class SaveService
 
         if (outcome.RetiredPath != null)
             document.AddRetiredFile(outcome.RetiredPath);
-        await document.RebaseToSavedFileAsync(_engine, fullTarget, password, ct);
+        try
+        {
+            // Publication already succeeded. A cancelled token must not turn it into a failed write.
+            await document.RebaseToSavedFileAsync(_engine, fullTarget, password, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            document.MarkHandlesStale(document.Handles.Values.Where(h =>
+                SafeFileReplace.SamePath(h.FilePath, fullTarget)));
+            throw new SaveFailedException(SaveFailure.Reopen, fullTarget, ex);
+        }
         return new SaveResult(Reopened: true, SignaturesPreserved: incremental);
     }
 
@@ -228,8 +296,7 @@ public sealed class SaveService
     /// Есть ли в файле цифровые подписи — в том числе подпись прав Reader
     /// (/Perms /UR3) у форм, которые строят свои поля скриптами: её /ByteRange
     /// находится тем же поиском, и такая форма тоже сохраняется дописыванием.
-    /// Ошибка чтения — «нет»: она не должна мешать сохранению, а полная
-    /// перезапись — прежнее поведение.
+    /// Ошибка проверки не даёт разрешения перезаписывать подписанный оригинал.
     /// </summary>
     private static async Task<bool> IsSignedAsync(IPdfDocumentHandle handle, CancellationToken ct)
     {
@@ -241,8 +308,7 @@ public sealed class SaveService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Serilog.Log.Debug(ex, "Подписи документа не прочитались");
-            return false;
+            throw new SaveFailedException(SaveFailure.SignatureCheck, handle.FilePath, ex);
         }
     }
 
@@ -253,9 +319,7 @@ public sealed class SaveService
     /// </summary>
     public static void ThrowIfTargetIsOpenSource(OpenedDocument document, string targetPath)
     {
-        var fullTarget = Path.GetFullPath(targetPath);
-        if (document.Handles.Values.Any(h =>
-                string.Equals(Path.GetFullPath(h.FilePath), fullTarget, StringComparison.OrdinalIgnoreCase)))
+        if (IsSourcePath(document, targetPath))
         {
             throw new PdfEngineException(
                 "Этот файл сейчас открыт в NexusPDF. Выберите другое имя, либо используйте «Сохранить», чтобы записать документ в его собственный файл.");
@@ -279,13 +343,14 @@ public sealed class SaveService
         var password = ReferenceEquals(baseHandle, document.PrimaryHandle) ? document.Password : null;
         // Копия подписанного документа или формы с правами Reader — тоже
         // дописыванием: иначе в копии подписи и права были бы нарушены.
-        var incremental = KeepsStructureOf(composition, baseHandle) &&
+        var incremental = CanAppend(composition, baseHandle) &&
                           await IsSignedAsync(baseHandle, ct).ConfigureAwait(false);
         await SafeFileReplace.WriteAndReplaceAsync(
             targetPath,
             tempPath => WriteCurrentStateAsync(document, composition, tempPath,
                 new InPlaceSaveOptions(Incremental: incremental), ct),
-            tempPath => ValidateAsync(tempPath, composition.Count, password, ct),
+            tempPath => ValidateSaveAsync(tempPath, composition.Count, password,
+                incremental ? baseHandle.FilePath : null, ct),
             keepBackup: false,
             ct).ConfigureAwait(false);
     }
@@ -309,6 +374,27 @@ public sealed class SaveService
             ct).ConfigureAwait(false);
     }
 
+    private async Task ValidateSaveAsync(string path, int expected, string? password,
+        string? signedSource, CancellationToken ct)
+    {
+        await ValidateAsync(path, expected, password, ct).ConfigureAwait(false);
+        if (signedSource == null) return;
+        // A repaired PDF can cause the writer to fall back to a full rewrite.
+        // Check the entire original revision, in bounded blocks, before publishing.
+        await using var input = File.OpenRead(signedSource);
+        await using var output = File.OpenRead(path);
+        var left = new byte[65536];
+        var right = new byte[65536];
+        while (input.Position < input.Length)
+        {
+            int count = (int)Math.Min(left.Length, input.Length - input.Position);
+            await input.ReadExactlyAsync(left.AsMemory(0, count), ct).ConfigureAwait(false);
+            await output.ReadExactlyAsync(right.AsMemory(0, count), ct).ConfigureAwait(false);
+            if (!left.AsSpan(0, count).SequenceEqual(right.AsSpan(0, count)))
+                throw new SaveFailedException(SaveFailure.SignatureCheck, signedSource);
+        }
+    }
+
     private async Task ValidateAsync(string path, int expectedPageCount, CancellationToken ct) =>
         await ValidateAsync(path, expectedPageCount, null, ct).ConfigureAwait(false);
 
@@ -322,7 +408,8 @@ public sealed class SaveService
                     $"Проверка результата не пройдена: ожидалось {expectedPageCount} страниц, получено {handle.Info.PageCount}.");
             foreach (var page in handle.Info.Pages)
             {
-                if (page.WidthPoints < 1 || page.HeightPoints < 1)
+                if (!double.IsFinite(page.WidthPoints) || !double.IsFinite(page.HeightPoints) ||
+                    page.WidthPoints < 1 || page.HeightPoints < 1)
                     throw new PdfEngineException("Проверка результата не пройдена: пустая или повреждённая страница.");
             }
         }

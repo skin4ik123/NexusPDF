@@ -38,7 +38,9 @@ public sealed partial class DocumentViewModel
         {
             Bgra = pick.Image.Bgra, PixelWidth = pick.Image.PixelWidth, PixelHeight = pick.Image.PixelHeight,
             EncodedJpeg = pick.Image.EncodedJpeg, Layer = pick.Layer, Opacity = pick.Opacity,
-            XPt = image.XPt + (image.WidthPt-w)/2, YPt = image.YPt + (image.HeightPt-h)/2,
+            // Keep ink anchored to the original placement frame. The display
+            // mapper applies any later page rotation to this smaller frame.
+            XPt = image.XPt + pick.TrimX * scaleX, YPt = image.YPt + pick.TrimY * scaleY,
             WidthPt = w, HeightPt = h
         };
         if (replacement == image) return;

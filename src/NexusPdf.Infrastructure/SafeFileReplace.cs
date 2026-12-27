@@ -23,11 +23,17 @@ public enum SaveFailure
 
     /// <summary>Записанный файл не прошёл проверку — исходный не тронут.</summary>
     Validation,
+    Backup,
+    FileChanged,
+    SignatureCheck,
+    SignedOriginal,
+    Reopen,
+    RecoveryRequired,
 }
 
 /// <summary>
-/// Сохранение не удалось. Исходный файл при этом гарантированно цел: запись
-/// идёт во временный файл, и подмена делается только после его проверки.
+/// Ошибка сохранения. Reopen означает успешную запись с ошибкой открытия.
+/// При RecoveryRequired Path указывает на прежнюю версию после сбоя файловой системы.
 /// </summary>
 public sealed class SaveFailedException(SaveFailure failure, string path, Exception? inner = null)
     : IOException(failure + ": " + path + (inner != null ? " — " + inner.Message : ""), inner)
@@ -49,13 +55,9 @@ public sealed record ReplaceOutcome(string? RetiredPath);
 /// файл на том же томе, и только затем подменяем целевой. При любой ошибке
 /// целевой файл остаётся нетронутым.
 ///
-/// Подмена — двумя переименованиями: прежний файл отодвигается в сторону,
-/// новый встаёт на его место; если второе не удалось, первое откатывается.
-/// Переименование разрешено и для файла, который сама программа держит
-/// открытым (он открыт с разрешением на удаление), поэтому открытый документ
-/// не нужно закрывать до подмены — раньше его закрывали, и неудачная подмена
-/// оставляла вкладку без файла: страницы переставали рисоваться, а повторное
-/// сохранение падало.
+/// Замена сохраняет прежнюю версию под служебным именем до закрытия
+/// открытых дескрипторов. Запрошенная резервная копия должна быть готова
+/// до публикации нового файла.
 /// </summary>
 public static class SafeFileReplace
 {
@@ -105,6 +107,7 @@ public static class SafeFileReplace
             throw new SaveFailedException(SaveFailure.FolderMissing, fullTarget);
         ThrowIfReadOnly(fullTarget);
 
+        var initial = FileRevision.Read(fullTarget);
         var name = Path.GetFileName(fullTarget);
         var tempPath = Path.Combine(dir, "." + name + ".nexustmp-" + Guid.NewGuid().ToString("N"));
         try
@@ -135,7 +138,9 @@ public static class SafeFileReplace
             if (beforeReplace != null)
                 await beforeReplace().ConfigureAwait(false);
 
-            if (!File.Exists(fullTarget))
+            ct.ThrowIfCancellationRequested();
+            initial.AssertUnchanged(fullTarget);
+            if (!initial.Exists)
             {
                 try
                 {
@@ -153,30 +158,39 @@ public static class SafeFileReplace
             var attributes = original.Attributes;
             var retired = Path.Combine(dir, "." + name + ".nexusold-" + Guid.NewGuid().ToString("N"));
 
-            try
+            if (backupPath != null)
             {
-                File.Move(fullTarget, retired);
-            }
-            catch (Exception ex)
-            {
-                throw Classify(ex, fullTarget);
-            }
-
-            try
-            {
-                File.Move(tempPath, fullTarget);
-            }
-            catch (Exception ex)
-            {
-                // Новый файл на место не встал — прежний возвращается, как был.
                 try
                 {
-                    File.Move(retired, fullTarget);
+                    var backup = Path.GetFullPath(backupPath);
+                    if (SamePath(fullTarget, backup))
+                        throw new ArgumentException(nameof(backupPath));
+                    ThrowIfReadOnly(backup);
+                    await PublishBackupAsync(fullTarget, backup, initial, ct).ConfigureAwait(false);
                 }
-                catch (Exception restore)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    Serilog.Log.Fatal(restore,
-                        "Прежняя версия {Path} не вернулась на место, она лежит в {Retired}", fullTarget, retired);
+                    throw new SaveFailedException(SaveFailure.Backup, backupPath, ex);
+                }
+            }
+
+            ct.ThrowIfCancellationRequested();
+            initial.AssertUnchanged(fullTarget);
+            try
+            {
+                // No interval without a target name, even if the process exits unexpectedly.
+                File.Replace(tempPath, fullTarget, retired, ignoreMetadataErrors: false);
+            }
+            catch (Exception ex)
+            {
+                // ReplaceFile may move the old file aside before reporting a filesystem error.
+                if (File.Exists(retired) && !File.Exists(fullTarget))
+                {
+                    try { File.Move(retired, fullTarget); }
+                    catch (Exception restore)
+                    {
+                        throw new SaveFailedException(SaveFailure.RecoveryRequired, retired, restore);
+                    }
                 }
                 throw Classify(ex, fullTarget);
             }
@@ -194,18 +208,6 @@ public static class SafeFileReplace
                 Serilog.Log.Debug(ex, "Атрибуты файла не перенесены: {Path}", fullTarget);
             }
 
-            if (backupPath != null)
-            {
-                try
-                {
-                    File.Copy(retired, backupPath, overwrite: true);
-                    File.SetAttributes(backupPath, File.GetAttributes(backupPath) & ~FileAttributes.Hidden);
-                }
-                catch (Exception ex)
-                {
-                    Serilog.Log.Warning(ex, "Резервная копия {Backup} не создана", backupPath);
-                }
-            }
             return new ReplaceOutcome(retired);
         }
         finally
@@ -221,6 +223,33 @@ public static class SafeFileReplace
             }
         }
     }
+
+    private static async Task PublishBackupAsync(string source, string backup, FileRevision initial,
+        CancellationToken ct)
+    {
+        var staging = backup + ".nexustmp-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            await using (var input = new FileStream(source, FileMode.Open, FileAccess.Read,
+                             FileShare.Read | FileShare.Delete, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            await using (var output = new FileStream(staging, FileMode.CreateNew, FileAccess.Write,
+                             FileShare.None, 65536, FileOptions.Asynchronous))
+            {
+                await input.CopyToAsync(output, ct).ConfigureAwait(false);
+                await output.FlushAsync(ct).ConfigureAwait(false);
+                if (output.Length != initial.Length)
+                    throw new IOException(nameof(SaveFailure.FileChanged));
+            }
+            ct.ThrowIfCancellationRequested();
+            initial.AssertUnchanged(source);
+            File.Move(staging, backup, overwrite: true);
+        }
+        finally { TryDelete(staging); }
+    }
+
+    public static bool SamePath(string? left, string? right) =>
+        !string.IsNullOrWhiteSpace(left) && !string.IsNullOrWhiteSpace(right) &&
+        string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Файл «только для чтения» не перезаписывается — и об этом надо сказать

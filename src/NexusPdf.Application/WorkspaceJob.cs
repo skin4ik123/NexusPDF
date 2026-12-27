@@ -4,7 +4,7 @@ namespace NexusPdf.Application;
 public sealed record WorkspaceJob(string[] Files, string Output, string TaskFolder,
     bool Enhance = false, bool Ocr = false, bool Inspect = false, bool Compress = false,
     bool Merge = false, long TargetBytes = 0, string Engine = "paddle", string Language = "cyrillic",
-    string Action = "process", string Query = "");
+    string Action = "process", string Query = "", string ResumeId = "");
 
 public sealed record WorkspaceEvent(string Kind, string File = "", int Page = 0, string Detail = "", long Size = 0);
 

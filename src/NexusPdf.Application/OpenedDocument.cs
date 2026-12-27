@@ -23,6 +23,9 @@ public sealed class OpenedDocument : IAsyncDisposable
     }
 
     public DocumentSession Session { get; }
+
+    /// <summary>The saved file has opened successfully. Capture logical page numbers before resetting source IDs.</summary>
+    public event Action<string>? BeforeSavedLayoutReset;
     public Guid PrimarySourceId { get; private set; }
     public Dictionary<Guid, IPdfDocumentHandle> Handles { get; }
 
@@ -92,9 +95,12 @@ public sealed class OpenedDocument : IAsyncDisposable
         Session.FilePath is { } p ? Path.GetFileName(p) : "Без имени";
 
     public static async Task<OpenedDocument> OpenAsync(
-        IPdfRenderEngine engine, string filePath, string? password, CancellationToken ct)
+        IPdfRenderEngine engine, string filePath, string? password, CancellationToken ct,
+        InitialPageRequest? preview = null)
     {
-        var handle = await engine.OpenAsync(filePath, password, ct).ConfigureAwait(false);
+        var handle = preview == null
+            ? await engine.OpenAsync(filePath, password, ct).ConfigureAwait(false)
+            : await engine.OpenWithPreviewAsync(filePath, password, preview, ct).ConfigureAwait(false);
         try
         {
             var sourceId = Guid.NewGuid();
@@ -128,7 +134,8 @@ public sealed class OpenedDocument : IAsyncDisposable
 
         if (page.RemovedAnnotationList.Count > 0)
         {
-            var (edited, index, rotation) = await ResolveExportPageAsync(logicalIndex, ct).ConfigureAwait(false);
+            await using var pageLease = await AcquireExportPageAsync(logicalIndex, ct).ConfigureAwait(false);
+            var (edited, index, rotation) = pageLease;
             return await edited.RenderPageAsync(index, pixelWidth, pixelHeight, rotation, ct).ConfigureAwait(false);
         }
 
@@ -186,53 +193,114 @@ public sealed class OpenedDocument : IAsyncDisposable
     // Испечённые страницы: по одной на логическую страницу с правками.
     // Держим их, чтобы текст, поиск и выделение работали по тому, что видит
     // пользователь, а не по исходному файлу без его правок.
-    private sealed record BakedPage(PageRef Reference, long FormStamp, IPdfDocumentHandle Handle, string? TemporaryPath, int ExtraRotation);
-    private readonly Dictionary<(int Page, bool Export), BakedPage> _baked = new();
-    private readonly SemaphoreSlim _bakeGate = new(1, 1);
+    // A collision-free key for immutable edited pages. The weak table never keeps old bitmaps alive.
+    private sealed record Revision(long Id);
+    private static long _revision;
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PageRef, Revision> Revisions = new();
+    public static long RevisionOf(PageRef page) =>
+        page.OverlayList.Count == 0 && page.RemovedAnnotationList.Count == 0 ? 0 :
+        Revisions.GetValue(page, static _ => new Revision(Interlocked.Increment(ref _revision))).Id;
 
-    /// <summary>
-    /// Дескриптор и номер страницы, ПО КОТОРЫМ нужно спрашивать текст, ссылки
-    /// и координаты символов. Для страницы с несохранёнными правками это
-    /// испечённая копия: иначе поиск и выделение не видели бы ни распознанный
-    /// текст, ни добавленные надписи до сохранения файла.
-    /// </summary>
-    public async Task<(IPdfDocumentHandle Handle, int PageIndex)> ResolveTextPageAsync(
-        int logicalIndex, CancellationToken ct)
+    private enum PageUse { Text, Export, Display }
+    private sealed class BakedPage(PageRef reference, long stamp, IPdfDocumentHandle handle, string? path, int rotation, int displayVersion)
     {
-        var (handle, index, _) = await ResolveEditedPageAsync(logicalIndex, false, ct).ConfigureAwait(false);
-        return (handle, index);
+        public readonly PageRef Reference = reference;
+        public readonly long FormStamp = stamp;
+        public readonly IPdfDocumentHandle Handle = handle;
+        public readonly string? TemporaryPath = path;
+        public readonly int ExtraRotation = rotation;
+        public readonly int DisplayVersion = displayVersion;
+        public long LastRead;
+        public int Readers;
+        public bool Retired;
     }
 
-    /// <summary>Exports include images, comments, removals and applied redactions.</summary>
-    public Task<(IPdfDocumentHandle Handle, int PageIndex, int ExtraRotation)> ResolveExportPageAsync(
-        int logicalIndex, CancellationToken ct) => ResolveEditedPageAsync(logicalIndex, true, ct);
+    // The lease protects a baked handle even if another request changes the page or evicts it.
+    public sealed class PageLease(IPdfDocumentHandle handle, int index, int rotation, Func<ValueTask>? release) : IAsyncDisposable
+    {
+        private Func<ValueTask>? _release = release;
+        public IPdfDocumentHandle Handle => handle;
+        public int PageIndex => index;
+        public int ExtraRotation => rotation;
+        public void Deconstruct(out IPdfDocumentHandle h, out int i) => (h, i) = (handle, index);
+        public void Deconstruct(out IPdfDocumentHandle h, out int i, out int r) => (h, i, r) = (handle, index, rotation);
+        public ValueTask DisposeAsync() => Interlocked.Exchange(ref _release, null)?.Invoke() ?? ValueTask.CompletedTask;
+    }
 
-    private async Task<(IPdfDocumentHandle Handle, int PageIndex, int ExtraRotation)> ResolveEditedPageAsync(
-        int logicalIndex, bool forExport, CancellationToken ct)
+    private const int MaxBakedPages = 6;
+    private long _readClock;
+    private readonly Dictionary<(int Page, PageUse Use), BakedPage> _baked = new();
+    private readonly SemaphoreSlim _bakeGate = new(1, 1);
+
+    private PageLease Acquire(BakedPage page)
+    {
+        page.LastRead = ++_readClock;
+        page.Readers++;
+        return new PageLease(page.Handle, 0, page.ExtraRotation, async () =>
+        {
+            await _bakeGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (--page.Readers == 0 && page.Retired) await RetireAsync(page).ConfigureAwait(false);
+            }
+            finally { _bakeGate.Release(); }
+        });
+    }
+
+    private static async ValueTask RetireAsync(BakedPage page)
+    {
+        page.Retired = true;
+        if (page.Readers > 0) return;
+        try { await page.Handle.DisposeAsync().ConfigureAwait(false); }
+        finally { if (page.TemporaryPath != null) Infrastructure.SafeFileReplace.TryDelete(page.TemporaryPath); }
+    }
+
+    public Task<PageLease> AcquireTextPageAsync(int logicalIndex, CancellationToken ct) =>
+        ResolveEditedPageAsync(logicalIndex, PageUse.Text, 0, ct);
+
+    public Task<PageLease> AcquireExportPageAsync(int logicalIndex, CancellationToken ct) =>
+        ResolveEditedPageAsync(logicalIndex, PageUse.Export, 0, ct);
+
+    public Task<PageLease> AcquireDisplayPageAsync(int logicalIndex, int displayVersion, CancellationToken ct) =>
+        ResolveEditedPageAsync(logicalIndex, PageUse.Display, displayVersion, ct);
+
+    // Legacy immediate-use API. Concurrent readers must keep the lease for their entire operation.
+    public async Task<(IPdfDocumentHandle Handle, int PageIndex)> ResolveTextPageAsync(int logicalIndex, CancellationToken ct)
+    {
+        await using var page = await AcquireTextPageAsync(logicalIndex, ct).ConfigureAwait(false);
+        return (page.Handle, page.PageIndex);
+    }
+
+    public async Task<(IPdfDocumentHandle Handle, int PageIndex, int ExtraRotation)> ResolveExportPageAsync(
+        int logicalIndex, CancellationToken ct)
+    {
+        await using var page = await AcquireExportPageAsync(logicalIndex, ct).ConfigureAwait(false);
+        return (page.Handle, page.PageIndex, page.ExtraRotation);
+    }
+
+    private async Task<PageLease> ResolveEditedPageAsync(int logicalIndex, PageUse use, int displayVersion, CancellationToken ct)
     {
         await _bakeGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var page = Session.Model.Pages[logicalIndex];
-            // Испечённая копия нужна только правкам, которые меняют ТЕКСТ страницы.
-            // Заметка, фигура или измерение текста не добавляют — и раньше ради них
-            // каждый раз копировалась вся страница, на чертеже это секунды.
+            var forExport = use != PageUse.Text;
+            var protectedText = !forExport && page.OverlayList.Any(RedactionBaker.NeedsRaster);
             var changed = forExport
                 ? page.OverlayList.Count > 0 || page.RemovedAnnotationList.Count > 0
-                : page.OverlayList.Any(OverlayLayers.ChangesText);
+                : protectedText || page.OverlayList.Any(OverlayLayers.ChangesText);
             if (!changed)
-                return (Handles[page.SourceId], page.SourcePageIndex, page.RotationOffset);
+                return new PageLease(Handles[page.SourceId], page.SourcePageIndex, page.RotationOffset, null);
 
-            var key = (logicalIndex, forExport);
+            var key = (logicalIndex, use);
             var source = Handles[page.SourceId];
             var stamp = source.FormChangeStamp;
             if (_baked.TryGetValue(key, out var cached))
             {
-                if (cached.Reference == page && cached.FormStamp == stamp)
-                    return (cached.Handle, 0, cached.ExtraRotation);
+                if (cached.Reference == page && cached.FormStamp == stamp && cached.DisplayVersion == displayVersion)
+                    return Acquire(cached);
                 _baked.Remove(key);
-                await cached.Handle.DisposeAsync().ConfigureAwait(false);
-                if (cached.TemporaryPath != null) Infrastructure.SafeFileReplace.TryDelete(cached.TemporaryPath);
+                await RetireAsync(cached).ConfigureAwait(false);
             }
 
             IPdfDocumentHandle handle;
@@ -240,7 +308,10 @@ public sealed class OpenedDocument : IAsyncDisposable
             var remainingRotation = page.RotationOffset;
             var composed = new ComposedPage(source, page.SourcePageIndex, page.RotationOffset,
                 page.OverlayList, page.RemovedAnnotationList);
-            if (forExport && (page.RemovedAnnotationList.Count > 0 || RedactionBaker.HasRedactions(new[] { composed })))
+            if (protectedText)
+                handle = await _engine.CreateTextOnlyPageAsync(source, page.SourcePageIndex, page.RotationOffset,
+                    RedactionBaker.SurvivingText(composed), ct).ConfigureAwait(false);
+            else if (forExport && (page.RemovedAnnotationList.Count > 0 || (use == PageUse.Export && RedactionBaker.HasRedactions(new[] { composed }))))
             {
                 temporary = Path.Combine(Path.GetTempPath(), "nexus-export-" + Guid.NewGuid().ToString("N") + ".pdf");
                 remainingRotation = 0; // Compose writes the extra rotation into the page.
@@ -259,9 +330,19 @@ public sealed class OpenedDocument : IAsyncDisposable
             }
             else
                 handle = await _engine.CreateBakedPageAsync(
-                    source, page.SourcePageIndex, page.RotationOffset, page.OverlayList, ct).ConfigureAwait(false);
-            _baked[key] = new BakedPage(page, stamp, handle, temporary, remainingRotation);
-            return (handle, 0, remainingRotation);
+                    source, page.SourcePageIndex, page.RotationOffset,
+                    use == PageUse.Display ? page.OverlayList.Select(OverlayLayers.ForDisplay).ToArray() : page.OverlayList,
+                    ct).ConfigureAwait(false);
+
+            var entry = new BakedPage(page, stamp, handle, temporary, remainingRotation, displayVersion);
+            _baked[key] = entry;
+            if (_baked.Count > MaxBakedPages)
+            {
+                var oldest = _baked.Where(p => p.Value != entry).MinBy(p => p.Value.LastRead);
+                _baked.Remove(oldest.Key);
+                await RetireAsync(oldest.Value).ConfigureAwait(false);
+            }
+            return Acquire(entry);
         }
         finally { _bakeGate.Release(); }
     }
@@ -276,8 +357,7 @@ public sealed class OpenedDocument : IAsyncDisposable
             _baked.Clear();
             foreach (var page in pages)
             {
-                await page.Handle.DisposeAsync().ConfigureAwait(false);
-                if (page.TemporaryPath != null) Infrastructure.SafeFileReplace.TryDelete(page.TemporaryPath);
+                await RetireAsync(page).ConfigureAwait(false);
             }
         }
         finally { _bakeGate.Release(); }
@@ -309,10 +389,17 @@ public sealed class OpenedDocument : IAsyncDisposable
     }
 
     /// <summary>Растр для распознавания: содержимое без наших текстовых блоков.</summary>
-    public Task<RenderedPageImage> RenderLogicalPageForRecognitionAsync(int logicalIndex, int pixelWidth, int pixelHeight, CancellationToken ct)
+    public async Task<RenderedPageImage> RenderLogicalPageForRecognitionAsync(int logicalIndex, int pixelWidth, int pixelHeight, CancellationToken ct)
     {
         var page = Session.Model.Pages[logicalIndex];
-        return Handles[page.SourceId].RenderPageForRecognitionAsync(page.SourcePageIndex, pixelWidth, pixelHeight, page.RotationOffset, ct);
+        if (page.OverlayList.Any(RedactionBaker.NeedsRaster))
+        {
+            await using var lease = await AcquireExportPageAsync(logicalIndex, ct).ConfigureAwait(false);
+            return await lease.Handle.RenderPageForRecognitionAsync(lease.PageIndex, pixelWidth, pixelHeight,
+                lease.ExtraRotation, ct).ConfigureAwait(false);
+        }
+        return await Handles[page.SourceId].RenderPageForRecognitionAsync(page.SourcePageIndex, pixelWidth,
+            pixelHeight, page.RotationOffset, ct).ConfigureAwait(false);
     }
 
     /// <summary>Растр страницы для печати с заданным составом содержимого.</summary>
@@ -644,13 +731,16 @@ public sealed class OpenedDocument : IAsyncDisposable
     /// </summary>
     /// <returns>Сколько страниц стало в документе.</returns>
     public async Task<int> SwitchToProcessedFileAsync(
-        IPdfRenderEngine engine, string processedPath, CancellationToken ct)
+        IPdfRenderEngine engine, string processedPath, CancellationToken ct, Func<bool>? unchanged = null)
     {
         var (sourceId, opened) = await EnsureSourceAsync(engine, processedPath, null, ct)
             .ConfigureAwait(false);
         try
         {
             var pageCount = Handles[sourceId].Info.PageCount;
+            ct.ThrowIfCancellationRequested();
+            if (unchanged != null && !unchanged())
+                throw new OperationCanceledException(ct);
             Session.Apply(new ReplacePagesWithSourceOperation(sourceId, pageCount));
             // Испечённые страницы относились к прежним ссылкам: оставить их —
             // значит показывать поиском текст документа, которого уже нет.
@@ -685,6 +775,8 @@ public sealed class OpenedDocument : IAsyncDisposable
 
         try
         {
+            BeforeSavedLayoutReset?.Invoke(savedPath);
+            foreach (var source in Handles.Keys) SearchService.ForgetSource(source);
             var newSourceId = Guid.NewGuid();
             Handles.Clear();
             Handles[newSourceId] = newHandle;
@@ -721,6 +813,7 @@ public sealed class OpenedDocument : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await DropBakedPagesAsync().ConfigureAwait(false);
+        foreach (var id in Handles.Keys) SearchService.ForgetSource(id);
         foreach (var handle in Handles.Values)
             await handle.DisposeAsync().ConfigureAwait(false);
         Handles.Clear();

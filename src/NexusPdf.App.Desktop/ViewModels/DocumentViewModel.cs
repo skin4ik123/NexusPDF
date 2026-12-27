@@ -19,12 +19,16 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     private const double PageMarginDiu = 24;
 
     private readonly SearchService _search = new();
+    private readonly HashSet<PageViewModel> _attachedPages = new();
+    internal void TrackPage(PageViewModel page) => _attachedPages.Add(page);
+    internal void UntrackPage(PageViewModel page) => _attachedPages.Remove(page);
     private readonly System.Windows.Threading.Dispatcher _dispatcher;
     private CancellationTokenSource? _searchCts;
 
     public DocumentViewModel(OpenedDocument document, RenderCache cache)
     {
         Document = document;
+        Document.BeforeSavedLayoutReset += OnSavedLayoutReset;
         Cache = cache;
         _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         // Любая правка документа (отмена с панели, удаление страницы...) сначала
@@ -44,7 +48,17 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
             else
                 _dispatcher.Invoke(OnSessionChanged);
         };
-        RebuildPages();
+        // No previous pages to reconcile at startup. Build each exact descriptor and VM once.
+        Pages.ReplaceAll(Document.Session.Model.Pages.Select((reference, index) =>
+            new PageViewModel(this, index, reference, Document.GetLogicalPageSize(index))));
+        RecountOrganizeSelection();
+        _ = RefreshPagePropertiesAsync();
+    }
+
+    private void OnSavedLayoutReset(string savedPath)
+    {
+        if (FilePath != null)
+            Views.ReadingMarksDialog.Rebase(FilePath, savedPath, Document.Session.Model);
     }
 
     public OpenedDocument Document { get; }
@@ -128,10 +142,10 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
 
     public void SetDpiScale(double scale)
     {
-        _bottoms = null;
         if (!(scale > 0) || !double.IsFinite(scale) || Math.Abs(scale - DpiScale) < 0.0005) return;
+        _bottoms = null;
         DpiScale = scale;
-        foreach (var page in Pages)
+        foreach (var page in _attachedPages.ToArray())
             page.NotifyZoomChanged();
         ScheduleRerender();
     }
@@ -292,15 +306,19 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     public IReadOnlyList<SearchMatch> Matches { get; private set; } = Array.Empty<SearchMatch>();
     private int _currentMatch = -1;
     private PageViewModel? _highlightedPage;
+    private IReadOnlyList<Rect> _highlightRectsPt = Array.Empty<Rect>();
 
     // ----- Масштаб -----
 
     partial void OnZoomChanged(double value)
     {
         _bottoms = null;
-        foreach (var page in Pages)
+        foreach (var page in _attachedPages.ToArray())
             page.NotifyZoomChanged();
-        ClearHighlights();
+        if (_highlightedPage is { IsLive: true } hit)
+            hit.Highlights = _highlightRectsPt.Select(DisplayPointsToDiu).ToList();
+        if (_selectionPage is { IsLive: true } selected)
+            selected.SelectionRects = _selectionRectsPt.Select(DisplayPointsToDiu).ToList();
         ScheduleRerender();
     }
 
@@ -325,7 +343,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
             _rerenderTimer.Tick += (_, _) =>
             {
                 _rerenderTimer.Stop();
-                foreach (var page in Pages)
+                foreach (var page in _attachedPages.ToArray())
                     page.RefreshIfShown();
             };
         }
@@ -377,6 +395,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     /// <summary>Верхняя граница каждой страницы в DIU (для перехода к странице и определения текущей).</summary>
     public double GetPageTop(int index)
     {
+        if (_bottoms?.Length == Pages.Count && index > 0 && index <= Pages.Count) return _bottoms[index - 1];
         double top = 0;
         for (var i = 0; i < index && i < Pages.Count; i++)
             top += Pages[i].HeightDiu + PageMarginDiu;
@@ -393,13 +412,24 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
                 _bottoms[i] = y += Pages[i].HeightDiu + PageMarginDiu;
         }
         CurrentPageNumber = NexusPdf.Ux.ViewportLayout.CurrentPage(_bottoms, verticalOffsetDiu + viewportHeightDiu / 3);
+        if (CurrentPageNumber > 0 && CurrentPageNumber <= Pages.Count)
+            ReadingOffset = Math.Clamp((verticalOffsetDiu - GetPageTop(CurrentPageNumber - 1)) /
+                Math.Max(1, Pages[CurrentPageNumber - 1].HeightDiu), -1, 1);
     }
     private double[]? _bottoms;
 
-    public void GoToPage(int pageNumber)
+    internal double ReadingOffset { get; private set; }
+    internal double JumpOffset { get; private set; }
+
+    public void GoToPage(int pageNumber) => GoToPage(pageNumber, 0);
+
+    internal void GoToPage(int pageNumber, double offset)
     {
+        if (Pages.Count == 0) return;
         var index = Math.Clamp(pageNumber - 1, 0, Pages.Count - 1);
-        ScrollToPageRequested?.Invoke(this, index);
+        JumpOffset = double.IsFinite(offset) ? Math.Clamp(offset, -1, 1) * Pages[index].HeightDiu : 0;
+        try { ScrollToPageRequested?.Invoke(this, index); }
+        finally { JumpOffset = 0; }
     }
 
     // ----- Размещение нового контента кликом или растягиванием рамки -----
@@ -1088,6 +1118,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     private void BumpFormRender()
     {
         FormRenderVersion++;
+        OnPropertyChanged(nameof(FormRenderVersion));
         RebuildPages(); // растры перечитываются с полями/новыми значениями
     }
 
@@ -1278,6 +1309,8 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
 
     private void MarkFormModified()
     {
+        ClearSearch();
+        if (IsFindVisible) ScheduleSearch(preservePosition: true);
         SnapshotRevision++;
         if (_formModified) return;
         _formModified = true;
@@ -1295,6 +1328,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     private async Task RefreshFormPageAsync(PageViewModel page, double dpiScale)
     {
         FormRenderVersion++;
+        OnPropertyChanged(nameof(FormRenderVersion));
         page.ForceRefresh(dpiScale);
         page.ForceRefreshThumbnail();
         var changed = await Document.PrimaryHandle.TakeFormChangedPagesAsync(CancellationToken.None);
@@ -1320,6 +1354,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         _formActivePage = null;
         _formModified = false;
         FormRenderVersion++;
+        OnPropertyChanged(nameof(FormRenderVersion));
         OnPropertyChanged(nameof(IsDirty));
         OnPropertyChanged(nameof(AccessibleName));
         _ = DetectFormsAsync();
@@ -1340,6 +1375,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         OnPropertyChanged(nameof(IsDirty));
         OnPropertyChanged(nameof(AccessibleName));
         FormRenderVersion++;
+        OnPropertyChanged(nameof(FormRenderVersion));
         _ = DetectFormsAsync();
     }
 
@@ -1436,7 +1472,8 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         {
             var index = Math.Clamp(CurrentPageNumber - 1, 0, Math.Max(0, Pages.Count - 1));
             if (Pages.Count == 0) { CurrentPageTextInfo = ""; return; }
-            var (handle, pageIndex) = await Document.ResolveTextPageAsync(index, CancellationToken.None);
+            await using var pageLease = await Document.AcquireTextPageAsync(index, CancellationToken.None);
+            var (handle, pageIndex) = pageLease;
             var text = await handle.GetPageTextAsync(pageIndex, CancellationToken.None);
             var letters = text.Count(char.IsLetterOrDigit);
             var fields = letters == 0
@@ -1465,11 +1502,12 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         ClearTextSelection();
         // Текст берётся со страницы С ПРАВКАМИ: распознанный OCR слой и
         // добавленные надписи должны выделяться сразу, а не после сохранения.
-        var (handle, pageIndex) = await Document.ResolveTextPageAsync(
+        await using var pageLease = await Document.AcquireTextPageAsync(
             page.LogicalIndex, CancellationToken.None);
+        var (handle, pageIndex) = pageLease;
         var index = await handle.GetCharIndexAtAsync(
             pageIndex, page.PageRef.RotationOffset, xPt, yPt, CancellationToken.None);
-        if (index < 0)
+        if (index < 0 || !page.IsLive)
             return false;
         _selectionPage = page;
         _selectionAnchorChar = index;
@@ -1484,11 +1522,12 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         // система координат символов, сквозное выделение — отдельная работа.
         if (_selectionPage == null || !ReferenceEquals(page, _selectionPage) || _selectionAnchorChar < 0)
             return;
-        var (handle, pageIndex) = await Document.ResolveTextPageAsync(
+        await using var pageLease = await Document.AcquireTextPageAsync(
             page.LogicalIndex, CancellationToken.None);
+        var (handle, pageIndex) = pageLease;
         var index = await handle.GetCharIndexAtAsync(
             pageIndex, page.PageRef.RotationOffset, xPt, yPt, CancellationToken.None);
-        if (index < 0 || index == _selectionEndChar)
+        if (index < 0 || index == _selectionEndChar || !page.IsLive || !ReferenceEquals(page, _selectionPage))
             return;
         _selectionEndChar = index;
         await RefreshSelectionAsync();
@@ -1500,18 +1539,22 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
             return;
         var start = Math.Min(_selectionAnchorChar, _selectionEndChar);
         var count = Math.Abs(_selectionEndChar - _selectionAnchorChar) + 1;
-        var (handle, pageIndex) = await Document.ResolveTextPageAsync(
+        await using var pageLease = await Document.AcquireTextPageAsync(
             page.LogicalIndex, CancellationToken.None);
+        var (handle, pageIndex) = pageLease;
         try
         {
             var rects = await handle.GetTextRectsAsync(
                 pageIndex, start, count, CancellationToken.None);
-            page.SelectionRects = rects.Select(r => TransformRectToDiu(r, page)).ToList();
+            var text = await handle.GetPageTextAsync(pageIndex, CancellationToken.None);
+            if (!page.IsLive || !ReferenceEquals(page, _selectionPage) ||
+                start != Math.Min(_selectionAnchorChar, _selectionEndChar) ||
+                count != Math.Abs(_selectionEndChar - _selectionAnchorChar) + 1) return;
             // Те же строки в пунктах страницы: по ним ставится разметка текста
             // и вымарывание, поэтому они не должны зависеть от масштаба показа.
             _selectionRectsPt = rects.Select(r => TransformRectToDisplayPt(r, page)).ToList();
 
-            var text = await handle.GetPageTextAsync(pageIndex, CancellationToken.None);
+            page.SelectionRects = _selectionRectsPt.Select(DisplayPointsToDiu).ToList();
             SelectedText = start < text.Length
                 ? text.Substring(start, Math.Min(count, text.Length - start))
                 : "";
@@ -2260,7 +2303,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     [RelayCommand]
     private void CopySelection()
     {
-        if (!HasSelection) return;
+        if (!HasSelection || _selectionPage is not { IsLive: true }) return;
         try
         {
             System.Windows.Clipboard.SetText(SelectedText);
@@ -2281,10 +2324,10 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         var index = Math.Clamp(CurrentPageNumber - 1, 0, Math.Max(0, Pages.Count - 1));
         if (index >= Pages.Count) return;
         var page = Pages[index];
-        var handle = Document.Handles[page.PageRef.SourceId];
-        var text = await handle.GetPageTextAsync(page.PageRef.SourcePageIndex, CancellationToken.None);
-        if (text.Length == 0) return;
         ClearTextSelection();
+        await using var lease = await Document.AcquireTextPageAsync(index, CancellationToken.None);
+        var text = await lease.Handle.GetPageTextAsync(lease.PageIndex, CancellationToken.None);
+        if (!page.IsLive || text.Length == 0) return;
         _selectionPage = page;
         _selectionAnchorChar = 0;
         _selectionEndChar = text.Length - 1;
@@ -2362,8 +2405,9 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         page.TextAreasLoaded = true; // повторных попыток при ошибке не делаем
         try
         {
-            var (handle, pageIndex) = await Document.ResolveTextPageAsync(
+            await using var pageLease = await Document.AcquireTextPageAsync(
                 page.LogicalIndex, CancellationToken.None);
+            var (handle, pageIndex) = pageLease;
             var text = await handle.GetPageTextAsync(pageIndex, CancellationToken.None);
             if (text.Length == 0)
             {
@@ -2793,6 +2837,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     {
         if (Matches.Count == 0)
         {
+            if (_searchCts is { IsCancellationRequested: false }) return;
             await RunSearchAsync();
             return;
         }
@@ -2805,6 +2850,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     {
         if (Matches.Count == 0)
         {
+            if (_searchCts is { IsCancellationRequested: false }) return;
             await RunSearchAsync();
             return;
         }
@@ -2816,8 +2862,6 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     {
         _findDebounceCts?.Cancel();
         _searchCts?.Cancel();
-        var cts = new CancellationTokenSource();
-        _searchCts = cts;
         ClearHighlights();
         _currentMatch = -1;
         Matches = Array.Empty<SearchMatch>();
@@ -2825,26 +2869,35 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         if (string.IsNullOrWhiteSpace(FindQuery))
             return;
 
+        var cts = new CancellationTokenSource();
+        _searchCts = cts;
         StatusText = Loc.Get("SearchingStatus");
         try
         {
-            var result = await _search.SearchAsync(Document, FindQuery, caseSensitive: false, cts.Token);
-            // Публикуем результат только если этот запуск всё ещё актуален:
-            // поздняя континуация отменённого поиска не должна воскрешать
-            // устаревшие совпадения по прежней раскладке страниц.
-            if (cts.IsCancellationRequested || !ReferenceEquals(cts, _searchCts))
-                return;
-            Matches = result;
-            if (Matches.Count == 0)
+            var matches = new List<SearchMatch>();
+            Matches = matches;
+            var token = cts.Token;
+            var stamp = Document.Session.ChangeStamp;
+            var startPage = CurrentPageNumber - 1;
+            await foreach (var batch in _search.SearchBatchesAsync(Document, FindQuery, false, startPage,
+                token, continueOnError: true, snippets: false))
             {
-                FindStatus = Loc.Get("NoMatches");
-            }
-            else
-            {
-                _currentMatch = preservePosition
-                    ? Math.Max(0, result.ToList().FindIndex(m => m.LogicalPageIndex >= CurrentPageNumber - 1))
-                    : 0;
-                await ShowCurrentMatchAsync(cts.Token, navigate: !preservePosition);
+                if (token.IsCancellationRequested || !ReferenceEquals(cts, _searchCts) ||
+                    stamp != Document.Session.ChangeStamp) return;
+                matches.AddRange(batch.Matches);
+                if (_currentMatch < 0 && matches.Count > 0)
+                {
+                    _currentMatch = 0;
+                    await ShowCurrentMatchAsync(token, navigate: !preservePosition);
+                    if (token.IsCancellationRequested || !ReferenceEquals(cts, _searchCts)) return;
+                }
+                if (batch.CheckedPages < batch.TotalPages)
+                    FindStatus = Loc.F("SearchProgressPages", matches.Count, batch.CheckedPages, batch.TotalPages);
+                else if (batch.ReadErrors > 0)
+                    FindStatus = Loc.F("SearchReadErrors", matches.Count, batch.ReadErrors);
+                else
+                    FindStatus = matches.Count == 0 ? Loc.Get("NoMatches")
+                        : Loc.F("MatchesFound", _currentMatch + 1, matches.Count);
             }
         }
         catch (OperationCanceledException) { }
@@ -2852,11 +2905,16 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         {
             Serilog.Log.Warning(ex, "Поиск прерван ошибкой");
             if (!cts.IsCancellationRequested && ReferenceEquals(cts, _searchCts))
-                FindStatus = Loc.Get("NoMatches");
+                FindStatus = Loc.F("SearchIncomplete", Matches.Count);
         }
         finally
         {
-            if (ReferenceEquals(cts, _searchCts)) StatusText = Loc.Get("Ready");
+            if (ReferenceEquals(cts, _searchCts))
+            {
+                _searchCts = null;
+                StatusText = Loc.Get("Ready");
+            }
+            cts.Dispose();
         }
     }
 
@@ -2877,15 +2935,16 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
             // на странице с несохранённым слоем OCR или добавленной надписью
             // исходный лист не знает этих символов, и подсветка либо
             // пропадала, либо вставала не на то слово.
-            var (handle, pageIndex) = await Document.ResolveTextPageAsync(
+            await using var pageLease = await Document.AcquireTextPageAsync(
                 match.LogicalPageIndex, ct);
+            var (handle, pageIndex) = pageLease;
             var rects = await handle.GetTextRectsAsync(
                 pageIndex, match.CharIndex, match.Length, ct);
             if (ct.IsCancellationRequested || !ReferenceEquals(matches, Matches) ||
-                stamp != Document.Session.ChangeStamp) return;
-            page.Highlights = rects
-                .Select(r => TransformRectToDiu(r, page))
-                .ToList();
+                stamp != Document.Session.ChangeStamp || _currentMatch < 0 ||
+                !ReferenceEquals(match, Matches[_currentMatch])) return;
+            _highlightRectsPt = rects.Select(r => TransformRectToDisplayPt(r, page)).ToList();
+            page.Highlights = _highlightRectsPt.Select(DisplayPointsToDiu).ToList();
             _highlightedPage = page;
         }
         catch (OperationCanceledException) { return; }
@@ -2905,8 +2964,10 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     /// с учётом добавочного поворота.
     /// </summary>
     private Rect TransformRectToDiu(NexusPdf.Pdf.Abstractions.PdfTextRect r, PageViewModel page)
+        => DisplayPointsToDiu(TransformRectToDisplayPt(r, page));
+
+    private Rect DisplayPointsToDiu(Rect pt)
     {
-        var pt = TransformRectToDisplayPt(r, page);
         var scale = PtToDiu * Zoom;
         // Минимум 2 DIU: строка высотой в волосок иначе не видна на экране.
         return new Rect(pt.X * scale, pt.Y * scale,
@@ -2953,6 +3014,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         {
             _highlightedPage.Highlights = Array.Empty<Rect>();
             _highlightedPage = null;
+            _highlightRectsPt = Array.Empty<Rect>();
         }
     }
 
@@ -3361,7 +3423,9 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
 
     public async ValueTask DisposeAsync()
     {
+        Document.BeforeSavedLayoutReset -= OnSavedLayoutReset;
         ++_pagePropertiesVersion;
+        _attachedPages.Clear();
         _rerenderTimer?.Stop();
         _thumbSizeTimer?.Stop();
         _findDebounceCts?.Cancel();

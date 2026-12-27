@@ -38,7 +38,8 @@ public sealed partial class QuickPanelItem : ObservableObject
     public string Title => _command == null ? Id : Loc.Get(_command.TitleKey);
 
     /// <summary>Название для плитки: без многоточия «откроется окно» — плитка и так кнопка.</summary>
-    public string TileTitle => Title.TrimEnd('…', '.', ' ');
+    public string TileTitle => Id == CommandIds.CreateFromImages
+        ? Loc.Get("FromImagesTile") : Title.TrimEnd('…', '.', ' ');
 
     /// <summary>Пояснение из реестра; пустое, если его нет.</summary>
     public string Description =>
@@ -160,6 +161,7 @@ public sealed class QuickPanel
 
     /// <summary>Команды, которые имеет смысл вынести на панель.</summary>
     public IReadOnlyList<CommandDescriptor> Available() => _hub.Registry.All
+        .Where(c => UxCommandHub.CanPin(c.Id))
         .OrderBy(c => c.Category)
         .ThenBy(c => Loc.Get(c.TitleKey), StringComparer.CurrentCulture)
         .ToList();

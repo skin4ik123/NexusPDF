@@ -40,7 +40,7 @@ public static class RedactionBaker
     }
 
     /// <summary>Требует ли страница растеризации: вымарывание или стирание области.</summary>
-    private static bool NeedsRaster(PageOverlay overlay) =>
+    internal static bool NeedsRaster(PageOverlay overlay) =>
         overlay is RedactionDraft or RegionEraseDraft;
 
     public static bool HasRedactions(IReadOnlyList<ComposedPage> composition) =>
@@ -194,7 +194,7 @@ public static class RedactionBaker
         var info = page.Source.Info.Pages[page.SourcePageIndex];
         for (var i = 0; i < overlays.Count; i++)
         {
-            if (overlays[i] is not (RedactionDraft or RegionEraseDraft))
+            if (!NeedsRaster(overlays[i]))
                 continue;
             var cut = Footprint(overlays[i], info);
             for (var j = 0; j < i; j++)
@@ -289,6 +289,9 @@ public static class RedactionBaker
     private static List<PageOverlay> CarryOverlays(ComposedPage page, PdfPageDescriptor size, HashSet<PageOverlay> burned)
     {
         var rects = RedactionRects(page, size);
+        // Стирание цветом бумаги тоже уничтожает содержимое. Иначе невидимый
+        // слой вернул бы стёртые слова при открытии сохранённого документа.
+        rects.AddRange(EraseRects(page, size).Select(e => new RedactionDraft(e.XPt, e.YPt, e.WidthPt, e.HeightPt)));
         var carried = new List<PageOverlay>();
         foreach (var overlay in page.Overlays!)
         {
@@ -332,6 +335,16 @@ public static class RedactionBaker
             }
         }
         return carried;
+    }
+
+    // Для поиска не нужен растр 300 dpi. На пустой странице остаются ровно
+    // переносимые надписи и слова OCR за пределами скрытых областей.
+    internal static IReadOnlyList<PageOverlay> SurvivingText(ComposedPage page)
+    {
+        var size = page.Source.Info.Pages[page.SourcePageIndex];
+        return CarryOverlays(page, size, Burned(page))
+            .Where(o => o is TextOverlay or TextBlockOverlay or OcrEditableTextOverlay or OcrTextLayerOverlay)
+            .ToArray();
     }
 
     private static bool IntersectsAny(OcrWordBox word, List<RedactionDraft> rects)

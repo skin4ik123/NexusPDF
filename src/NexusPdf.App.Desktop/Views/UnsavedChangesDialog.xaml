@@ -9,21 +9,34 @@
   <StackPanel Margin="20">
     <TextBlock Text="{l:Loc UnsavedIntro}" Foreground="{DynamicResource TextBrush}"
                TextWrapping="Wrap" Margin="0,0,0,10"/>
-    <ItemsControl x:Name="DocList" MaxHeight="220">
-      <ItemsControl.ItemTemplate>
-        <DataTemplate>
-          <CheckBox Content="{Binding Title}" IsChecked="{Binding IsChecked}"
-                    Foreground="{DynamicResource TextBrush}" Margin="0,3"/>
-        </DataTemplate>
-      </ItemsControl.ItemTemplate>
-    </ItemsControl>
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+    <TextBlock x:Name="SingleTitle" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
+               TextWrapping="Wrap" Visibility="Collapsed"/>
+    <ScrollViewer x:Name="DocScroll" MaxHeight="220" VerticalScrollBarVisibility="Auto">
+      <ItemsControl x:Name="DocList">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                      AutomationProperties.Name="{Binding Title}" ToolTip="{Binding Location}"
+                      Foreground="{DynamicResource TextBrush}" Margin="0,4">
+              <StackPanel>
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding Location}" Foreground="{DynamicResource TextSecondary}"
+                           FontSize="12" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+            </CheckBox>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+    <TextBlock x:Name="Excluded" TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}"
+               AutomationProperties.LiveSetting="Polite" Margin="0,8,0,0" Visibility="Collapsed"/>
+    <WrapPanel HorizontalAlignment="Right" Margin="0,16,0,0">
       <Button x:Name="SaveButton" Content="{l:Loc SaveSelected}" Style="{StaticResource PrimaryButton}"
               Click="OnSave" IsDefault="True"/>
       <Button Content="{l:Loc DontSave}" Style="{StaticResource SecondaryButton}"
               Margin="8,0,0,0" Click="OnDontSave"/>
       <Button Content="{l:Loc Cancel}" Style="{StaticResource SecondaryButton}"
               Margin="8,0,0,0" IsCancel="True"/>
-    </StackPanel>
+    </WrapPanel>
   </StackPanel>
 </Window>

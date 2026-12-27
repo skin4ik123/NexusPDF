@@ -257,13 +257,84 @@ public partial class WorkspaceWindow : Window
     private void Busy(bool working)
     {
         IsWorking = working;
-        Tabs.IsEnabled = ActionButton.IsEnabled = !working;
+        ResumeButton.IsEnabled = Tabs.IsEnabled = ActionButton.IsEnabled = !working;
         Progress.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
         StopButton.Visibility = working && _process != null ? Visibility.Visible : Visibility.Collapsed;
         StopButton.IsEnabled = working;
     }
 
-    private async Task Launch(string action)
+    private string? _stage;
+
+    private async void ResumeJob(object sender, RoutedEventArgs e)
+    {
+        if (IsWorking) return;
+        try
+        {
+            var dir = Path.Combine(AppPaths.Root, "Unfinished");
+            var jobs = await Task.Run(() =>
+            {
+                var list = new List<(WorkspaceJob Job, string Path, string Label)>();
+                if (!Directory.Exists(dir)) return list;
+                foreach (var p in Directory.EnumerateFiles(dir, "*.json").OrderByDescending(File.GetLastWriteTimeUtc))
+                {
+                    try
+                    {
+                        var state = WorkspaceRecovery.Read(p);
+                        var job = state.Job;
+                        if (job.Action != "process" || job.Merge || job.Files is not { Length: > 0 }
+                            || !Guid.TryParseExact(job.ResumeId, "N", out _) || Path.GetFileNameWithoutExtension(p) != job.ResumeId) continue;
+                        list.Add((job, p, $"{File.GetLastWriteTime(p):g}   ·   {state.Completed.Count}/{job.Files.Length}   ·   {Path.GetFileName(job.Files[0])}   →   {job.Output}"));
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException) { }
+                }
+                return list;
+            });
+            if (!IsLoaded || IsWorking) return;
+            if (jobs.Count == 0) { Status.Text = Loc.Get("V4ResumeNo"); return; }
+            var dialog = new Window { Owner = this, Width = Math.Min(690, ActualWidth), Height = Math.Min(390, ActualHeight),
+                Title = Loc.Get("V4ResumeTitle"), WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
+            var host = new DockPanel { Margin = new Thickness(16) };
+            dialog.Content = host;
+            var note = new TextBlock { Text = Loc.Get("V4ResumeNote"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,0,0,10) };
+            var buttons = new WrapPanel { Margin = new Thickness(0,10,0,0) };
+            DockPanel.SetDock(note, Dock.Top); DockPanel.SetDock(buttons, Dock.Bottom);
+            var rows = new ListBox { ItemsSource = jobs.Select(j => j.Label).ToArray(), SelectedIndex = 0 };
+            host.Children.Add(note); host.Children.Add(buttons); host.Children.Add(rows);
+            var resume = new Button { Content = Loc.Get("V4Resume"), IsDefault = true, Padding = new Thickness(10,6,10,6) };
+            var forget = new Button { Content = Loc.Get("V4Forget"), Margin = new Thickness(8,0,0,0), Padding = resume.Padding };
+            var cancel = new Button { Content = Loc.Get("Cancel"), IsCancel = true, Margin = forget.Margin, Padding = resume.Padding };
+            bool discard = false;
+            resume.Click += (_, _) => dialog.DialogResult = true;
+            forget.Click += (_, _) => { discard = true; dialog.DialogResult = true; };
+            buttons.Children.Add(resume); buttons.Children.Add(forget); buttons.Children.Add(cancel);
+            if (dialog.ShowDialog() != true || rows.SelectedIndex < 0 || IsWorking) return;
+            var chosen = jobs[rows.SelectedIndex];
+            if (discard)
+            {
+                if (Confirm())
+                {
+                    using var guard = new FileStream(chosen.Path + ".lock", FileMode.OpenOrCreate,
+                        FileAccess.ReadWrite, FileShare.None, 256, FileOptions.DeleteOnClose);
+                    File.Delete(chosen.Path);
+                }
+                return;
+            }
+            var original = chosen.Job;
+            Tabs.SelectedIndex = 0;
+            _files.Clear();
+            foreach (var path in original.Files)
+                _files.Add(new(path, Path.GetFileName(path), Path.GetDirectoryName(path) ?? ""));
+            Output.Text = original.Output;
+            Enhance.IsChecked = original.Enhance; Ocr.IsChecked = original.Ocr;
+            Inspect.IsChecked = original.Inspect; Merge.IsChecked = false;
+            Compression.SelectedIndex = original.TargetBytes > 0 ? 2 : original.Compress ? 1 : 0;
+            if (original.TargetBytes > 0) Limit.Text = (original.TargetBytes / 1_000_000m).ToString(CultureInfo.CurrentCulture);
+            await Launch("process", original);
+        }
+        catch (Exception ex) { Status.Text = ex.Message; }
+    }
+
+    private async Task Launch(string action, WorkspaceJob? resume = null)
     {
         if (IsWorking) return;
         var scratch = Path.Combine(AppPaths.Root, "Work", $"{Environment.ProcessId}-{Guid.NewGuid():N}");
@@ -271,7 +342,10 @@ public partial class WorkspaceWindow : Window
         _errors = 0;
         try
         {
-            var job = Request(action, scratch);
+            var job = resume != null ? resume with { TaskFolder = scratch } : Request(action, scratch);
+            if (resume == null && action == "process" && !job.Merge && (job.Ocr || job.Enhance || job.Compress || job.TargetBytes > 0))
+                job = job with { ResumeId = Guid.NewGuid().ToString("N") };
+            _stage = null;
             Events.Clear();
             LayoutResults();
             Status.Text = T("Progress");
@@ -294,9 +368,17 @@ public partial class WorkspaceWindow : Window
             {
                 if (!line.StartsWith('{')) continue;
                 var entry = JsonSerializer.Deserialize<WorkspaceEvent>(line);
+                if (entry is { Kind: "Staging" } && Path.GetDirectoryName(entry.File) is string parent &&
+                    string.Equals(Path.TrimEndingDirectorySeparator(parent), Path.TrimEndingDirectorySeparator(job.Output), StringComparison.OrdinalIgnoreCase) &&
+                    Path.GetFileName(entry.File) is string leaf && leaf.Length == 43 && leaf.StartsWith(".nexus-", StringComparison.Ordinal)
+                    && leaf.EndsWith(".tmp", StringComparison.Ordinal) && Guid.TryParseExact(leaf[7..^4], "N", out _))
+                { _stage = entry.File; continue; }
+                if (entry is { Kind: "Unstaged" }) { _stage = null; continue; }
                 if (entry != null) Display(entry);
             }
             await process.WaitForExitAsync();
+            if (_stage is string abandoned && _stopping)
+                await Task.Run(() => File.Delete(abandoned));
             var message = (await errors).Trim();
             Status.Text = _stopping ? T("Cancelled") : process.ExitCode != 0 ? T("WorkerError") + " " + message :
                 _errors > 0 ? $"{T("Errors")} · {_errors}" : T("Done");
@@ -410,7 +492,11 @@ public partial class WorkspaceWindow : Window
         try
         {
             var output = picker.FileName;
-            await Task.Run(() => LocalVersions.Restore(entry, output));
+            using (var reservation = Services.OutputReservation.TryAcquire(this, output))
+            {
+                if (reservation == null) return;
+                await Task.Run(() => LocalVersions.Restore(entry, output));
+            }
             await _main.OpenFilesAsync([output]);
             Status.Text = T("Done");
             WindowState = WindowState.Minimized;

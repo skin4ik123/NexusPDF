@@ -1,5 +1,8 @@
 namespace NexusPdf.Pdf.Abstractions;
 
+/// <summary>Optional first-page thumbnail during a long open. Publish must not block the engine.</summary>
+public sealed record InitialPageRequest(int PixelWidth, Action<RenderedPageImage> Publish);
+
 /// <summary>
 /// Базовый движок: открытие документов, растеризация, текстовый слой и
 /// компоновка нового PDF из страниц открытых документов.
@@ -12,6 +15,9 @@ public interface IPdfRenderEngine : IAsyncDisposable
     /// <exception cref="PdfPasswordRequiredException">нужен пароль или пароль неверен</exception>
     /// <exception cref="PdfCorruptedException">файл не открывается как PDF</exception>
     Task<IPdfDocumentHandle> OpenAsync(string filePath, string? password, CancellationToken ct);
+
+    Task<IPdfDocumentHandle> OpenWithPreviewAsync(string filePath, string? password, InitialPageRequest request,
+        CancellationToken ct) => OpenAsync(filePath, password, ct);
 
     /// <summary>
     /// Собирает новый PDF из перечисленных страниц (в заданном порядке, с добавочными поворотами)
@@ -34,6 +40,12 @@ public interface IPdfRenderEngine : IAsyncDisposable
     Task<IPdfDocumentHandle> CreateBakedPageAsync(
         IPdfDocumentHandle source, int sourcePageIndex, int extraQuarterTurns,
         IReadOnlyList<PageOverlay> overlays, CancellationToken ct);
+
+    /// <summary>Страница без исходного содержимого, с геометрией источника и только уцелевшим текстом.</summary>
+    Task<IPdfDocumentHandle> CreateTextOnlyPageAsync(
+        IPdfDocumentHandle source, int sourcePageIndex, int extraQuarterTurns,
+        IReadOnlyList<PageOverlay> overlays, CancellationToken ct) =>
+        throw new NotSupportedException();
 
     /// <remarks>
     /// Удаление существующих аннотаций здесь НЕ применяется: при сохранении оно

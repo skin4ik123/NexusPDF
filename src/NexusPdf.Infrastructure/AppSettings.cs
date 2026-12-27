@@ -20,6 +20,22 @@ public sealed class AppSettings
     public string Theme { get; set; } = "system";          // "light" | "dark" | "system"
     public List<string> RecentFiles { get; set; } = new();
     public List<string> LastSessionFiles { get; set; } = new();
+
+    // Separate from the live tab list. Opening an Explorer file must not overwrite crash recovery.
+    public List<string> PendingRecoveryFiles { get; set; } = new();
+
+    public void QueueSessionForRecovery()
+    {
+        PendingRecoveryFiles = PendingRecoveryFiles.Concat(LastSessionFiles)
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    public void FinishSessionRecovery(IEnumerable<string> opened)
+    {
+        PendingRecoveryFiles = PendingRecoveryFiles.Except(opened, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     public int RenderCacheMegabytes { get; set; } = 256;
     public bool AutoVersions { get; set; } = true;
     public bool SingleInstance { get; set; } = true;

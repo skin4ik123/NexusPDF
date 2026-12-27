@@ -19,6 +19,23 @@ public partial class CompareDialog : Window
 {
     private sealed record Row(PageCompareInfo Info, string Label, Brush Brush);
 
+    private sealed class ReviewRow(Row page, ValueChange? change, string title)
+    {
+        public Row Page => page;
+        public string Label => Loc.F("CompareValuePage", page.Info.PairLabel) + " · " + title;
+        public string Before => change?.Before ?? "—";
+        public string After => change?.After ?? "—";
+        public string Difference => change == null ? title : Before + " → " + After;
+        public int Decision { get; set; }
+        public string DecisionText => Loc.Get(Decision switch
+        {
+            1 => "CompareValueOk", 2 => "CompareValueInvestigate", 3 => "CompareValueIgnore",
+            _ => "CompareValuePending",
+        });
+    }
+
+    private readonly List<ReviewRow> _reviews = new();
+    private string _summary = "";
     private readonly IPdfRenderEngine _engine;
     private readonly CancellationTokenSource _closeCts = new();
     private string? _firstPath;
@@ -55,6 +72,9 @@ public partial class CompareDialog : Window
     {
         var dialog = new OpenFileDialog { Filter = Loc.Get("PdfFilter") };
         if (dialog.ShowDialog(this) != true) return;
+        // Старая пара и решения не должны попасть в отчёт для новых файлов.
+        ResetResults();
+        SummaryLabel.Text = Loc.Get("CompareIntro");
         if (isFirst)
         {
             _firstPath = dialog.FileName;
@@ -66,6 +86,72 @@ public partial class CompareDialog : Window
             SecondButton.Content = Path.GetFileName(dialog.FileName);
         }
         UpdateRunAvailability();
+    }
+
+    private void ResetResults()
+    {
+        _imageRequestId++;
+        _summary = "";
+        ClearImages();
+        PageList.ItemsSource = null;
+        PageList.Visibility = Visibility.Visible;
+        ValueList.ItemsSource = null;
+        ValueList.Visibility = ValueToggle.Visibility = Visibility.Collapsed;
+        _reviews.Clear();
+        ReportButton.IsEnabled = false;
+    }
+
+    private void FillReview(IReadOnlyList<Row> rows)
+    {
+        var incomplete = 0;
+        foreach (var row in rows)
+        {
+            if (row.Info.Values is not { } scan) continue;
+            foreach (var change in scan.Changes)
+            {
+                var kind = Loc.Get(change.Kind == ComparedValueKind.Date ? "CompareValueDate" : "CompareValueAmount");
+                _reviews.Add(new ReviewRow(row, change, kind +
+                    (change.Label.Length == 0 ? "" : " · " + change.Label)));
+            }
+            if (scan.Status == ValueScanStatus.Complete) continue;
+            incomplete++;
+            _reviews.Add(new ReviewRow(row, null, Loc.Get(scan.Status switch
+            {
+                ValueScanStatus.MissingText => "CompareNoText",
+                ValueScanStatus.LimitExceeded => "CompareValueLimit",
+                _ => "CompareValueFailed",
+            })));
+        }
+        _summary += " " + (_reviews.Count == 0 ? Loc.Get("CompareNoValues")
+            : Loc.F("CompareValueSummary", _reviews.Count - incomplete, incomplete));
+        if (_reviews.Count == 0) return;
+        ValueList.ItemsSource = _reviews;
+        ValueToggle.Content = Loc.Get("CompareValuesTitle") + $" ({_reviews.Count})";
+        ValueToggle.Visibility = Visibility.Visible;
+    }
+
+    private void OnToggleValues(object sender, RoutedEventArgs e)
+    {
+        var open = ValueList.Visibility != Visibility.Visible;
+        ValueToggle.Content = open ? Loc.Get("CompareViewPages") : Loc.Get("CompareValuesTitle") + $" ({_reviews.Count})";
+        PageList.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
+        ValueList.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        if (open)
+        {
+            ValueList.SelectedItem = _reviews.FirstOrDefault(r => ReferenceEquals(r.Page, PageList.SelectedItem)) ?? _reviews[0];
+            ValueList.ScrollIntoView(ValueList.SelectedItem);
+        }
+        else if (PageList.SelectedItem != null) PageList.ScrollIntoView(PageList.SelectedItem);
+    }
+
+    private void OnValueSelected(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (ValueList.SelectedItem is ReviewRow item) PageList.SelectedItem = item.Page;
+    }
+
+    private void OnDecisionFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: ReviewRow item }) ValueList.SelectedItem = item;
     }
 
     private void UpdateRunAvailability() =>
@@ -81,14 +167,10 @@ public partial class CompareDialog : Window
         }
 
         _running = true;
-        RunButton.IsEnabled = AlignPages.IsEnabled = ReportButton.IsEnabled = false;
+        RunButton.IsEnabled = AlignPages.IsEnabled = CheckValues.IsEnabled = false;
         FirstButton.IsEnabled = false;
         SecondButton.IsEnabled = false;
-        PageList.ItemsSource = null;
-        // Висящий запрос картинок старой пары не должен дорисоваться под
-        // именами новых файлов.
-        _imageRequestId++;
-        ClearImages();
+        ResetResults();
         try
         {
             if (_session != null)
@@ -111,7 +193,8 @@ public partial class CompareDialog : Window
             SecondLabel.Text = Path.GetFileName(_secondPath);
             var progress = new Progress<(int Done, int Total)>(p =>
                 SummaryLabel.Text = Loc.F("CompareProgress", p.Done, p.Total));
-            var summary = await _session.AnalyzeAsync(progress, _closeCts.Token, AlignPages.IsChecked == true);
+            var summary = await _session.AnalyzeAsync(progress, _closeCts.Token, AlignPages.IsChecked == true, CheckValues.IsChecked == true);
+            _closeCts.Token.ThrowIfCancellationRequested();
             ReportButton.IsEnabled = true;
 
             var rows = summary.Pages.Select(info => new Row(
@@ -119,10 +202,12 @@ public partial class CompareDialog : Window
                 Loc.F("ComparePageLabel", info.PairLabel, StatusText(info)),
                 info.IsDifferent ? Brushes.IndianRed : Brushes.SeaGreen)).ToList();
             PageList.ItemsSource = rows;
-            SummaryLabel.Text = summary.DifferentPages == 0
+            _summary = summary.DifferentPages == 0
                 ? Loc.Get("CompareIdentical")
                 : Loc.F("CompareSummary", summary.DifferentPages, summary.Pages.Count);
 
+            if (CheckValues.IsChecked == true) FillReview(rows);
+            SummaryLabel.Text = _summary;
             var firstDiff = rows.FirstOrDefault(r => r.Info.IsDifferent) ?? rows.FirstOrDefault();
             if (firstDiff != null)
                 PageList.SelectedItem = firstDiff;
@@ -141,7 +226,7 @@ public partial class CompareDialog : Window
             _running = false;
             UpdateRunAvailability();
             FirstButton.IsEnabled = true;
-            SecondButton.IsEnabled = AlignPages.IsEnabled = true;
+            SecondButton.IsEnabled = AlignPages.IsEnabled = CheckValues.IsEnabled = true;
             // Окно закрылось, пока шло сравнение: сессию освобождаем здесь —
             // OnClosing не имел права дисозить её под работающим анализом.
             if (_closeCts.IsCancellationRequested && _session is { } orphan)
@@ -168,9 +253,13 @@ public partial class CompareDialog : Window
         if (PageList.SelectedItem is not Row row || _session == null) return;
         var session = _session;
         var requestId = ++_imageRequestId;
+        ClearImages();
+        static string Name(string path, int page) => Path.GetFileName(path) + " · " + (page < 0 ? "—" : (page + 1).ToString());
+        FirstLabel.Text = Name(session.FirstPath, row.Info.FirstIndex);
+        SecondLabel.Text = Name(session.SecondPath, row.Info.SecondIndex);
         try
         {
-            var images = await session.GetPageImagesAsync(row.Info.PageIndex, CancellationToken.None);
+            var images = await session.GetPageImagesAsync(row.Info.PageIndex, _closeCts.Token);
             if (requestId != _imageRequestId) return; // выбрали другую страницу
             FirstImage.Source = ToBitmap(images.First);
             SecondImage.Source = ToBitmap(images.Second);
@@ -178,14 +267,16 @@ public partial class CompareDialog : Window
             FirstDiff.Source = diff;
             SecondDiff.Source = diff;
 
-            var fragments = await session.GetPageTextDiffAsync(row.Info.PageIndex, CancellationToken.None);
+            var fragments = await session.GetPageTextDiffAsync(row.Info.PageIndex, _closeCts.Token);
             if (requestId != _imageRequestId) return;
             ShowTextDiff(fragments);
         }
         catch (Exception ex)
         {
+            if (requestId != _imageRequestId || _closeCts.IsCancellationRequested) return;
             Log.Warning(ex, "Не удалось показать пару страниц {Page}", row.Info.PageIndex);
-            ClearImages();
+            TextDiffBlock.Text = Loc.Get("ComparePageUnreadable");
+            TextDiffPanel.Visibility = Visibility.Visible;
         }
     }
 
@@ -233,6 +324,8 @@ public partial class CompareDialog : Window
         if (_running || _session is not { } session || PageList.ItemsSource is not List<Row> rows) return;
         var picker = new SaveFileDialog { Filter = "HTML|*.html", FileName = "NexusPDF.html" };
         if (picker.ShowDialog(this) != true) return;
+        using var destination = Services.OutputReservation.TryAcquire(this, picker.FileName);
+        if (destination == null) return;
         if ((!picker.FileName.EndsWith(".html", StringComparison.OrdinalIgnoreCase) &&
              !picker.FileName.EndsWith(".htm", StringComparison.OrdinalIgnoreCase)) ||
             string.Equals(session.FirstPath, picker.FileName, StringComparison.OrdinalIgnoreCase) ||
@@ -242,15 +335,41 @@ public partial class CompareDialog : Window
             return;
         }
         static string E(string s) => System.Net.WebUtility.HtmlEncode(s);
-        var tmp = picker.FileName + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var reportSummary = _summary;
+        var entries = _reviews.Select(r => (r.Label, r.Before, r.After, r.DecisionText)).ToArray();
         _running = true;
         RunButton.IsEnabled = ReportButton.IsEnabled = FirstButton.IsEnabled = SecondButton.IsEnabled = false;
         try
         {
+            await NexusPdf.Infrastructure.SafeFileReplace.WriteAndReplaceAsync(picker.FileName,
+                WriteReportAsync, _ => Task.CompletedTask, keepBackup: false, _closeCts.Token);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { SummaryLabel.Text = ex.Message; }
+        finally
+        {
+            _running = false;
+            RunButton.IsEnabled = ReportButton.IsEnabled = FirstButton.IsEnabled = SecondButton.IsEnabled = true;
+            if (_closeCts.IsCancellationRequested) { _session = null; await session.DisposeAsync(); }
+        }
+
+        async Task WriteReportAsync(string tmp)
+        {
             await using (var writer = new StreamWriter(new FileStream(tmp, FileMode.CreateNew, FileAccess.Write)))
             {
-                await writer.WriteLineAsync("<!doctype html><meta charset=utf-8><style>body{max-width:58rem;margin:auto;font:16px/1.6 system-ui;color:#1e293b}h2{border-top:1px solid #ddd;font-size:18px;padding-top:12px}del{background:#ffe3e3}ins{background:#daf7e6}</style>");
-                await writer.WriteLineAsync($"<h1>{E(Loc.Get("CompareTitle"))}</h1><p>{E(Path.GetFileName(session.FirstPath))} → {E(Path.GetFileName(session.SecondPath))}</p><p>{E(SummaryLabel.Text)}</p>");
+                await writer.WriteLineAsync("<!doctype html><meta charset=utf-8><style>body{max-width:58rem;margin:auto;font:16px/1.6 system-ui;color:#1e293b}h2{border-top:1px solid #ddd;font-size:18px;padding-top:12px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ddd;padding:6px;text-align:left;overflow-wrap:anywhere}del{background:#ffe3e3}ins{background:#daf7e6}</style>");
+                await writer.WriteLineAsync($"<h1>{E(Loc.Get("CompareTitle"))}</h1><p>{E(Path.GetFileName(session.FirstPath))} → {E(Path.GetFileName(session.SecondPath))}</p><p>{E(reportSummary)}</p>");
+                if (entries.Length > 0)
+                {
+                    await writer.WriteLineAsync($"<h2>{E(Loc.Get("CompareValuesTitle"))}</h2><p>{E(Loc.Get("CompareValuesHint"))}</p>");
+                    await writer.WriteLineAsync($"<table><thead><tr><th>{E(Loc.Get("CompareValuesTitle"))}</th><th>{E(Loc.Get("CompareValueBefore"))}</th><th>{E(Loc.Get("CompareValueAfter"))}</th><th>{E(Loc.Get("CompareValueDecision"))}</th></tr></thead><tbody>");
+                    foreach (var entry in entries)
+                    {
+                        _closeCts.Token.ThrowIfCancellationRequested();
+                        await writer.WriteLineAsync($"<tr><td>{E(entry.Label)}</td><td>{E(entry.Before)}</td><td>{E(entry.After)}</td><td>{E(entry.DecisionText)}</td></tr>");
+                    }
+                    await writer.WriteLineAsync("</tbody></table>");
+                }
                 foreach (var row in rows.Where(r => r.Info.IsDifferent))
                 {
                     _closeCts.Token.ThrowIfCancellationRequested();
@@ -268,17 +387,6 @@ public partial class CompareDialog : Window
                     }
                 }
             }
-            _closeCts.Token.ThrowIfCancellationRequested();
-            File.Move(tmp, picker.FileName, true);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { SummaryLabel.Text = ex.Message; }
-        finally
-        {
-            try { File.Delete(tmp); } catch (IOException) { }
-            _running = false;
-            RunButton.IsEnabled = ReportButton.IsEnabled = FirstButton.IsEnabled = SecondButton.IsEnabled = true;
-            if (_closeCts.IsCancellationRequested) { _session = null; await session.DisposeAsync(); }
         }
     }
 

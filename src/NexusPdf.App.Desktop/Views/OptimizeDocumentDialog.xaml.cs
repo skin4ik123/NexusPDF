@@ -365,7 +365,7 @@ public partial class OptimizeDocumentDialog : Window
         }
 
         var plan = new ProcessingPlan(
-            enhance, compress, StructureBox.IsChecked == true && _hasStructureEngine);
+            enhance, compress, StructureBox.IsChecked == true && _hasStructureEngine, ReviewResult.IsChecked == true);
         if (plan.IsEmpty)
         {
             OrderText.Text = Loc.Get("OptimizeNothingChosen");

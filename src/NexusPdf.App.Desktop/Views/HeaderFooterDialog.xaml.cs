@@ -15,6 +15,25 @@ public partial class HeaderFooterDialog : Window
     {
         _pageCount = pageCount;
         InitializeComponent();
+        TemplateLanguage.SelectedValue = Loc.CurrentLanguage;
+    }
+
+    private string _automaticTemplate = "";
+
+    private void OnLanguageChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (TemplateBox == null || TemplateLanguage.SelectedValue is not string code) return;
+        var untouched = TemplateBox.Text == _automaticTemplate;
+        _automaticTemplate = Loc.GetInLanguage(code, "HFDefaultTemplate");
+        if (untouched) TemplateBox.Text = _automaticTemplate;
+    }
+
+    private void OnUseTemplate(object sender, RoutedEventArgs e)
+    {
+        if (TemplateBox.Text.Length != 0 && TemplateBox.Text != _automaticTemplate &&
+            MessageBox.Show(this, Loc.Get("HFReplaceHint"), Title, MessageBoxButton.YesNo,
+                MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        TemplateBox.Text = _automaticTemplate;
     }
 
     public static HeaderFooterOptions? Show(Window? owner, int pageCount)
@@ -46,9 +65,9 @@ public partial class HeaderFooterDialog : Window
         {
             indices = Enumerable.Range(0, _pageCount).ToArray();
         }
-        else if (!PageRange.TryParse(RangeBox.Text, _pageCount, out indices, out var error))
+        else if (!PageRange.TryParse(RangeBox.Text, _pageCount, out indices, out _))
         {
-            ShowError(error ?? "");
+            ShowError(Loc.F("ExcelRangeInvalid", _pageCount));
             return;
         }
 

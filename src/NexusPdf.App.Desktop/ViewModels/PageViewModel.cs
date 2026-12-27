@@ -20,8 +20,8 @@ public sealed partial class PageViewModel : ObservableObject
     private CancellationTokenSource? _thumbCts;
     private int _renderedPixelWidth;
     private int _renderedFormVersion = -1;
-    private int _renderedOverlays = -1;
-    private int _thumbOverlays = -1;
+    private long _renderedOverlays = -1;
+    private long _thumbOverlays = -1;
     private string? _lastStoredKey;
     private int _lastStoredFormVersion = -1;
     /// <summary>Ключ растра, который рисуется прямо сейчас.</summary>
@@ -372,6 +372,9 @@ public sealed partial class PageViewModel : ObservableObject
     {
         _attachedViewCount++;
         _shown = true;
+        _owner.TrackPage(this);
+        // Recycled WPF containers can have missed notifications while detached.
+        NotifyZoomChanged();
         EnsureImage(dpiScale);
     }
 
@@ -380,6 +383,7 @@ public sealed partial class PageViewModel : ObservableObject
     {
         if (_attachedViewCount == 0 || --_attachedViewCount > 0) return;
         _shown = false;
+        _owner.UntrackPage(this);
         ReleaseImage();
         TrimThumbnail();
     }
@@ -417,7 +421,7 @@ public sealed partial class PageViewModel : ObservableObject
         var formVersion = _owner.FormRenderVersion;
         // Отпечаток правок входит и в условие пропуска, и в ключ кэша: без него
         // после добавления правки вернулась бы прежняя картинка без неё.
-        var overlays = _owner.Document.GetOverlaySignature(LogicalIndex);
+        var overlays = RenderRevision;
         if (_renderedPixelWidth == pixelWidth && _renderedFormVersion == formVersion
             && _renderedOverlays == overlays && Image != null)
         {
@@ -538,10 +542,29 @@ public sealed partial class PageViewModel : ObservableObject
 
     // Content edits require baking or overlay compositing. Keep that exact path
     // for edited pages instead of covering an edit with an original tile.
+    internal long RenderRevision => NexusPdf.Application.OpenedDocument.RevisionOf(PageRef);
+    internal bool IsLive => IsCurrentPage();
+    private IScreenRegionRenderer? _editedRenderer;
+
     internal IScreenRegionRenderer? ScreenRenderer =>
-        PageRef.OverlayList.Count == 0 && PageRef.RemovedAnnotationList.Count == 0 &&
-        _owner.Document.Handles.TryGetValue(PageRef.SourceId, out var handle)
-            ? handle as IScreenRegionRenderer : null;
+        _owner.Document.Handles.TryGetValue(PageRef.SourceId, out var handle) && handle is IScreenRegionRenderer renderer
+            ? RenderRevision == 0 ? renderer : _editedRenderer ??= new EditedRenderer(this)
+            : null;
+
+    // A tile always comes from this exact revision. Never fall back to the source underneath an edit.
+    private sealed class EditedRenderer(PageViewModel page) : IScreenRegionRenderer
+    {
+        public async Task RenderScreenRegionAsync(int pageIndex, int pageWidth, int pageHeight, int extraQuarterTurns,
+            PrintRasterRegion region, CancellationToken ct)
+        {
+            var version = page.Owner.FormRenderVersion;
+            if (!page.IsLive) throw new OperationCanceledException(ct);
+            await using var lease = await page.Owner.Document.AcquireDisplayPageAsync(page.LogicalIndex, version, ct);
+            if (!page.IsLive || version != page.Owner.FormRenderVersion) throw new OperationCanceledException(ct);
+            if (lease.Handle is not IScreenRegionRenderer renderer) return;
+            await renderer.RenderScreenRegionAsync(lease.PageIndex, pageWidth, pageHeight, lease.ExtraRotation, region, ct);
+        }
+    }
 
     private int _thumbRenderedWidth;
     private int _thumbFormVersion = -1;
@@ -554,7 +577,7 @@ public sealed partial class PageViewModel : ObservableObject
         if (!IsCurrentPage()) return;
         // Правки должны быть видны и на миниатюре: иначе список страниц
         // показывает документ, которого уже нет.
-        var overlays = _owner.Document.GetOverlaySignature(LogicalIndex);
+        var overlays = RenderRevision;
         var formVersion = _owner.FormRenderVersion;
         if (_thumbOverlays != overlays || _thumbFormVersion != formVersion)
         {
@@ -592,13 +615,14 @@ public sealed partial class PageViewModel : ObservableObject
         {
             var raw = initial == null ? null : await initial;
             cts.Token.ThrowIfCancellationRequested();
-            if (raw == null || raw.PixelWidth != wanted || raw.PixelHeight != pixelHeight)
+            if (raw == null || raw.PixelWidth < wanted ||
+                Math.Abs(raw.PixelHeight * (double)wanted / raw.PixelWidth - pixelHeight) > 1.5)
                 raw = await _owner.Document.RenderLogicalPageAsync(LogicalIndex, wanted, pixelHeight, cts.Token);
             cts.Token.ThrowIfCancellationRequested();
-            if (!IsCurrentPage()) return;
+            if (!IsCurrentPage() || formVersion != _owner.FormRenderVersion) return;
             var bitmap = await BitmapFactory.PrepareAsync(raw, cts.Token);
             cts.Token.ThrowIfCancellationRequested();
-            if (!IsCurrentPage()) return;
+            if (!IsCurrentPage() || formVersion != _owner.FormRenderVersion) return;
             _owner.Cache.Store(key, bitmap);
             if (!cts.IsCancellationRequested)
             {

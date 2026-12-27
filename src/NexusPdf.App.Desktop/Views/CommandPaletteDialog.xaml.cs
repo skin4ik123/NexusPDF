@@ -61,23 +61,54 @@ public partial class CommandPaletteDialog : Window
             dialog.Left = top.X - dialog.Width / 2;
             dialog.Top = top.Y;
         }
-        return dialog.ShowDialog() == true ? dialog._chosenId : null;
+        hub.FocusPrintCopies = false;
+        if (dialog.ShowDialog() != true) return null;
+        hub.FocusPrintCopies = CommandRegistry.Normalize(dialog.QueryBox.Text) is
+            "копии" or "копій" or "копії" or "copies" or "число копий" or "кількість копій" or "number of copies";
+        return dialog._chosenId;
+    }
+
+    private void UpdatePin(Button b)
+    {
+        if (b.DataContext is not PaletteRow row) return;
+        b.Visibility = UxCommandHub.CanPin(row.Id) ? Visibility.Visible : Visibility.Collapsed;
+        b.Content = _hub.IsPinned(row.Id) ? "★" : "☆";
+    }
+
+    private void OnPinReady(object sender, RoutedEventArgs e) => UpdatePin((Button)sender);
+    private void OnPinChanged(object sender, DependencyPropertyChangedEventArgs e) => UpdatePin((Button)sender);
+    private void OnPinClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: PaletteRow row } b)
+        {
+            _hub.Pin(row.Id);
+            UpdatePin(b);
+            e.Handled = true;
+        }
     }
 
     private string? _chosenId;
 
     private void Refresh()
     {
-        var matches = _hub.Registry.Search(QueryBox.Text, _context, Loc.Get, limit: 60);
+        string Subtitle(CommandMatch match)
+        {
+            var command = match.Command;
+            if (!match.Availability.IsAvailable)
+                return UxCommandHub.Reason(match.Availability.ReasonKey);
+            var section = AppMenuTree.Sections.FirstOrDefault(s => s.CommandIds.Contains(command.Id));
+            var category = section == null ? "" : Loc.Get(section.TitleKey);
+            var detail = Loc.Get(command.DescriptionKey);
+            if (detail.Length == 0 || detail == command.DescriptionKey) return category;
+            return category.Length == 0 ? detail : category + " · " + detail;
+        }
+
+        var matches = _hub.Registry.Search(QueryBox.Text, _context, Loc.Get);
         var rows = matches.Select(m => new PaletteRow(
             m.Command.Id,
             m.Command.Glyph,
             UxCommandHub.Title(m.Command, _context),
-            m.Availability.IsAvailable
-                ? Loc.Get(m.Command.DescriptionKey) == m.Command.DescriptionKey
-                    ? ""                                   // пояснения нет — строка остаётся короткой
-                    : Loc.Get(m.Command.DescriptionKey)
-                : UxCommandHub.Reason(m.Availability.ReasonKey),
+            Subtitle(m),
             m.Command.Shortcut,
             m.Availability.IsAvailable)).ToList();
 
@@ -87,7 +118,7 @@ public partial class CommandPaletteDialog : Window
 
         EmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ResultList.Visibility = rows.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        CountText.Text = Loc.F("UxPaletteCount", rows.Count);
+        CountText.Text = Loc.F("UxPaletteCount", rows.Count, _hub.Registry.All.Count);
     }
 
     private void OnQueryChanged(object sender, TextChangedEventArgs e) => Refresh();

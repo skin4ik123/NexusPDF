@@ -121,7 +121,10 @@ internal static partial class Program
         Capture(_main, "main-reader");
         if (workspaceOnly)
         {
+            if (_verify) await VerifyWorkspaceNavigationAsync();
             await ExerciseWorkspaceAsync();
+            if (_verify) await VerifyLocalizedReadersAsync();
+            if (_verify) await VerifyReviewsAsync();
             await _main.ViewModel.TryCloseAllAsync();
             _main.Close();
             await _services.DisposeAsync();
@@ -135,6 +138,19 @@ internal static partial class Program
             await InspectDialogAsync(typeof(PrintCenterDialog));
             ThemeManager.Apply("dark");
             await InspectDialogAsync(typeof(PrintCenterDialog), suffix: "-dark");
+            if (_verify)
+            {
+                ThemeManager.Apply("light");
+                try
+                {
+                    foreach (var language in new[] { "en", "uk" })
+                    {
+                        Loc.Load(language);
+                        await InspectDialogAsync(typeof(PrintCenterDialog), suffix: "-" + language);
+                    }
+                }
+                finally { Loc.Load("ru"); }
+            }
             await _main.ViewModel.TryCloseAllAsync();
             _main.Close();
             await _services.DisposeAsync();
@@ -373,6 +389,25 @@ internal static partial class Program
             name + " clears an invalid preview and prevents submission");
         range.Text = "2";
         Require(model.Plan?.Sheets.Count == 1 && sheets.SelectedIndex == 0, name + " recovers from a range error");
+        Require(copies.FontFamily.Equals(profile.FontFamily), name + " matches the profile font family");
+        range.Text = "1-3";
+        model.Duplex = NexusPdf.Printing.DuplexMode.LongEdge;
+        Require(model.Plan is { SheetCount: 6, SideCount: 9, Sheets.Count: 3 } &&
+                model.Sheets.Count == 4 && model.SummaryText.Contains("3 × 2 = 6"),
+            name + " three duplex sets have six sheets, nine printed sides and a preview-only back");
+        model.SelectedSheetIndex = 3;
+        Require(!model.CanGoForward && model.PreviewImage != null && model.PreviewStatus == Loc.Get("PrintBlankPreviewLabel") &&
+                model.PaperPreviewNote.Contains(Loc.Get("PrintBlankReverse")),
+            name + " shows a blank reverse without repeating page three");
+        var current = model.Plan;
+        model.ShowPaperGuides = false;
+        Require(ReferenceEquals(model.Plan, current) && model.BindingGuide == new Thickness(),
+            name + " preview guides do not change the print plan");
+        model.ShowPaperGuides = true;
+        Require(model.BindingGuide != new Thickness() && !string.IsNullOrWhiteSpace(model.MarginPreviewNote),
+            name + " indicates the flip edge and margin availability");
+        model.Duplex = NexusPdf.Printing.DuplexMode.Simplex;
+        range.Text = "2";
     }
 
     private static object? Argument(ParameterInfo parameter)

@@ -22,7 +22,7 @@ public static class AppMenuTree
         {
             CommandIds.Open, CommandIds.Save, CommandIds.SaveAs,
             CommandIds.Print, CommandIds.PrintQueue, CommandIds.BatchPrint,
-            CommandIds.DocumentProperties,
+            CommandIds.DocumentProperties, CommandIds.CheckCopy, CommandIds.SideBySide,
             CommandIds.DetachTab, CommandIds.NewWindow, CommandIds.CloseTab,
         }),
         new MenuSection("MenuEdit", new[]

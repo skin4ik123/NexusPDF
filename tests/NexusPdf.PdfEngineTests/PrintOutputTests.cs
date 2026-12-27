@@ -77,7 +77,9 @@ public sealed class PrintOutputTests : IAsyncLifetime
         foreach (var issue in plan.Issues)
             _output.WriteLine($"  [{issue.Level}] {issue.Message}");
 
-        var target = Path.Combine(_dir, name + ".pdf");
+        // Keep layout files separate even when the job name matches the input PDF.
+        var outputDir = Directory.CreateDirectory(Path.Combine(_dir, "layouts"));
+        var target = Path.Combine(outputDir.FullName, name + ".pdf");
         var result = await new PrintToFileService(_engine)
             .SaveAsync(document, plan, target, dpi, null, CancellationToken.None);
 
@@ -229,7 +231,9 @@ public sealed class PrintOutputTests : IAsyncLifetime
         var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
+            var original = await File.ReadAllBytesAsync(path);
             var result = await RunAsync(document, new LayoutSettings(), "mixed");
+            Assert.Equal(original, await File.ReadAllBytesAsync(path));
             Assert.Equal(3, result.SheetsWritten);
             Assert.Equal(2, result.VectorSheets);
 
@@ -254,7 +258,9 @@ public sealed class PrintOutputTests : IAsyncLifetime
         var document = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
         await using (document)
         {
+            var original = await File.ReadAllBytesAsync(path);
             var result = await RunAsync(document, new LayoutSettings(), "nocopy");
+            Assert.Equal(original, await File.ReadAllBytesAsync(path));
             Assert.Equal(1, result.SheetsWritten);
             Assert.Equal(0, result.VectorSheets);
 

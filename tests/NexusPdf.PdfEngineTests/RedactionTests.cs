@@ -89,8 +89,10 @@ public sealed class RedactionTests : IAsyncLifetime
         }
     }
 
-    [Fact]
-    public async Task Ocr_Layer_Words_Under_Redaction_Do_Not_Leak()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ocr_Layer_Words_Under_Redaction_Do_Not_Leak(bool erase)
     {
         // Репро утечки из ревизии: OCR-слой со словами, одно из которых под
         // вымаркой — оно НЕ должно вернуться невидимым текстом поверх чёрного.
@@ -104,8 +106,19 @@ public sealed class RedactionTests : IAsyncLifetime
                 new OcrWordBox("PUBLICWORD", 50, 100, 120, 14),
                 new OcrWordBox("HIDDENWORD", 50, 400, 120, 14),
             })));
-            document.Session.Apply(new AddOverlayOperation(0,
-                new RedactionDraft(30, 380, 200, 60))); // накрывает HIDDENWORD
+            PageOverlay mask = erase
+                ? new RegionEraseDraft(30, 380, 200, 60, 0xffffffff)
+                : new RedactionDraft(30, 380, 200, 60);
+            document.Session.Apply(new AddOverlayOperation(0, mask)); // накрывает HIDDENWORD
+            Assert.True(SaveService.ChangesSignedContent(document));
+            Assert.False(SaveService.CanSaveDirectWithOverlays(document));
+
+            await using (var page = await document.AcquireTextPageAsync(0, CancellationToken.None))
+            {
+                var draft = await page.Handle.GetPageTextAsync(page.PageIndex, CancellationToken.None);
+                Assert.Contains("PUBLICWORD", draft);
+                Assert.DoesNotContain("HIDDENWORD", draft);
+            }
 
             var saved = Path.Combine(Path.GetDirectoryName(path)!, "ocrleak-redacted.pdf");
             await new SaveService(_engine).SaveCopyAsync(document, saved, CancellationToken.None);

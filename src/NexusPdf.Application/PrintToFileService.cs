@@ -71,6 +71,7 @@ public sealed class PrintToFileService
         IProgress<(int Done, int Total)>? progress,
         CancellationToken ct)
     {
+        SaveService.ThrowIfTargetIsOpenSource(document, targetPath);
         if (plan.Sheets.Count == 0)
             throw new PrintToFileException("PrintNoSheets");
 

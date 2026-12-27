@@ -41,7 +41,7 @@ public sealed class CommandRegistry
     /// </summary>
     /// <param name="titleResolver">Перевод ключа названия — реестр не знает про локализацию.</param>
     public IReadOnlyList<CommandMatch> Search(
-        string query, SelectionContext context, Func<string, string> titleResolver, int limit = 30)
+        string query, SelectionContext context, Func<string, string> titleResolver, int limit = int.MaxValue)
     {
         var normalized = Normalize(query);
         var results = new List<CommandMatch>();
@@ -55,16 +55,19 @@ public sealed class CommandRegistry
                 ? 1
                 : ScoreOf(command, title, normalized);
             if (score <= 0) continue;
+            // Запрос об удалении фона относится прежде всего к уже выбранной
+            // подписи. При отсутствии выбора предлагаем вставить изображение.
+            if (score >= 700 && command.Id == CommandIds.AdjustImage &&
+                (context.HasSelectedImage || context.Kind == SelectionKind.Image)) score += 100;
 
             results.Add(new CommandMatch(command, score, availability));
         }
 
-        // Доступность важнее качества совпадения: показывать сверху команду,
-        // которую нельзя выполнить, — плохой совет, даже если её название
-        // совпало с запросом буква в букву. Недоступные не выбрасываются
-        // совсем — они уходят вниз вместе с причиной.
+        // Явные названия и синонимы важнее случайного совпадения даже без
+        // открытого файла. Внутри группы предпочитаем доступные действия.
         return results
-            .OrderByDescending(r => r.Availability.IsAvailable)
+            .OrderByDescending(r => r.Score >= 700)
+            .ThenByDescending(r => r.Availability.IsAvailable)
             .ThenByDescending(r => r.Score)
             .ThenBy(r => titleResolver(r.Command.TitleKey), StringComparer.CurrentCulture)
             .Take(limit)
@@ -73,29 +76,24 @@ public sealed class CommandRegistry
 
     private static int ScoreOf(CommandDescriptor command, string title, string query)
     {
-        var normalizedTitle = Normalize(title);
+        var name = Normalize(title);
+        if (name == query || Normalize(command.Shortcut) == query) return 1000;
+        var best = name.StartsWith(query, StringComparison.Ordinal) ? 800
+            : name.Contains(query, StringComparison.Ordinal) ? 500
+            : IsSubsequence(query, name) ? 150 : 0;
 
-        if (normalizedTitle == query) return 1000;
-        if (normalizedTitle.StartsWith(query, StringComparison.Ordinal)) return 700;
-        if (normalizedTitle.Contains(query, StringComparison.Ordinal)) return 500;
-
+        // Нельзя выходить на первом частичном совпадении. У этой же команды
+        // может быть точный синоним дальше в списке.
         foreach (var keyword in command.Keywords)
         {
-            var normalizedKeyword = Normalize(keyword);
-            if (normalizedKeyword == query) return 600;
-            if (normalizedKeyword.StartsWith(query, StringComparison.Ordinal)) return 400;
-            if (normalizedKeyword.Contains(query, StringComparison.Ordinal)) return 300;
+            var word = Normalize(keyword);
+            if (word == query) return 950;
+            if (best >= 400) continue;
+            if (word.StartsWith(query, StringComparison.Ordinal)) best = 400;
+            else if (word.Contains(query, StringComparison.Ordinal)) best = 300;
+            else if (best == 0 && IsSubsequence(query, word)) best = 100;
         }
-
-        // Нечёткое совпадение: буквы запроса идут по порядку внутри названия.
-        // Так «пвстр» находит «Повернуть страницы».
-        if (IsSubsequence(query, normalizedTitle)) return 150;
-
-        foreach (var keyword in command.Keywords)
-        {
-            if (IsSubsequence(query, Normalize(keyword))) return 100;
-        }
-        return 0;
+        return best;
     }
 
     /// <summary>
@@ -106,6 +104,7 @@ public sealed class CommandRegistry
         text.ToLowerInvariant()
             .Replace('ё', 'е')
             .Replace("…", "")
+            .Replace("...", "")
             .Replace("&", "")
             .Trim();
 

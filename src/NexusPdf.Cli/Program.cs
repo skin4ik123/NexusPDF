@@ -21,7 +21,14 @@ public static class Program
         Console.OutputEncoding = Encoding.UTF8;
         if (args.Length == 0 || args[0] is "--help" or "-h" or "/?" or "help")
         {
-            PrintUsage();
+            var language = args.Length > 1 ? args[1].ToLowerInvariant()
+                : System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+            if (args.Length > 2 || args.Length == 2 && language is not ("en" or "ru" or "uk"))
+            {
+                Console.Error.WriteLine("NexusPdfCli --help [en|ru|uk]");
+                return 1;
+            }
+            PrintUsage(language);
             return args.Length == 0 ? 1 : 0;
         }
 
@@ -97,7 +104,7 @@ public static class Program
         ["export-images"] = ["pages", "dpi", "format", "quality", "password", "force"],
         ["extract-text"] = ["password", "force"],
         ["word"] = ["pages", "ocr", "no-guess-tables", "engine", "lang", "password", "force"],
-        ["excel"] = ["pages", "ocr", "no-guess-tables", "dot-decimal", "engine", "lang", "password", "force"],
+        ["excel"] = ["pages", "ocr", "no-guess-tables", "dot-decimal", "decimal", "engine", "lang", "password", "force"],
         ["merge"] = ["force"],
         ["from-images"] = ["force"],
         ["optimize"] = ["force"],
@@ -253,12 +260,14 @@ public static class Program
                 // текстового слоя выгрузится пустой, и лучше сказать об этом,
                 // чем молча отдать пустышку.
                 var wantOcr = options.ContainsKey("ocr");
+                if (!wantOcr && (options.ContainsKey("lang") || options.ContainsKey("engine")))
+                    throw new UsageException($"{verb}: --lang and --engine require --ocr.");
+                var numberFormat = toWord ? null : ExcelDecimal(options);
                 ITextRecognizer? recognizer = null;
                 OcrService? ocr = null;
                 if (wantOcr)
                 {
-                    recognizer = CreateRecognizer(
-                        Get(options, "engine", "paddle"), Get(options, "lang", "cyrillic"));
+                    recognizer = CreateCliRecognizer(options);
                     if (!recognizer.IsAvailable)
                         throw new InvalidOperationException(recognizer.UnavailableReason);
                     ocr = new OcrService(recognizer);
@@ -292,12 +301,13 @@ public static class Program
                         {
                             var summary = await convert.ExportToExcelAsync(
                                 document, positional[1], pages,
-                                new ExcelExportOptions(DecimalIsComma: !options.ContainsKey("dot-decimal")),
+                                new ExcelExportOptions(DecimalIsComma: numberFormat),
                                 analysis, null, ct);
                             Console.WriteLine(
                                 $"Готово: листов {summary.Sheets}, таблиц {summary.Tables} " +
                                 $"(по линиям {summary.RulingTables}, по расположению {summary.GuessedTables}), " +
                                 $"чисел {summary.Numbers} → {positional[1]}");
+                            Console.WriteLine($"ambiguous={summary.AmbiguousCells} preserved_as_text={summary.PreservedCells}");
                             ReportScans(summary.ScannedPages, summary.RecognizedPages);
                         }
                     }
@@ -371,8 +381,7 @@ public static class Program
                 if (positional.Count != 2)
                     throw new UsageException("ocr: нужны <вход.pdf> и <выход.pdf>.");
                 RequireNotExists(positional[1], options);
-                using var ocrEngine = CreateRecognizer(
-                    Get(options, "engine", "paddle"), Get(options, "lang", "cyrillic"));
+                using var ocrEngine = CreateCliRecognizer(options);
                 if (!ocrEngine.IsAvailable)
                     throw new InvalidOperationException(ocrEngine.UnavailableReason);
                 Console.WriteLine("Движок: " + ocrEngine.DisplayName);
@@ -597,6 +606,36 @@ public static class Program
     /// что и в приложении; молчаливой подмены на Tesseract нет: если пакет не
     /// установлен, команда честно падает с причиной, а не читает другим языком.
     /// </summary>
+    private static ITextRecognizer CreateCliRecognizer(Dictionary<string, string> options)
+    {
+        var engine = Get(options, "engine", "paddle");
+        if (engine.Equals("tesseract", StringComparison.OrdinalIgnoreCase))
+        {
+            if (options.TryGetValue("lang", out var selected) &&
+                !selected.Equals("rus+eng", StringComparison.OrdinalIgnoreCase))
+                throw new UsageException("Tesseract 5 — --lang rus+eng");
+            return CreateRecognizer(engine, "rus+eng");
+        }
+        return CreateRecognizer(engine, Get(options, "lang", "cyrillic"));
+    }
+
+    private static bool? ExcelDecimal(Dictionary<string, string> options)
+    {
+        if (options.ContainsKey("dot-decimal"))
+        {
+            if (options.ContainsKey("decimal"))
+                throw new UsageException("--decimal text|comma|dot OR --dot-decimal");
+            return false;
+        }
+        return Get(options, "decimal", "text").ToLowerInvariant() switch
+        {
+            "text" => null,
+            "comma" => true,
+            "dot" => false,
+            _ => throw new UsageException("--decimal text|comma|dot"),
+        };
+    }
+
     internal static NexusPdf.Ocr.ITextRecognizer CreateRecognizer(string engineId, string languagePack)
     {
         if (string.Equals(engineId, "tesseract", StringComparison.OrdinalIgnoreCase))
@@ -758,10 +797,57 @@ public static class Program
                 "Добавьте --ocr, чтобы распознать их.");
     }
 
-    private static void PrintUsage()
+    private static void PrintInternationalUsage(bool uk)
     {
+        string T(string en, string ua) => uk ? ua : en;
+        Console.WriteLine("NexusPdfCli --help [en|ru|uk]");
+        Console.WriteLine(T("Local PDF operations. No internet connection needed.",
+            "Локальні операції з PDF. Інтернет не потрібен."));
+        void Command(string syntax, string en, string ua) =>
+            Console.WriteLine($"  {syntax}\n      {T(en, ua)}");
+        Command("export-images in.pdf folder [--pages 1-5] [--dpi 150] [--format png|jpeg] [--quality 90] [--password X]",
+            "Save selected pages as images. JPEG quality ranges from 1 to 100.",
+            "Зберегти вибрані сторінки як зображення. Якість JPEG від 1 до 100.");
+        Command("extract-text in.pdf out.txt [--password X]", "Extract text.", "Видобути текст.");
+        Command("word in.pdf out.docx [--pages 1-5] [--ocr] [--no-guess-tables] [--password X]",
+            "Rebuild paragraphs and tables and keep links, images and comments.",
+            "Відновити абзаци й таблиці та зберегти посилання, зображення й примітки.");
+        Command("excel in.pdf out.xlsx [--pages 1-5] [--decimal text|comma|dot] [--ocr] [--no-guess-tables] [--password X]",
+            "Keep ambiguous values as text by default. For 1,234 choose comma for 1.234 or dot for 1234. --dot-decimal means --decimal dot.",
+            "Неоднозначні числа типово залишаються текстом. Для 1,234 виберіть comma, щоб отримати 1.234, або dot для 1234. --dot-decimal означає --decimal dot.");
+        Console.WriteLine(T("  Word and Excel need --ocr to read scans. With --ocr you can set --engine and --lang.",
+            "  Для сканів у Word та Excel потрібен --ocr. Разом із ним можна задавати --engine та --lang."));
+        Command("merge out.pdf a.pdf b.pdf [...]", "Merge PDFs in order.", "Об’єднати PDF у вказаному порядку.");
+        Command("from-images out.pdf image1 image2 [...]", "Create a PDF from PNG, JPEG, BMP or TIFF images.",
+            "Створити PDF із зображень PNG, JPEG, BMP або TIFF.");
+        Command("optimize in.pdf out.pdf", "Lossless optimization and linearization.", "Оптимізація без втрат і лінеаризація.");
+        Command("compress in.pdf out.pdf [--preset smart|quality|balanced|max|structure|custom] [--dpi 150] [--quality 75] [--keep-fonts]",
+            "Lossy image compression. Explicit DPI or quality overrides the preset. Use --target-mb 5 alone for a size target.",
+            "Стиснення зображень із втратами. Явно задані DPI або якість замінюють профіль. Для цільового розміру вкажіть лише --target-mb 5.");
+        Command("protect in.pdf out.pdf [--password X] [--owner-password Y]",
+            "Save an encrypted copy. Set NEXUSPDF_PASSWORD instead of exposing the password in shell history.",
+            "Зберегти зашифровану копію. Задайте NEXUSPDF_PASSWORD, щоб пароль не потрапив до історії команд.");
+        Command("ocr in.pdf out.pdf [--editable] [--engine paddle|tesseract] [--lang ID] [--password X]",
+            "Add searchable or editable text. AcroForm fields become static. Default PaddleOCR pack cyrillic. Tesseract supports rus+eng only.",
+            "Додати текст для пошуку чи редагування. Поля AcroForm стануть статичними. Стандартний пакет PaddleOCR — cyrillic. Tesseract підтримує лише rus+eng.");
+        Command("compare a.pdf b.pdf [--text] [--align] [--password-a X] [--password-b Y]",
+            "Compare pages visually, optionally including text changes.", "Порівняти сторінки візуально та за потреби зміни тексту.");
+        Console.WriteLine(T("Use --force to overwrite existing outputs. Merge omits bookmarks and attachments.",
+            "Параметр --force перезаписує наявні результати. Об’єднання пропускає закладки й вкладення."));
+        Console.WriteLine(T("Exit codes 0 success, 1 invalid arguments, 2 failure, 3 differences, 5 result exceeds target.",
+            "Коди виходу 0 успіх, 1 хибні аргументи, 2 помилка, 3 знайдено відмінності, 5 результат перевищує ліміт."));
+    }
+
+    private static void PrintUsage(string language)
+    {
+        if (language != "ru")
+        {
+            PrintInternationalUsage(language == "uk");
+            return;
+        }
         Console.WriteLine("""
 NexusPdfCli — консольные операции NexusPDF (локально, без интернета).
+NexusPdfCli --help [en|ru|uk]
 
 Команды:
   export-images <вход.pdf> <папка>   [--pages 1-5] [--dpi 150] [--format png|jpeg] [--quality 90] [--password X]
@@ -771,7 +857,10 @@ NexusPdfCli — консольные операции NexusPDF (локально
   word          <вход.pdf> <выход.docx> [--pages 1-5] [--ocr] [--no-guess-tables]
       Экспорт в Word: абзацы, таблицы, ссылки, примечания, картинки.
       Разметка ВОССТАНАВЛИВАЕТСЯ по расположению текста — в PDF её нет.
-  excel         <вход.pdf> <выход.xlsx> [--pages 1-5] [--ocr] [--dot-decimal]
+  excel         <вход.pdf> <выход.xlsx> [--pages 1-5] [--ocr] [--decimal text|comma|dot]
+      Спорные числа по умолчанию остаются текстом. Для 1,234 параметр
+      comma даёт дробное 1.234, dot даёт 1234. Старый ключ --dot-decimal
+      равносилен --decimal dot. Обе команды с --ocr принимают --engine и --lang.
       Экспорт таблиц в Excel: числа числами, ссылки живыми. Таблицы берутся
       по нарисованным границам, а без них — по просветам между колонками.
       --ocr распознаёт страницы-сканы, иначе они выгружаются пустыми.

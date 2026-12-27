@@ -104,7 +104,13 @@
     </Setter>
   </Style>
 
+  <Style x:Key="ToolbarFocus">
+    <Setter Property="Control.Template">
+      <Setter.Value><ControlTemplate><Rectangle Margin="1" RadiusX="5" RadiusY="5" Stroke="{DynamicResource Accent}" StrokeThickness="2"/></ControlTemplate></Setter.Value>
+    </Setter>
+  </Style>
   <Style x:Key="ToolButton" TargetType="ButtonBase">
+    <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
     <Setter Property="Padding" Value="{DynamicResource UxToolPadding}"/>
@@ -114,7 +120,7 @@
     <Setter Property="HorizontalContentAlignment" Value="Center"/>
     <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
-    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ToolbarFocus}"/>
     <!-- Кнопки панели показывают только значок: без этого экранный диктор
          не может их назвать. Имя берётся из той же подсказки, что видит
          зрячий пользователь. -->
@@ -337,7 +343,7 @@
     <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Margin" Value="0,1"/>
-    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ToolbarFocus}"/>
     <Setter Property="AutomationProperties.Name"
             Value="{Binding Content, RelativeSource={RelativeSource Self}}"/>
     <Setter Property="Template">
@@ -368,7 +374,7 @@
               </Grid>
               <!-- Подпись — одно слово в строку. Длинное слово («Комментарии»)
                    чуть уменьшается, а не рвётся посередине на «Комментари / и». -->
-              <Viewbox Margin="0,4,0,0" MaxWidth="64" StretchDirection="DownOnly" HorizontalAlignment="Center">
+              <Viewbox Margin="0,4,0,0" MaxWidth="80" StretchDirection="DownOnly" HorizontalAlignment="Center">
                 <TextBlock x:Name="Label" FontSize="10.5" TextAlignment="Center" TextWrapping="NoWrap"
                            Foreground="{TemplateBinding Foreground}"
                            Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"/>
@@ -488,7 +494,7 @@
     <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}"/>
     <Setter Property="SelectionBrush" Value="{DynamicResource Accent}"/>
     <Setter Property="KeyboardNavigation.TabNavigation" Value="None"/>
-    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ToolbarFocus}"/>
     <Setter Property="AllowDrop" Value="True"/>
     <Setter Property="Template">
       <Setter.Value>
@@ -542,7 +548,7 @@
     <Setter Property="SelectionBrush" Value="{DynamicResource Accent}"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="KeyboardNavigation.TabNavigation" Value="None"/>
-    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ToolbarFocus}"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="PasswordBox">
@@ -697,7 +703,7 @@
     <Setter Property="Margin" Value="4,1"/>
     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
-    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ToolbarFocus}"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ListBoxItem">
@@ -724,6 +730,7 @@
   </Style>
 
   <Style x:Key="DocTabItem" TargetType="TabItem">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ToolbarFocus}"/>
     <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
     <!-- Иначе диктор читает имя типа модели представления вместо имени файла. -->
     <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}"/>
@@ -993,7 +1000,7 @@
     <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
     <Setter Property="Background" Value="{DynamicResource InputBg}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource InputBorder}"/>
-    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ToolbarFocus}"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="Template">
@@ -1050,7 +1057,7 @@
   <!-- ===== Переключатель «один из» ===== -->
   <Style TargetType="RadioButton">
     <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
-    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ToolbarFocus}"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="Template">
@@ -1106,7 +1113,7 @@
   </Style>
 
   <Style TargetType="Slider">
-    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ToolbarFocus}"/>
     <Setter Property="MinHeight" Value="24"/>
     <Setter Property="Template">
       <Setter.Value>
@@ -1180,7 +1187,7 @@
   <!-- ===== Раскрывающийся раздел ===== -->
   <Style x:Key="ExpanderHeaderToggle" TargetType="ToggleButton">
     <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
-    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ToolbarFocus}"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Template">
       <Setter.Value>
@@ -1309,7 +1316,7 @@
     <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
     <Setter Property="Background" Value="{DynamicResource InputBg}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource InputBorder}"/>
-    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ToolbarFocus}"/>
     <Setter Property="Cursor" Value="IBeam"/>
     <Setter Property="Height" Value="32"/>
     <Setter Property="Template">
@@ -1356,7 +1363,7 @@
     <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
     <Setter Property="Background" Value="{DynamicResource CardBg}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource CardBorder}"/>
-    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ToolbarFocus}"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Template">
       <Setter.Value>

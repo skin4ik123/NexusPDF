@@ -32,6 +32,7 @@ public sealed class CommentSummaryService
         string documentTitle,
         CancellationToken ct)
     {
+        SaveService.ThrowIfTargetIsOpenSource(document, targetPath);
         var comments = await CollectAsync(document, settings, ct).ConfigureAwait(false);
         var pages = CommentSummaryLayout.Build(comments, A4, settings, documentTitle);
 

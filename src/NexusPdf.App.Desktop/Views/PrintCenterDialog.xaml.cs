@@ -42,11 +42,13 @@ public partial class PrintCenterDialog : Window
     /// </param>
     public static void Run(
         Window? owner, DocumentViewModel document, AppServices services,
-        IReadOnlyList<int>? preselectedPages = null)
+        IReadOnlyList<int>? preselectedPages = null, bool focusCopies = false)
     {
         var dialog = new PrintCenterDialog(document, services, preselectedPages);
         if (owner is { IsLoaded: true })
             dialog.Owner = owner;
+        if (focusCopies)
+            dialog.ContentRendered += (_, _) => { dialog.CopiesBox.Focus(); dialog.CopiesBox.SelectAll(); };
         dialog.ShowDialog();
     }
 
@@ -84,6 +86,7 @@ public partial class PrintCenterDialog : Window
             var scale = Math.Min(width / image.Width, height / image.Height);
             SheetSurface.Width = Math.Floor(image.Width * scale);
             SheetSurface.Height = Math.Floor(image.Height * scale);
+            HardMarginBand.BorderThickness = _model.HardMarginGuide(SheetSurface.Width, SheetSurface.Height);
         }
         var dpi = VisualTreeHelper.GetDpi(this);
         _model.SetPreviewArea(width * dpi.DpiScaleX, height * dpi.DpiScaleY);
@@ -137,6 +140,9 @@ public partial class PrintCenterDialog : Window
         };
         if (dialog.ShowDialog(this) != true) return;
 
+        using var output = OutputReservation.TryAcquire(this, dialog.FileName);
+        if (output == null) return;
+
         var ct = _model.BeginSubmit(Loc.Get("PrintCommentSummary"));
         try
         {
@@ -184,6 +190,9 @@ public partial class PrintCenterDialog : Window
             OverwritePrompt = true,
         };
         if (dialog.ShowDialog(this) != true) return;
+
+        using var output = OutputReservation.TryAcquire(this, dialog.FileName);
+        if (output == null) return;
 
         var ct = _model.BeginSubmit(Loc.Get("PrintSaveToFile"));
         try

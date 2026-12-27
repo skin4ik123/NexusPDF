@@ -1,0 +1,51 @@
+<Window x:Class="NexusPdf.App.Desktop.Views.ExcelReviewDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:NexusPdf.App.Desktop.Localization"
+        Title="{l:Loc ExcelReview}" Width="740" Height="460" MinWidth="490" MinHeight="320"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="{DynamicResource PanelBg}">
+  <Grid Margin="20">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <TextBlock x:Name="Summary" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+               Foreground="{DynamicResource TextBrush}"/>
+    <TextBlock Grid.Row="1" Text="{l:Loc ExcelReviewHint}" TextWrapping="Wrap"
+               Foreground="{DynamicResource TextSecondary}" Margin="0,6,0,12"/>
+    <ListBox x:Name="Rows" Grid.Row="2" BorderThickness="0" Background="Transparent"
+             HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+             AutomationProperties.Name="{l:Loc ExcelNumbers}" VirtualizingPanel.VirtualizationMode="Recycling">
+      <ListBox.ItemTemplate>
+        <DataTemplate>
+          <Grid Margin="0,6,8,6">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="205"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Margin="0,0,10,0">
+              <TextBlock Text="{Binding Label}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}"/>
+              <TextBlock Text="{Binding Example}" ToolTip="{Binding Example}" TextTrimming="CharacterEllipsis"
+                         Foreground="{DynamicResource TextBrush}" FontSize="16" FontWeight="SemiBold"/>
+              <TextBlock Text="{Binding Values}" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+            </StackPanel>
+            <ComboBox Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="{Binding Label}"
+                      SelectedIndex="{Binding Choice, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+              <ComboBoxItem Content="{l:Loc ExcelText}"/>
+              <ComboBoxItem Content="{l:Loc ExcelCommaShort}"/>
+              <ComboBoxItem Content="{l:Loc ExcelDotShort}"/>
+            </ComboBox>
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <WrapPanel Grid.Row="3" Margin="0,14,0,0" HorizontalAlignment="Right">
+      <Button Style="{StaticResource LinkButton}" Content="{l:Loc ExcelLoadTemplate}" Click="OnLoadTemplate"/>
+      <Button Style="{StaticResource LinkButton}" Content="{l:Loc ExcelSaveTemplate}" Click="OnSaveTemplate" Margin="4,0,12,0"/>
+      <Button Style="{StaticResource PrimaryButton}" Content="{l:Loc ExportAction}" Click="OnAccept" IsDefault="True"/>
+      <Button Style="{StaticResource SecondaryButton}" Content="{l:Loc Cancel}" IsCancel="True" Margin="8,0,0,0"/>
+    </WrapPanel>
+  </Grid>
+</Window>
