@@ -15,9 +15,21 @@ function Assert([bool]$Condition, [string]$Message) {
 
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/verify-installed-ui.ps1 -Exe $setup -Output $evidence -Setup
 Assert ($LASTEXITCODE -eq 0) 'The delivered EXE opens its real setup window'
+$publish = (Resolve-Path 'artifacts/publish/win-x64').Path
+$payload = @(Get-ChildItem $publish -File -Recurse)
+Assert ($payload.Count -gt 0) 'Published application files available for verification'
 for ($attempt = 0; $attempt -lt 2; $attempt++) {
     $process = Start-Process $setup -ArgumentList @('/S', '/nodesktop', "/dir=$installed") -PassThru -Wait
     Assert ($process.ExitCode -in 0, 3010) "Installation/reinstallation $attempt succeeds"
+    # MSI can return success even if it skipped files during an upgrade.
+    foreach ($file in $payload) {
+        $relative = $file.FullName.Substring($publish.Length + 1)
+        $target = Join-Path $installed $relative
+        if (-not (Test-Path -LiteralPath $target -PathType Leaf) -or
+            (Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {
+            throw "Installation $attempt is missing or changed $relative"
+        }
+    }
 }
 $exe = Join-Path $installed 'NexusPdf.exe'
 $cli = Join-Path $installed 'NexusPdfCli.exe'

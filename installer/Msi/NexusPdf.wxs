@@ -36,12 +36,14 @@
       build left two identical entries in "Installed apps", and neither could
       remove the other's files.
 
-      Schedule=afterInstallInitialize removes the old copy BEFORE the new files
-      are laid down, so a downgrade of a single component can never win.
+      File costing happens before RemoveExistingProducts. If an older package
+      contains a newer private DLL, MSI can skip copying it, then remove it
+      along with the old package. Reinstall the entire private payload.
     -->
     <MajorUpgrade AllowSameVersionUpgrades="yes"
                   Schedule="afterInstallInitialize"
                   DowngradeErrorMessage="A newer version of NexusPDF is already installed." />
+    <Property Id="REINSTALLMODE" Value="amus"/>
     <MediaTemplate EmbedCab="yes"/>
 
     <!-- Scope=perUserOrMachine already defaults to a per-user install (no admin
