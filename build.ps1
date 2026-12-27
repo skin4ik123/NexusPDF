@@ -147,7 +147,9 @@ $crt = Get-ChildItem (Join-Path $vs "VC\Redist\MSVC") -Directory -ErrorAction Si
     ForEach-Object { Get-ChildItem (Join-Path $_.FullName "x64") -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue } |
     Select-Object -First 1
 if (-not $crt) { Write-Error "Не найдена папка Microsoft.VC*.CRT в $vs\VC\Redist\MSVC"; exit 1 }
-foreach ($name in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
+# ONNX Runtime (PaddleOCR) загружает также msvcp140_1.dll. Копии в tools/qpdf
+# недостаточно при запуске программы на чистой Windows.
+foreach ($name in "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
     $file = Join-Path $crt.FullName $name
     if (-not (Test-Path $file)) { Write-Error "Нет $file"; exit 1 }
     Copy-Item $file $publishDir -Force
