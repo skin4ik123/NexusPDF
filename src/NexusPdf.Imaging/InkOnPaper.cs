@@ -4,16 +4,40 @@ namespace NexusPdf.Imaging;
 /// phone photo with a shadow does not acquire a hard rectangular outline.</summary>
 public static class InkOnPaper
 {
-    public sealed record Result(byte[] Pixels, int Width, int Height);
+    public sealed record Result(byte[] Pixels, int Width, int Height, int TrimX = 0, int TrimY = 0);
+    public readonly record struct Dab(int X, int Y, int Radius, bool Recover);
+
+    private static byte[] StrokeMask(int width, int height, IReadOnlyList<Dab> marks, CancellationToken ct)
+    {
+        var mask = new byte[width * height];
+        foreach (var mark in marks)
+        {
+            ct.ThrowIfCancellationRequested();
+            if ((uint)mark.X >= width || (uint)mark.Y >= height) continue;
+            var radius = Math.Clamp(mark.Radius, 1, 1024);
+            int bottom = Math.Min(height - 1, mark.Y + radius);
+            for (int y = Math.Max(0, mark.Y - radius); y <= bottom; ++y)
+            {
+                int dx = (int)Math.Sqrt(radius * radius - (y-mark.Y) * (y-mark.Y));
+                int left = Math.Max(0, mark.X - dx);
+                int right = Math.Min(width - 1, mark.X + dx);
+                mask.AsSpan(y * width + left, right - left + 1).Fill(mark.Recover ? (byte)2 : (byte)1);
+            }
+        }
+        return mask;
+    }
+
     private readonly record struct Paper(int Blue, int Green, int Red);
 
     public static Result Prepare(byte[] source, int width, int height, bool removePaper, int threshold,
-        bool trim, uint? ink, CancellationToken ct = default)
+        bool trim, uint? ink, CancellationToken ct = default,
+        IReadOnlyList<Dab>? marks = null)
     {
         if (width < 1 || height < 1 || source.Length != checked(width * height * 4))
             throw new ArgumentException(nameof(source));
         ct.ThrowIfCancellationRequested();
-        if (!removePaper && !trim && ink == null) return new(source, width, height);
+        var mask = marks is { Count: > 0 } ? StrokeMask(width, height, marks, ct) : null;
+        if (mask == null && !removePaper && !trim && ink == null) return new(source, width, height);
         int cell = Math.Max(48, Math.Max(width, height) / 18);
         int cols = (width + cell - 1) / cell, rows = (height + cell - 1) / cell;
         var paper = new Paper[cols * rows];
@@ -57,7 +81,8 @@ public static class InkOnPaper
             for (int x = 0, p = y*width*4; x < width; x++, p+=4)
             {
                 int a = source[p+3], b = source[p], g = source[p+1], r = source[p+2];
-                if (a == 0) continue;
+                byte edit = mask?[p >> 2] ?? 0;
+                if (a == 0 || edit == 1) continue;
                 if (removePaper)
                 {
                     var white = paper[y / cell * cols + x / cell];
@@ -67,8 +92,10 @@ public static class InkOnPaper
                     g = Math.Min(255, g*255 / white.Green);
                     r = Math.Min(255, r*255 / white.Red);
                     int density = 255 - Math.Min(b, Math.Min(g,r));
-                    if (density <= floor) continue;
-                    a = a * (density-floor) / (255-floor);
+                    // Restore from the source with a zero cutoff. Keep the paper clear.
+                    var cutoff = edit == 2 ? 0 : floor;
+                    if (density <= cutoff) continue;
+                    a = a * (density-cutoff) / (255-cutoff);
                     b = 255 - (255-b)*255 / density;
                     g = 255 - (255-g)*255 / density;
                     r = 255 - (255-r)*255 / density;
@@ -92,6 +119,6 @@ public static class InkOnPaper
         var cropped = new byte[w*h*4];
         for (int y=0; y<h; y++)
             Buffer.BlockCopy(pixels, ((top+y)*width+leftEdge)*4, cropped, y*w*4, w*4);
-        return new(cropped,w,h);
+        return new(cropped,w,h,leftEdge,top);
     }
 }

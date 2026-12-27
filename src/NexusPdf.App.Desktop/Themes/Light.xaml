@@ -4,17 +4,17 @@
        серый слой, панели и карточки — светлее и с тонкой рамкой, акцент —
        фирменный синий (тот же, что на значке программы). Наведение и нажатие —
        полупрозрачные: одинаково ложатся и на серый слой, и на белую карточку. -->
-  <SolidColorBrush x:Key="WindowBg" Color="#F3F4F6"/>
-  <SolidColorBrush x:Key="ToolbarBg" Color="#F3F4F6"/>
-  <SolidColorBrush x:Key="PanelBg" Color="#FBFBFC"/>
+  <SolidColorBrush x:Key="WindowBg" Color="#F1F5FA"/>
+  <SolidColorBrush x:Key="ToolbarBg" Color="#F1F5FA"/>
+  <SolidColorBrush x:Key="PanelBg" Color="#F8FAFD"/>
   <SolidColorBrush x:Key="CardBg" Color="#FFFFFF"/>
   <SolidColorBrush x:Key="CardBorder" Color="#E3E5E9"/>
-  <SolidColorBrush x:Key="ViewerBg" Color="#E8EAED"/>
+  <SolidColorBrush x:Key="ViewerBg" Color="#E2E8F1"/>
   <SolidColorBrush x:Key="PanelBorder" Color="#E0E2E6"/>
-  <SolidColorBrush x:Key="TextBrush" Color="#1B1D21"/>
-  <SolidColorBrush x:Key="TextSecondary" Color="#5D626B"/>
+  <SolidColorBrush x:Key="TextBrush" Color="#192B44"/>
+  <SolidColorBrush x:Key="TextSecondary" Color="#4F6079"/>
   <SolidColorBrush x:Key="Accent" Color="#2563EB"/>
-  <SolidColorBrush x:Key="AccentHover" Color="#3A73EE"/>
+  <SolidColorBrush x:Key="AccentHover" Color="#194EC5"/>
   <SolidColorBrush x:Key="AccentPressed" Color="#1E54CC"/>
   <SolidColorBrush x:Key="AccentText" Color="#FFFFFF"/>
   <SolidColorBrush x:Key="AccentSoft" Color="#E5EDFD"/>
@@ -23,10 +23,10 @@
   <SolidColorBrush x:Key="SelectedBg" Color="#E5EDFD"/>
   <SolidColorBrush x:Key="SelectedBorder" Color="#2563EB"/>
   <SolidColorBrush x:Key="InputBg" Color="#FFFFFF"/>
-  <SolidColorBrush x:Key="InputBorder" Color="#D5D8DE"/>
+  <SolidColorBrush x:Key="InputBorder" Color="#8794A8"/>
   <SolidColorBrush x:Key="PageBg" Color="#FFFFFF"/>
   <SolidColorBrush x:Key="HighlightBrush" Color="#66FFD54F"/>
-  <SolidColorBrush x:Key="TabActiveBg" Color="#FBFBFC"/>
+  <SolidColorBrush x:Key="TabActiveBg" Color="#F8FAFD"/>
   <SolidColorBrush x:Key="TabInactiveBg" Color="Transparent"/>
   <SolidColorBrush x:Key="WarningBg" Color="#FFF4E5"/>
   <SolidColorBrush x:Key="WarningBorder" Color="#F5C27A"/>

@@ -82,7 +82,7 @@ public sealed class VisiblePageLayer : FrameworkElement
     {
         _timer.Stop();
         if (_page is not { } page || _scroll is not { } scroll || !IsVisible ||
-            page.ScreenRenderer is not { } renderer || !scroll.IsAncestorOf(this)) return;
+            !page.IsLive || page.ScreenRenderer is not { } renderer || !scroll.IsAncestorOf(this)) return;
         var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         int w = (int)Math.Round(ActualWidth * dpi), h = (int)Math.Round(ActualHeight * dpi);
         if (w <= 0 || h <= 0 || ViewportLayout.PreviewSize(w, h) == (w, h)) return;
@@ -108,7 +108,7 @@ public sealed class VisiblePageLayer : FrameworkElement
                 var cache = page.Owner.Cache;
                 var r = page.PageRef;
                 var id = RenderCache.MakeKey(r.SourceId, r.SourcePageIndex, r.RotationOffset, w, h)
-                    + $":tile:{k.Form}:{k.X}:{k.Y}";
+                    + $":tile:{page.RenderRevision}:{k.Form}:{k.X}:{k.Y}";
                 var bitmap = cache.TryGet(id);
                 if (bitmap == null)
                 {
@@ -118,7 +118,7 @@ public sealed class VisiblePageLayer : FrameworkElement
                     cts.Token.ThrowIfCancellationRequested();
                     bitmap = await BitmapFactory.PrepareAsync(pixels, cts.Token);
                     cts.Token.ThrowIfCancellationRequested();
-                    if (k.Form != page.Owner.FormRenderVersion) return;
+                    if (!page.IsLive || k.Form != page.Owner.FormRenderVersion || !ReferenceEquals(_page, page)) return;
                     cache.Store(id, bitmap);
                 }
                 _visible[k] = bitmap;

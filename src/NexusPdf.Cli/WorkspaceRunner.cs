@@ -60,6 +60,8 @@ internal sealed class WorkspaceRunner(IPdfRenderEngine engine, WorkspaceJob job,
     {
         if (job.TargetBytes < 0 || job.Files.Length == 0) throw new ArgumentException(nameof(job));
         Directory.CreateDirectory(job.TaskFolder);
+        using var history = job.ResumeId.Length > 0 && !job.Merge
+            ? WorkspaceRecovery.Open(Path.Combine(AppPaths.Root, "Unfinished"), job) : null;
         var staged = new List<string>();
         int totalPages = 0, failures = 0, index = 0;
         foreach (var file in job.Files)
@@ -68,6 +70,22 @@ internal sealed class WorkspaceRunner(IPdfRenderEngine engine, WorkspaceJob job,
             Send(new("Progress", file, ++index));
             try
             {
+                // On Windows, hold a read-only share until publication so that
+                // the checkpoint identifies the revision used by the PDF engine.
+                await using var locked = history == null ? null : new FileStream(file, FileMode.Open,
+                    FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                string hash = locked == null ? "" : await WorkspaceRecovery.FingerprintAsync(locked, ct);
+                if (history != null && await history.MatchAsync(file, hash, ct) is { } done)
+                {
+                    // Rebuild any cross-file inspection state without recompressing the copy.
+                    if (job.Inspect)
+                    {
+                        await using var original = await OpenedDocument.OpenAsync(engine, file, null, ct);
+                        await InspectAsync(file, original.PrimaryHandle);
+                    }
+                    Send(new("Reused", done.Output));
+                    continue;
+                }
                 var (ready, pages) = await PrepareAsync(file);
                 if (job.Merge)
                 {
@@ -76,7 +94,8 @@ internal sealed class WorkspaceRunner(IPdfRenderEngine engine, WorkspaceJob job,
                 }
                 else if (job.Enhance || job.Ocr || job.Compress || job.TargetBytes > 0)
                 {
-                    await FinishAsync(ready, file, pages);
+                    var output = await FinishAsync(ready, file, pages);
+                    if (history != null) await history.CommitAsync(file, hash, output);
                     if (ready != file) File.Delete(ready);
                 }
                 else Send(new("Checked", file, pages));
@@ -87,7 +106,11 @@ internal sealed class WorkspaceRunner(IPdfRenderEngine engine, WorkspaceJob job,
                 Send(ex is PdfPasswordRequiredException ? new("Protected", file) : new("Error", file, Detail: ex.Message));
             }
         }
-        if (!job.Merge) return;
+        if (!job.Merge)
+        {
+            if (failures == 0) history?.Complete();
+            return;
+        }
         if (failures != 0) { Send(new("Incomplete")); return; }
         var combined = staged[0];
         if (staged.Count > 1)
@@ -191,7 +214,7 @@ internal sealed class WorkspaceRunner(IPdfRenderEngine engine, WorkspaceJob job,
         return await SizeFit.WriteAsync(new MuPdfCompressionEngine(), source, output, limit, Check, progress, ct);
     }
 
-    private async Task FinishAsync(string input, string original, int pages)
+    private async Task<string> FinishAsync(string input, string original, int pages)
     {
         string chosen = input;
         bool reached = true;
@@ -221,11 +244,15 @@ internal sealed class WorkspaceRunner(IPdfRenderEngine engine, WorkspaceJob job,
         Directory.CreateDirectory(job.Output);
         string stem = Path.GetFileNameWithoutExtension(original);
         string stage = Path.Combine(job.Output, ".nexus-" + Guid.NewGuid().ToString("N") + ".tmp");
+        bool ownsStage = false;
+        // Report the exact temporary name only after our exclusive CreateNew succeeds.
         try
         {
             await using (var src = File.OpenRead(chosen))
             await using (var dst = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
             {
+                ownsStage = true;
+                Send(new("Staging", stage));
                 await src.CopyToAsync(dst, ct);
                 dst.Flush(true);
             }
@@ -235,13 +262,15 @@ internal sealed class WorkspaceRunner(IPdfRenderEngine engine, WorkspaceJob job,
                 string target = Path.Combine(job.Output, stem + (i == 1 ? "" : $" ({i})") + ".pdf");
                 try { File.Move(stage, target); }
                 catch (IOException) when (File.Exists(target)) { continue; }
+                ownsStage = false;
                 Send(new(reached ? "Created" : "Oversize", target, pages, Size: new FileInfo(target).Length));
-                break;
+                return target;
             }
         }
         finally
         {
-            File.Delete(stage);
+            if (ownsStage) File.Delete(stage);
+            Send(new("Unstaged"));
             if (chosen != input) File.Delete(chosen);
         }
     }

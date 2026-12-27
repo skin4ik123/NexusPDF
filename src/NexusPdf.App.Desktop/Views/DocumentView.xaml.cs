@@ -40,6 +40,38 @@ public partial class DocumentView : UserControl
         _vm?.CommitTextBlock();
     }
 
+    private void OnDock(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Primitives.ButtonBase { Tag: string key } && Window.GetWindow(this) is MainWindow w)
+            w.ViewModel.SelectDock(key);
+    }
+    private void InvokeSelected(string id)
+    {
+        if (Window.GetWindow(this) is not MainWindow w || _vm == null || !_vm.HasOrganizeSelection) return;
+        var hub = w.ViewModel.Ux;
+        var pages = _vm.OrganizeSelectedPages.ToArray();
+        hub.Invoke(id, new Services.Ux.UxTarget { Context = hub.Snapshot(NexusPdf.Ux.SelectionKind.Page, pages), Document = _vm, Pages = pages });
+    }
+    private void OnPrintSelection(object sender, RoutedEventArgs e) => InvokeSelected(NexusPdf.Ux.CommandIds.PrintSelectedPages);
+    private void OnSendSelection(object sender, RoutedEventArgs e) => InvokeSelected(NexusPdf.Ux.CommandIds.SendPagesToDocument);
+    private void UpdatePin(Button b)
+    {
+        if (b.DataContext is not Services.Ux.QuickPanelItem item || Window.GetWindow(this) is not MainWindow w) return;
+        b.Visibility = Services.Ux.UxCommandHub.CanPin(item.Id) ? Visibility.Visible : Visibility.Collapsed;
+        b.Content = w.ViewModel.Ux.IsPinned(item.Id) ? "★" : "☆";
+    }
+    private void OnPinReady(object sender, RoutedEventArgs e) => UpdatePin((Button)sender);
+    private void OnPinChanged(object sender, DependencyPropertyChangedEventArgs e) => UpdatePin((Button)sender);
+    private void OnPinClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: Services.Ux.QuickPanelItem item } b && Window.GetWindow(this) is MainWindow w)
+        {
+            w.ViewModel.Ux.Pin(item.Id);
+            UpdatePin(b);
+            e.Handled = true;
+        }
+    }
+
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (_vm != null)
@@ -548,9 +580,16 @@ public partial class DocumentView : UserControl
         _inlineEditor = editor;
 
         var captured = target;
-        editor.Finished += async (_, result) =>
+        var owner = _vm!;
+        var edit = PendingInlineEdits.Register(owner, editor);
+        editor.Finished += (_, result) =>
         {
-            _inlineEditor = null;
+            if (ReferenceEquals(_inlineEditor, editor)) _inlineEditor = null;
+            edit.Finish(editor, () => ApplyResultAsync(result));
+        };
+
+        async Task ApplyResultAsync(InlineTextResult? result)
+        {
             if (result == null) return;
             if (result.Text == captured.Text && !result.StyleChanged) return;
 
@@ -568,7 +607,7 @@ public partial class DocumentView : UserControl
             {
                 try
                 {
-                    substituted = !await _vm.CanRenderInlineAsync(
+                    substituted = !await owner.CanRenderInlineAsync(
                         page, captured, result.Text, CancellationToken.None);
                 }
                 catch (Exception ex)
@@ -577,10 +616,10 @@ public partial class DocumentView : UserControl
                 }
             }
 
-            _vm.ApplyInlineText(page, captured, result.Text, result.Style,
+            owner.ApplyInlineText(page, captured, result.Text, result.Style,
                 VisualTreeHelper.GetDpi(this).DpiScaleX,
                 substituted ? "TextEditFontSubstituted" : null);
-        };
+        }
     }
 
     /// <summary>
@@ -609,7 +648,7 @@ public partial class DocumentView : UserControl
 
         // Двойной клик обрабатывается ДО выделения текста: иначе второй щелчок
         // уходил бы в выделение слова и правка не начиналась бы никогда.
-        if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2 && TryBeginInlineEdit(e))
+        if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2 && !_vm.IsMeasuring && TryBeginInlineEdit(e))
         {
             e.Handled = true;
             return;
@@ -1459,7 +1498,7 @@ public partial class DocumentView : UserControl
             OrganizeList.ScrollIntoView(_vm.Pages[Math.Clamp(pageIndex, 0, _vm.Pages.Count - 1)]);
             return;
         }
-        _scroller.ScrollToVerticalOffset(_vm.GetPageTop(pageIndex));
+        _scroller.ScrollToVerticalOffset(Math.Max(0, _vm.GetPageTop(pageIndex) + _vm.JumpOffset));
     }
 
     private void OnPagesMouseWheel(object sender, MouseWheelEventArgs e)
@@ -2131,7 +2170,7 @@ public partial class DocumentView : UserControl
                 _ = _vm.FormKeyAsync(0x28, dpi, shift);
                 e.Handled = true;
                 break;
-            case Key.Tab:
+            case Key.Tab when (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) == 0:
                 // Tab — к следующему полю, Shift+Tab — к предыдущему, как в
                 // любой анкете. Без перехвата WPF увёл бы фокус из документа.
                 _ = _vm.FormKeyAsync(0x09, dpi, shift);

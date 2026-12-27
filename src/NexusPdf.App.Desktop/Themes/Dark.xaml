@@ -4,8 +4,8 @@
        чуть светлее, акцент — светлый синий с тёмным текстом на нём (так
        Windows 11 рисует акцентные кнопки в тёмной теме: белое на ярко-синем
        режет глаз). -->
-  <SolidColorBrush x:Key="WindowBg" Color="#1E1F22"/>
-  <SolidColorBrush x:Key="ToolbarBg" Color="#1E1F22"/>
+  <SolidColorBrush x:Key="WindowBg" Color="#192231"/>
+  <SolidColorBrush x:Key="ToolbarBg" Color="#192231"/>
   <SolidColorBrush x:Key="PanelBg" Color="#26272B"/>
   <SolidColorBrush x:Key="CardBg" Color="#2C2D31"/>
   <SolidColorBrush x:Key="CardBorder" Color="#3A3C41"/>
@@ -22,8 +22,8 @@
   <SolidColorBrush x:Key="PressedBg" Color="#21FFFFFF"/>
   <SolidColorBrush x:Key="SelectedBg" Color="#26395C"/>
   <SolidColorBrush x:Key="SelectedBorder" Color="#7AA7FF"/>
-  <SolidColorBrush x:Key="InputBg" Color="#2A2B2F"/>
-  <SolidColorBrush x:Key="InputBorder" Color="#44464C"/>
+  <SolidColorBrush x:Key="InputBg" Color="#242F41"/>
+  <SolidColorBrush x:Key="InputBorder" Color="#8191AB"/>
   <SolidColorBrush x:Key="PageBg" Color="#FFFFFF"/>
   <SolidColorBrush x:Key="HighlightBrush" Color="#66FFD54F"/>
   <SolidColorBrush x:Key="TabActiveBg" Color="#26272B"/>

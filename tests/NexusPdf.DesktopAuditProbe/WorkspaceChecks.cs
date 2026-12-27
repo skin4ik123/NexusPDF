@@ -90,7 +90,33 @@ internal static partial class Program
         Invoke("ActionButton");
         await Finish("Search");
         Require(Find<ListBox>("Results").Items.Count == 4, "Three page hits and summary");
+        void CheckArchiveInput()
+        {
+            win.UpdateLayout();
+            var card = Find<Border>("SearchPanel");
+            var query = Find<TextBox>("Query");
+            var bounds = query.TransformToAncestor(card).TransformBounds(new Rect(query.RenderSize));
+            Require(query.Text == "NexusPDF" && query.IsEnabled && FitsWindow(win, query) &&
+                bounds.Top >= card.Padding.Top - 1 && bounds.Bottom <= card.ActualHeight - card.Padding.Bottom + 1 &&
+                bounds.Left >= 0 && bounds.Right <= card.ActualWidth + 1 && query.ActualHeight >= query.MinHeight - 1,
+                "Archive query stays fully readable and editable after results appear");
+        }
+        CheckArchiveInput();
         Capture(win, "workspace-search");
+        var originalSize = (win.Width, win.Height);
+        try
+        {
+            win.Width = win.MinWidth;
+            win.Height = win.MinHeight;
+            await win.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            CheckArchiveInput();
+            Capture(win, "workspace-search-small");
+        }
+        finally
+        {
+            win.Width = originalSize.Width;
+            win.Height = originalSize.Height;
+        }
 
         win.SelectTab(2);
         Require(!Find<ListBox>("Results").IsVisible, "No unrelated results in history");
@@ -167,6 +193,29 @@ internal static partial class Program
             "Signatures default to removing paper and Multiply");
         await Task.Delay(150);
         Capture(edit, "ink");
+        var brush = Control<CheckBox>(edit, "BrushMode");
+        var radius = Control<Slider>(edit, "Radius");
+        var apply = Control<Button>(edit, "Next");
+        var original = Control<CheckBox>(edit, "Original");
+        Require(brush.IsVisible && !radius.IsVisible && apply.IsEnabled, "Brush starts collapsed on a usable signature");
+        Press(brush);
+        await AwaitCheck(() => radius.IsVisible && apply.IsEnabled &&
+            Control<Image>(edit, "PreviewImage").Cursor == System.Windows.Input.Cursors.Cross, "Brush opens on the untrimmed signature", 12);
+        Require(Control<RadioButton>(edit, "Erase").IsChecked == true && !Control<Button>(edit, "StepBack").IsEnabled,
+            "Erase mode and empty stroke history");
+        Press(Control<RadioButton>(edit, "ReturnInk"));
+        radius.Value = 21;
+        Require(Control<RadioButton>(edit, "ReturnInk").IsChecked == true && radius.Value == 21,
+            "Recovery brush and radius are selectable");
+        Capture(edit, "ink-brush");
+        Press(original);
+        Require(!apply.IsEnabled && Control<Image>(edit, "PreviewImage").Cursor == System.Windows.Input.Cursors.Arrow,
+            "Inspection of the source cannot apply or paint the unfiltered image");
+        Press(original);
+        await AwaitCheck(() => apply.IsEnabled, "Return to filtered signature", 12);
+        Press(brush);
+        await AwaitCheck(() => !radius.IsVisible && apply.IsEnabled, "Closing brush restores placement mode", 12);
+        Capture(edit, "ink-brush-off");
         edit.Close();
 
         _document.GoToPage(1);

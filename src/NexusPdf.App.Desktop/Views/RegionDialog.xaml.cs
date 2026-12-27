@@ -32,20 +32,19 @@ public partial class RegionDialog : Window
     {
         var save = new SaveFileDialog { FileName = "NexusPDF.png", DefaultExt = ".png", Filter = "PNG|*.png" };
         if (save.ShowDialog(this) != true) return;
+        using var output = Services.OutputReservation.TryAcquire(this, save.FileName);
+        if (output == null) return;
         try
         {
             var i = _region.Image;
-            await Task.Run(() =>
-            {
-                var bytes = ImageEncoder.EncodePng(i.Bgra, i.PixelWidth, i.PixelHeight, _region.Dpi);
-                var tmp = save.FileName + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                try
+            var token = _life.Token;
+            await NexusPdf.Infrastructure.SafeFileReplace.WriteAndReplaceAsync(save.FileName,
+                async tmp =>
                 {
-                    File.WriteAllBytes(tmp, bytes);
-                    File.Move(tmp, save.FileName, true);
-                }
-                finally { if (File.Exists(tmp)) File.Delete(tmp); }
-            });
+                    var bytes = await Task.Run(() =>
+                        ImageEncoder.EncodePng(i.Bgra, i.PixelWidth, i.PixelHeight, _region.Dpi), token);
+                    await File.WriteAllBytesAsync(tmp, bytes, token);
+                }, _ => Task.CompletedTask, keepBackup: false, token);
             Message.Text = save.FileName;
         }
         catch (Exception ex) { Message.Text = ex.Message; }

@@ -85,12 +85,17 @@ public sealed class FormScriptRuntimeTests
     [Fact]
     public void Endless_Loop_Stops_The_Sandbox_Quickly()
     {
+        // Initialise the embedded library and JIT before testing the 300 ms
+        // per-event limit. A timeout during startup would skip Dispatch entirely.
+        using (var warm = Runtime(Text("p0a0", "x")))
+            Assert.False(warm.IsStopped, warm.StopReason);
         var runtime = new JintFormScriptRuntime(
             new FormScriptDocument([Text("p0a0", "x", "", ("Validate", "for (;;) {}"))], [],
                 new Dictionary<string, IReadOnlyList<string>>(), 1, null),
             new JintFormScriptRuntime.Limits(TimeSpan.FromMilliseconds(300), 50_000_000, 256L << 20, 200));
         using (runtime)
         {
+            Assert.False(runtime.IsStopped, runtime.StopReason);
             var started = System.Diagnostics.Stopwatch.StartNew();
             var outcome = runtime.Dispatch(new FormScriptEvent("p0a0", "Validate") { Value = "1" });
             Assert.True(started.Elapsed < TimeSpan.FromSeconds(5));

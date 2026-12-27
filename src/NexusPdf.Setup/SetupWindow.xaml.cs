@@ -1,24 +1,72 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Input;
-using System.Windows.Threading;
+using System.Globalization;
 
 namespace NexusPdf.Setup;
 
 public partial class SetupWindow : Window
 {
-    private static readonly string[] ProgressPhrases =
+    private readonly SetupOptions _options;
+    private string? _upgradeNote;
+    private static readonly (string Key, string English, string Russian, string Ukrainian)[] Strings =
     {
-        "Unpacking components…",
-        "Copying files…",
-        "Registering file types…",
-        "Creating shortcuts…",
-        "Almost done…",
+        ("Window", "Install NexusPDF", "Установка NexusPDF", "Встановлення NexusPDF"),
+        ("Tagline", "View, organize, edit.", "Просмотр, организация и правка PDF", "Перегляд, упорядкування та редагування PDF"),
+        ("Privacy", "Your documents stay on your computer.", "Ваши документы остаются на компьютере.", "Ваші документи залишаються на комп’ютері."),
+        ("Install", "Install", "Установить", "Установити"),
+        ("Mode", "Installation mode", "Режим установки", "Режим встановлення"),
+        ("Machine", "For all users — with PDF previews in Explorer (recommended)", "Для всех пользователей с просмотром PDF в Проводнике (рекомендуется)", "Для всіх користувачів із переглядом PDF у Провіднику (рекомендовано)"),
+        ("User", "Just for me — no administrator rights, no PDF previews in Explorer", "Только для меня, без прав администратора и без просмотра PDF в Проводнике", "Лише для мене, без прав адміністратора й перегляду PDF у Провіднику"),
+        ("Folder", "Install folder", "Папка установки", "Папка встановлення"),
+        ("Browse", "Browse…", "Обзор…", "Огляд…"),
+        ("Desktop", "Add a desktop shortcut", "Создать ярлык на рабочем столе", "Створити ярлик на робочому столі"),
+        ("LaunchAfter", "Launch NexusPDF after installation", "Запустить NexusPDF после установки", "Запустити NexusPDF після встановлення"),
+        ("Licence", "Licence agreement", "Лицензионное соглашение", "Ліцензійна угода"),
+        ("Terms", "By clicking Install you accept the terms of the agreement.", "Нажимая «Установить», вы принимаете условия соглашения.", "Натискаючи «Установити», ви приймаєте умови угоди."),
+        ("Preparing", "Preparing…", "Подготовка…", "Підготовка…"),
+        ("Time", "This usually takes less than a minute", "Обычно это занимает меньше минуты", "Зазвичай це триває менше хвилини"),
+        ("Done", "Done!", "Готово!", "Готово!"),
+        ("Ready", "NexusPDF is installed and ready to use.", "NexusPDF установлен и готов к работе.", "NexusPDF встановлено. Можна починати роботу."),
+        ("Launch", "Launch NexusPDF", "Запустить NexusPDF", "Запустити NexusPDF"),
+        ("Close", "Close", "Закрыть", "Закрити"),
+        ("Failed", "Installation did not finish", "Установка не завершена", "Встановлення не завершено"),
+        ("CopyReport", "Copy report", "Копировать отчёт", "Копіювати звіт"),
+        ("Retry", "Retry", "Повторить", "Повторити"),
+        ("Language", "Setup language", "Язык установщика", "Мова інсталятора"),
+        ("Version", "Version", "Версия", "Версія"),
+        ("UserUpgrade", "An existing per-user installation will be upgraded for this user. To enable PDF previews, uninstall it and install for all users.", "Программа установлена только для вас. Обновление сохранит этот режим. Для просмотра PDF в Проводнике удалите текущую версию и установите для всех пользователей.", "Програму встановлено лише для вас. Оновлення збереже цей режим. Для перегляду PDF у Провіднику видаліть поточну версію й установіть для всіх користувачів."),
+        ("MachineUpgrade", "An existing installation for all users will be upgraded in the same mode. Remove the current installation first to change the mode.", "При обновлении установка для всех пользователей сохранится. Чтобы изменить режим, сначала удалите текущую версию.", "Після оновлення програма залишиться доступною всім користувачам. Щоб змінити режим, спершу видаліть поточну версію."),
+        ("BadPath", "Enter a full folder path, for example C:\\Apps\\NexusPDF.", "Введите полный путь к папке, например C:\\Apps\\NexusPDF.", "Введіть повний шлях до папки, наприклад C:\\Apps\\NexusPDF."),
+        ("Installing", "Installing…", "Установка…", "Встановлення…"),
+        ("Unpack", "Unpacking components…", "Распаковка компонентов…", "Розпакування компонентів…"),
+        ("Windows", "Running Windows Installer…", "Установщик Windows выполняет установку…", "Інсталятор Windows встановлює програму…"),
+        ("Complete", "Installation complete", "Установка завершена", "Встановлення завершено"),
+        ("Restart", "NexusPDF is installed. A restart may be needed to finish.", "NexusPDF установлен. Может потребоваться перезагрузка.", "NexusPDF встановлено. Може знадобитися перезавантаження."),
+        ("Cancelled", "Installation was cancelled.", "Установка отменена.", "Встановлення скасовано."),
+        ("InUse", "Installation failed. Close NexusPDF if it is running and try again.", "Не удалось установить программу. Закройте NexusPDF, если он запущен, и повторите попытку.", "Не вдалося встановити програму. Закрийте NexusPDF, якщо він працює, і повторіть спробу."),
+        ("OtherInstall", "Another installation is already running. Wait for it to finish.", "Дождитесь завершения другой установки.", "Дочекайтеся завершення іншого встановлення."),
+        ("OtherVersion", "Another version of NexusPDF is installed. Remove it first.", "Уже установлена другая версия NexusPDF. Сначала удалите её.", "Уже встановлено іншу версію NexusPDF. Спершу видаліть її."),
+        ("Log", "Installation log", "Журнал установки", "Журнал встановлення"),
+        ("Error", "Error", "Ошибка", "Помилка"),
     };
 
-    private readonly SetupOptions _options;
-    private readonly DispatcherTimer _phraseTimer;
-    private int _phraseIndex;
+    private string T(string key) => (string)Resources["Setup." + key];
+
+    private void OnLanguageChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (SetupLanguage.SelectedValue is not string lang) return;
+        foreach (var item in Strings)
+            Resources["Setup." + item.Key] = lang switch
+            {
+                "ru" => item.Russian,
+                "uk" => item.Ukrainian,
+                _ => item.English,
+            };
+        VersionText.Text = $"{T("Version")} {SetupEngine.ProductVersion}";
+        if (_upgradeNote != null) ContextNote.Text = T(_upgradeNote);
+    }
+
     private bool _pathEditedByUser;
     private bool _installing;
     private string? _lastLogPath;
@@ -29,7 +77,8 @@ public partial class SetupWindow : Window
         _options = options;
         InitializeComponent();
         LicenseText.Text = SetupEngine.LoadLicenseText();
-        VersionText.Text = $"version {SetupEngine.ProductVersion}";
+        var lang = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+        SetupLanguage.SelectedValue = lang is "ru" or "uk" ? lang : "en";
         PathBox.Text = SetupOptions.DefaultInstallDir(allUsers: true);
         _pathEditedByUser = false;
 
@@ -40,23 +89,19 @@ public partial class SetupWindow : Window
         {
             PerUserRadio.IsChecked = true;
             PerMachineRadio.IsEnabled = false;
-            ContextNote.Text = "An existing per-user installation was found — it will be upgraded in the same mode, so PDF previews in Explorer stay off. To turn them on, remove the current copy and install for all users.";
+            _upgradeNote = "UserUpgrade";
+            ContextNote.Text = T(_upgradeNote);
             ContextNoteBox.Visibility = Visibility.Visible;
         }
         else if (installed == InstalledContext.PerMachine)
         {
             PerMachineRadio.IsChecked = true;
             PerUserRadio.IsEnabled = false;
-            ContextNote.Text = "An existing all-users installation was found — it will be upgraded in the same mode. To change the mode, remove the current copy first.";
+            _upgradeNote = "MachineUpgrade";
+            ContextNote.Text = T(_upgradeNote);
             ContextNoteBox.Visibility = Visibility.Visible;
         }
 
-        _phraseTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.7) };
-        _phraseTimer.Tick += (_, _) =>
-        {
-            _phraseIndex = (_phraseIndex + 1) % ProgressPhrases.Length;
-            ProgressStatus.Text = ProgressPhrases[_phraseIndex];
-        };
     }
 
     private void OnDragWindow(object sender, MouseButtonEventArgs e)
@@ -87,7 +132,7 @@ public partial class SetupWindow : Window
     {
         var dialog = new Microsoft.Win32.OpenFolderDialog
         {
-            Title = "NexusPDF install folder",
+            Title = T("Folder"),
             InitialDirectory = Path.GetDirectoryName(PathBox.Text) ?? "",
         };
         if (dialog.ShowDialog(this) == true)
@@ -123,7 +168,7 @@ public partial class SetupWindow : Window
             }
             catch
             {
-                PathError.Text = "Enter a full path to a folder, for example C:\\Apps\\NexusPDF.";
+                PathError.Text = T("BadPath");
                 PathErrorRow.Visibility = Visibility.Visible;
                 _installing = false;
                 return;
@@ -134,23 +179,23 @@ public partial class SetupWindow : Window
         }
 
         ShowPage(ProgressPage);
-        HeaderText.Text = "Installing…";
+        HeaderText.Text = T("Installing");
         CloseButton.IsEnabled = false;
-        _phraseIndex = 0;
-        ProgressStatus.Text = ProgressPhrases[0];
-        _phraseTimer.Start();
+        SetupLanguage.IsEnabled = false;
+        ProgressStatus.Text = T("Unpack");
 
         try
         {
             var msi = await Task.Run(SetupEngine.ExtractMsi);
+            ProgressStatus.Text = T("Windows");
             var result = await SetupEngine.InstallAsync(_options, msi);
             _lastLogPath = result.LogPath;
 
             if (result.ExitCode is 0 or 3010)
             {
-                HeaderText.Text = "Installation complete";
+                HeaderText.Text = T("Complete");
                 if (result.ExitCode == 3010)
-                    DoneText.Text = "NexusPDF is installed. A restart may be needed to finish.";
+                    DoneText.Text = T("Restart");
                 LaunchButton.Visibility = LaunchCheck.IsChecked == true
                     ? Visibility.Visible
                     : Visibility.Collapsed;
@@ -158,7 +203,7 @@ public partial class SetupWindow : Window
             }
             else if (result.ExitCode == 1602)
             {
-                HeaderText.Text = "Install";
+                HeaderText.SetResourceReference(System.Windows.Controls.TextBlock.TextProperty, "Setup.Install");
                 ShowPage(OptionsPage); // пользователь отменил (или отклонил UAC) — вернуться к выбору
             }
             else
@@ -168,13 +213,13 @@ public partial class SetupWindow : Window
                 // для отчёта, который тут же можно скопировать кнопкой.
                 var reason = result.ExitCode switch
                 {
-                    1602 => "Installation was cancelled.",
-                    1603 => "Installation failed. Close NexusPDF if it is running and try again.",
-                    1618 => "Another installation is already running. Wait for it to finish.",
-                    1638 => "Another version of NexusPDF is installed. Remove it first.",
-                    _ => $"Installation failed (Windows Installer code {result.ExitCode}).",
+                    1602 => T("Cancelled"),
+                    1603 => T("InUse"),
+                    1618 => T("OtherInstall"),
+                    1638 => T("OtherVersion"),
+                    _ => $"{T("Failed")} (Windows Installer {result.ExitCode}).",
                 };
-                ShowError(reason + (_lastLogPath != null ? $"\nLog: {_lastLogPath}" : ""));
+                ShowError(reason + (_lastLogPath != null ? $"\n{T("Log")} — {_lastLogPath}" : ""));
             }
         }
         catch (Exception ex)
@@ -184,7 +229,7 @@ public partial class SetupWindow : Window
         }
         finally
         {
-            _phraseTimer.Stop();
+            SetupLanguage.IsEnabled = OptionsPage.Visibility == Visibility.Visible;
             CloseButton.IsEnabled = true;
             _installing = false;
         }
@@ -192,7 +237,7 @@ public partial class SetupWindow : Window
 
     private void ShowError(string message)
     {
-        HeaderText.Text = "Error";
+        HeaderText.Text = T("Error");
         ErrorText.Text = message;
         ShowPage(ErrorPage);
     }
@@ -208,8 +253,9 @@ public partial class SetupWindow : Window
 
     private void OnRetry(object sender, RoutedEventArgs e)
     {
-        HeaderText.Text = "Install";
+        HeaderText.SetResourceReference(System.Windows.Controls.TextBlock.TextProperty, "Setup.Install");
         ShowPage(OptionsPage);
+        SetupLanguage.IsEnabled = true;
     }
 
     private void OnCopyReport(object sender, RoutedEventArgs e)

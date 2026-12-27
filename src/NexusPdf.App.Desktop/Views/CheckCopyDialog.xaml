@@ -1,0 +1,56 @@
+<Window x:Class="NexusPdf.App.Desktop.Views.CheckCopyDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:NexusPdf.App.Desktop.Localization"
+        Title="{l:Loc CheckCopyTitle}" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Width="640" Height="580" MinWidth="440" MinHeight="340" Background="{DynamicResource PanelBg}"
+        ContentRendered="Inspect" Closing="OnClosingCheck" Closed="OnClosedCheck" PreviewKeyDown="CheckKey">
+  <Grid Margin="24,20">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <StackPanel>
+      <TextBlock x:Name="FileTitle" FontSize="19" FontWeight="SemiBold"
+                 Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"/>
+      <TextBlock x:Name="FileLocation" FontSize="12" Margin="0,3,0,14"
+                 Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
+      <TextBlock x:Name="Status" Text="{l:Loc CheckCopyTitle}" FontWeight="SemiBold" TextWrapping="Wrap"
+                 AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource TextBrush}"/>
+      <ProgressBar x:Name="Progress" AutomationProperties.Name="{l:Loc CheckCopyTitle}" Height="6"
+                   Margin="0,12,0,6" IsIndeterminate="True"/>
+      <TextBlock x:Name="Unsaved" Text="{l:Loc CheckCopyUnsaved}" TextWrapping="Wrap"
+                 Margin="0,8,0,0" Visibility="Collapsed" Foreground="{DynamicResource DangerBrush}"/>
+    </StackPanel>
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,10,0,4">
+      <StackPanel>
+        <TextBlock x:Name="Reminder" Text="{l:Loc CheckCopyReview}" TextWrapping="Wrap" Visibility="Collapsed"
+                   FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,8"/>
+        <ItemsControl x:Name="Results">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Background="{DynamicResource InputBg}" CornerRadius="5" Margin="0,0,5,4" Padding="12,7">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="2*"/>
+                    <ColumnDefinition Width="3*"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Text="{Binding Caption}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,0,10,0"/>
+                  <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="{l:Loc CheckCopyHint}" TextWrapping="Wrap" Margin="0,8" Foreground="{DynamicResource TextSecondary}"/>
+      </StackPanel>
+    </ScrollViewer>
+    <WrapPanel Grid.Row="2" HorizontalAlignment="Right">
+      <Button x:Name="Folder" Content="{l:Loc CheckCopyOpenFolder}" Style="{StaticResource SecondaryButton}"
+              Margin="0,6,10,0" Click="OpenFolder" Visibility="Collapsed"/>
+      <Button x:Name="Finish" Content="{l:Loc Cancel}" Style="{StaticResource PrimaryButton}"
+              MinWidth="110" Margin="0,6,0,0" Click="FinishClick"/>
+    </WrapPanel>
+  </Grid>
+</Window>

@@ -21,14 +21,14 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle, IPrintRe
     private bool _disposed;
 
     internal MuPdfDocumentHandle(MuPdfRenderEngine engine, MuPdfThread thread, string filePath,
-        MuPdfSource source, string? password)
+        MuPdfSource source, string? password, InitialPageRequest? preview = null, CancellationToken ct = default)
     {
         _engine = engine;
         _thread = thread;
         FilePath = filePath;
         Source = source;
         Password = password;
-        Info = ReadInfo(source);
+        Info = ReadInfo(source, preview, ct);
     }
 
     public string FilePath { get; }
@@ -48,7 +48,7 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle, IPrintRe
     /// страниц с тысячами полей открывалась на полсекунды дольше. Страница с
     /// испорченным объектом загружается обычным путём.
     /// </summary>
-    private static PdfDocumentInfo ReadInfo(MuPdfSource source)
+    private PdfDocumentInfo ReadInfo(MuPdfSource source, InitialPageRequest? preview, CancellationToken ct)
     {
         var count = mupdf.mupdf.fz_count_pages(source.Document);
         var pages = new List<PdfPageDescriptor>(count);
@@ -56,6 +56,7 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle, IPrintRe
         using var ctm = new FzMatrix();
         for (var i = 0; i < count; i++)
         {
+            if ((i & 63) == 0) ct.ThrowIfCancellationRequested();
             FzRect bounds;
             try
             {
@@ -70,8 +71,28 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle, IPrintRe
             }
             using (bounds)
                 pages.Add(new PdfPageDescriptor(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0));
+            if (i == 0 && count >= 128 && preview != null)
+                TryPublishThumbnail(preview, pages[0]);
         }
         return new PdfDocumentInfo(count, pages);
+    }
+
+    private void TryPublishThumbnail(InitialPageRequest request, PdfPageDescriptor size)
+    {
+        try
+        {
+            // Do not initialise forms until Info is complete and password masking is available.
+            if (MuPdfFormFields.FormType(Pdf) != 0 || request.PixelWidth is < 1 or > 512) return;
+            int height = (int)Math.Clamp(size.HeightPoints * (request.PixelWidth / Math.Max(1.0, size.WidthPoints)), 16, 4096);
+            using var page = MuPdfPage.Load(Document, 0);
+            PrepareFormsForRender(page);
+            request.Publish(RenderPage(page, request.PixelWidth, height, 0, RenderContent.Screen, null));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Optional preview. The normal path will retry after reading the complete page tree.
+            System.Diagnostics.Debug.WriteLine(ex.Message);
+        }
     }
 
     // ----- общий доступ -----

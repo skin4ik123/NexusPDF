@@ -50,7 +50,54 @@ public sealed class PrintCopyTests
         Assert.Equal(executor, plan.CollationBy);
         Assert.Equal(6, plan.SheetCount);
         Assert.Equal(9, plan.SideCount);
+        var preview = PrintPreviewDetails.From(plan);
+        Assert.Equal(2, preview.SheetsPerSet);
+        Assert.Equal(6, preview.TotalSheets);
+        Assert.Equal(9, preview.PrintedSides);
+        Assert.True(preview.ExtraBack);
+        Assert.True(preview.LastBackBlank);
+        Assert.Equal(PreviewFlip.Long, preview.Flip);
+        Assert.Equal(3, plan.Sheets.Count);
         Assert.Equal(executor == CollationExecutor.Application,
             Preflight.Analyze(plan).Any(issue => issue.Code == Preflight.CodeCollateInApp));
+    }
+
+    [Theory]
+    [InlineData(DuplexMode.Simplex, 3, false, 3, PreviewFlip.None, false, false)]
+    [InlineData(DuplexMode.ShortEdge, 4, false, 2, PreviewFlip.Short, true, false)]
+    [InlineData(DuplexMode.ShortEdge, 3, true, 2, PreviewFlip.Short, false, true)]
+    [InlineData(DuplexMode.LongEdge, 2, true, 1, PreviewFlip.Long, true, false)]
+    [InlineData(DuplexMode.Manual, 1, false, 1, PreviewFlip.None, false, true)]
+    [InlineData(DuplexMode.Manual, 3, false, 2, PreviewFlip.Long, false, true)]
+    [InlineData(DuplexMode.Manual, 4, true, 2, PreviewFlip.Short, false, false)]
+    public void PreviewReflectsOrientationAndManualFlipWithoutChangingPrintedSides(
+        DuplexMode duplex, int count, bool landscape, int expected, PreviewFlip flip, bool horizontal, bool extra)
+    {
+        var size = landscape ? new SizePt(842, 595) : new SizePt(595, 842);
+        var paper = new PaperSizeOption("A4", size);
+        var caps = new PrinterCapabilities { PrinterName = "test" };
+        var pages = Enumerable.Range(0, count).Select(i => new SourcePage("doc", i, size)).ToList();
+        var engine = new PrintLayoutEngine();
+        var settings = new LayoutSettings { Duplex = duplex };
+        var plan = new PrintJobPlan
+        {
+            JobName = "test", PrinterName = caps.PrinterName, Capabilities = caps,
+            Sheets = engine.ApplyDuplexPairing(engine.BuildSheets(pages, settings, paper, caps), duplex, settings.Imposition),
+            Duplex = duplex, Copies = 3,
+        };
+        var result = PrintPreviewDetails.From(plan);
+        Assert.Equal(count, plan.Sheets.Count);
+        Assert.Equal(expected, result.SheetsPerSet);
+        Assert.Equal(expected * 3, result.TotalSheets);
+        Assert.Equal(count * 3, result.PrintedSides);
+        Assert.Equal(flip, result.Flip);
+        Assert.Equal(horizontal, result.FlipAtTopOrBottom(size));
+        Assert.Equal(extra, result.ExtraBack);
+        Assert.Equal(extra, result.LastBackBlank);
+        var original = plan.Sheets[0] with { HardMarginsPt = new MarginsPt(2, 4, 6, 8) };
+        var portrait = new PaperSizeOption("A4", new SizePt(595, 842));
+        var previewMargins = PrintPreviewDetails.DisplayMargins(original, portrait);
+        Assert.Equal(landscape ? new MarginsPt(4, 6, 8, 2) : original.HardMarginsPt, previewMargins);
+        Assert.Equal(new MarginsPt(2, 4, 6, 8), original.HardMarginsPt);
     }
 }

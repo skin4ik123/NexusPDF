@@ -56,7 +56,7 @@ public sealed class ComposedFormTests : IAsyncLifetime
         "<< /Type /Page /Parent 2 0 R /Resources << >> /Annots [4 0 R] >>",
         "<< /Type /Annot /Subtype /Widget /P 3 0 R /Rect [20 100 200 130] /F 4 /FT /Tx /T (note) /V (mine) >>");
 
-    private static async Task<Dictionary<string, string?>> ValuesAsync(IPdfDocumentHandle doc, int page) =>
+    private static async Task<Dictionary<string, string>> ValuesAsync(IPdfDocumentHandle doc, int page) =>
         (await doc.GetFormFieldValuesAsync(page, None)).ToDictionary(v => v.Name, v => v.Value);
 
     private static async Task TypeAsync(IPdfDocumentHandle doc, int page, double y, string text)

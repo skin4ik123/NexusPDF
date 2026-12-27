@@ -61,6 +61,8 @@ public partial class AttachmentsDialog : Window
         };
         if (dialog.ShowDialog(this) != true)
             return;
+        using var output = Services.OutputReservation.TryAcquire(this, dialog.FileName);
+        if (output == null) return;
 
         try
         {

@@ -38,12 +38,19 @@ public sealed partial class MuPdfRenderEngine : IPdfRenderEngine
     public string EngineName => "MuPDF";
 
     public Task<IPdfDocumentHandle> OpenAsync(string filePath, string? password, CancellationToken ct) =>
+        OpenCoreAsync(filePath, password, null, ct);
+
+    public Task<IPdfDocumentHandle> OpenWithPreviewAsync(string filePath, string? password, InitialPageRequest request,
+        CancellationToken ct) => OpenCoreAsync(filePath, password, request, ct);
+
+    private Task<IPdfDocumentHandle> OpenCoreAsync(string filePath, string? password, InitialPageRequest? preview,
+        CancellationToken ct) =>
         _thread.InvokeAsync<IPdfDocumentHandle>(() =>
         {
             var source = MuPdfSource.Open(filePath, password);
             try
             {
-                return new MuPdfDocumentHandle(this, _thread, filePath, source, password);
+                return new MuPdfDocumentHandle(this, _thread, filePath, source, password, preview, ct);
             }
             catch
             {

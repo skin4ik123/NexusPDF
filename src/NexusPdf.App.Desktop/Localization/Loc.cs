@@ -52,6 +52,13 @@ public static class Loc
         return key;
     }
 
+    // Язык содержимого документа выбирается независимо от языка интерфейса.
+    internal static string GetInLanguage(string language, string key)
+    {
+        if (language == CurrentLanguage || !AvailableLanguages.Contains(language)) return Get(key);
+        return ReadDictionary(language)?.GetValueOrDefault(key) ?? Get(key);
+    }
+
     public static string F(string key, params object?[] args) =>
         string.Format(Get(key), args);
 

@@ -51,10 +51,11 @@ public sealed partial class MainViewModel
 
     private async void OnVersionTick(object? sender, EventArgs e)
     {
-        if (!_services.Settings.AutoVersions || _writingVersion || _convertBusy || PendingOpens > 0 ||
+        if (!_services.Settings.AutoVersions || _closingDocuments || _writingVersion || _convertBusy || PendingOpens > 0 ||
             OwnerWindow?.IsEnabled != true || Mouse.LeftButton == MouseButtonState.Pressed ||
             Environment.TickCount64 - _lastInput < 10_000) return;
-        var doc = Documents.FirstOrDefault(d => d.IsDirty && !d.IsBusy && d.ActiveTextEdit == null &&
+        var doc = Documents.FirstOrDefault(d => d.IsDirty && !d.IsBusy && !_pendingSaves.Contains(d) &&
+            d.ActiveTextEdit == null && !PendingInlineEdits.HasPending(d) &&
             d.SnapshotRevision != d.StoredRevision && Environment.TickCount64 - d.StoredAt > 60_000);
         if (doc == null) return;
         try { await CaptureVersionAsync(doc, true); }
@@ -69,7 +70,7 @@ public sealed partial class MainViewModel
     {
         if (_writingVersion || doc.IsBusy || !Documents.Contains(doc))
             throw new InvalidOperationException(Loc.Get("WsBusy"));
-        if (!automatic) doc.CommitTextBlock();
+        if (!automatic && !await CommitEditorsAsync(doc)) return;
         _writingVersion = true;
         doc.IsBusy = true;
         var revision = doc.SnapshotRevision;
@@ -97,7 +98,7 @@ public sealed partial class MainViewModel
         }
         finally
         {
-            try { File.Delete(temp); } catch (IOException) { }
+            SafeFileReplace.TryDelete(temp);
             _writingVersion = false;
             doc.IsBusy = false;
             if (doc.StatusText == Loc.Get("WsSnapshotSaving")) doc.StatusText = previousStatus;
@@ -135,7 +136,7 @@ public sealed partial class MainViewModel
 
     private static void DiscardSnapshots(DocumentViewModel doc)
     {
-        if (!doc.IsDirty) return;
+        if (!HasChanges(doc)) return;
         try { LocalVersions.Discard(doc.RecoveryId); }
         catch (Exception ex) { Serilog.Log.Warning(ex, "Cannot remove discarded recovery snapshots"); }
     }

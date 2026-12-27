@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using NexusPdf.Ux;
 using System.Text.RegularExpressions;
 
 namespace NexusPdf.UnitTests;
@@ -11,6 +12,66 @@ namespace NexusPdf.UnitTests;
 /// </summary>
 public sealed class LocalizationCoverageTests
 {
+    [Fact]
+    public void Every_Ocr_Pack_Has_Localized_Title_And_Languages()
+    {
+        var root = RepoRoot();
+        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "tools", "ocrmodels.lock.json")));
+        foreach (var language in new[] { "ru", "en", "uk" })
+        {
+            var pack = ReadValues(Path.Combine(root, "src", "NexusPdf.App.Desktop", "Resources", "i18n", language + ".json"));
+            foreach (var item in manifest.RootElement.GetProperty("packs").EnumerateArray())
+            {
+                var id = item.GetProperty("id").GetString();
+                Assert.False(string.IsNullOrWhiteSpace(pack["OcrPack_" + id]));
+                Assert.False(string.IsNullOrWhiteSpace(pack["OcrLanguages_" + id]));
+            }
+            Assert.Contains("{n}", pack["HFDefaultTemplate"]);
+            Assert.Contains("{N}", pack["HFDefaultTemplate"]);
+        }
+    }
+
+    [Theory]
+    [InlineData("ru", "печать", CommandIds.Print)]
+    [InlineData("ru", "сжать", CommandIds.OptimizeDocument)]
+    [InlineData("ru", "уменьшить размер", CommandIds.OptimizeDocument)]
+    [InlineData("ru", "улучшить качество", CommandIds.ImproveScans)]
+    [InlineData("ru", "подпись", CommandIds.InsertSignatureImage)]
+    [InlineData("ru", "убрать фон", CommandIds.InsertSignatureImage)]
+    [InlineData("ru", "распознать область", CommandIds.CaptureRegion)]
+    [InlineData("ru", "закладки", CommandIds.ReadingMarks)]
+    [InlineData("ru", "копии", CommandIds.Print)]
+    [InlineData("ru", "удалить страницу", CommandIds.DeletePages)]
+    [InlineData("ru", "сравнить", CommandIds.CompareDocuments)]
+    [InlineData("en", "print", CommandIds.Print)]
+    [InlineData("en", "compress", CommandIds.OptimizeDocument)]
+    [InlineData("en", "reduce file size", CommandIds.OptimizeDocument)]
+    [InlineData("en", "remove background", CommandIds.InsertSignatureImage)]
+    [InlineData("en", "sign", CommandIds.InsertSignatureImage)]
+    [InlineData("en", "deskew", CommandIds.OptimizeDocument)]
+    [InlineData("en", "delete page", CommandIds.DeletePages)]
+    [InlineData("en", "copy text", CommandIds.Copy)]
+    [InlineData("en", "ocr", CommandIds.Ocr)]
+    [InlineData("uk", "друк", CommandIds.Print)]
+    [InlineData("uk", "роздрукувати", CommandIds.Print)]
+    [InlineData("uk", "стиснути", CommandIds.OptimizeDocument)]
+    [InlineData("uk", "підпис", CommandIds.InsertSignatureImage)]
+    [InlineData("uk", "покращити", CommandIds.ImproveScans)]
+    [InlineData("uk", "видалити сторінку", CommandIds.DeletePages)]
+    [InlineData("uk", "кількість копій", CommandIds.Print)]
+    [InlineData("en", "copies", CommandIds.Print)]
+    [InlineData("en", "Ctrl+P", CommandIds.Print)]
+    public void Common_Search_Phrases_Find_The_Intended_Command(string language, string query, string expected)
+    {
+        var pack = ReadValues(Path.Combine(RepoRoot(), "src", "NexusPdf.App.Desktop", "Resources", "i18n", language + ".json"));
+        var registry = AppCommands.Build();
+        var context = new SelectionContext { HasDocument = true, PageCount = 4, HasTextSelection = true };
+        var results = registry.Search(query, context, key => pack.GetValueOrDefault(key, key));
+        Assert.Contains(results.Take(3), item => item.Command.Id == expected);
+        if (expected == CommandIds.Print || expected == CommandIds.InsertSignatureImage)
+            Assert.Equal(expected, results[0].Command.Id);
+    }
+
     private static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

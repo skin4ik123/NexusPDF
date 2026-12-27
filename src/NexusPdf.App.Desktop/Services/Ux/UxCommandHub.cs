@@ -39,6 +39,14 @@ public sealed class UxCommandHub
     private readonly Dictionary<string, Action<UxTarget>> _handlers;
 
     public CommandRegistry Registry { get; } = AppCommands.Build();
+    public bool FocusPrintCopies { get; set; }
+    public bool IsPinned(string id) => _main.QuickPanel.Items.Any(v => v.Id == id);
+    public static bool CanPin(string id) => id is not (CommandIds.OpenLink or CommandIds.CopyLinkAddress or CommandIds.GoToBookmark);
+    public void Pin(string id)
+    {
+        if (Registry.Find(id) != null && CanPin(id)) _main.ChangePinned(id);
+    }
+
     public ContextMenuComposer Menus { get; }
 
     public UxCommandHub(MainViewModel main, AppServices services)
@@ -85,10 +93,17 @@ public sealed class UxCommandHub
                 HasImageEditor = ExternalImageEditor.IsEditorAvailable(),
             };
 
+        // Only the organiser supplies an implicit multi-page selection. An explicit
+        // canvas/thumbnail target always wins, including a page away from the viewport.
+        if (kind == SelectionKind.Nothing && pages == null && doc.IsOrganizeMode && doc.OrganizeSelectionCount > 0)
+        {
+            kind = SelectionKind.Page;
+            pages = doc.OrganizeSelectedPages.ToArray();
+        }
         var selectedPages = pages ?? Array.Empty<PageViewModel>();
         return new SelectionContext
         {
-            HasDocument = true,
+            HasDocument = true, SupportsForms = doc.HasAcroForm,
             Kind = kind,
             Mode = doc.IsOrganizeMode ? WorkMode.Pages
                 : doc.IsFormMode ? WorkMode.Forms
@@ -100,6 +115,7 @@ public sealed class UxCommandHub
             OpenDocumentCount = _main.Documents.Count,
             HasTextSelection = doc.HasSelection,
             HasSelectedObject = doc.HasObjectSelection,
+            HasSelectedImage = doc.ImageSelected && !doc.IsOrganizeMode,
             HasUnsavedChanges = doc.IsDirty,
             CanUndo = doc.CanUndo,
             CanRedo = doc.CanRedo,
@@ -117,6 +133,10 @@ public sealed class UxCommandHub
     /// <summary>Название пункта с учётом числа выделенных объектов и многоточия у диалогов.</summary>
     public static string Title(CommandDescriptor command, SelectionContext context)
     {
+        // Вставленная рукописная подпись редактируется через AdjustImage.
+        // У команды Paint другая цель, которую нужно выбрать на исходной странице.
+        if (command.Id == CommandIds.EditImageInPaint && context.Kind == SelectionKind.Image)
+            return Loc.Get("IxOriginalPaint");
         var title = ContextMenuComposer.Title(command, context, Loc.Get,
             (key, _) => Loc.F(key, CountPhrase(context)));
         // Многоточие означает «спросит и только потом сделает». Ставится
@@ -154,6 +174,14 @@ public sealed class UxCommandHub
         if (!_handlers.TryGetValue(commandId, out var handler))
             throw new InvalidOperationException($"Команда «{commandId}» не имеет обработчика.");
 
+        if (target.Document is { } current)
+        {
+            if (!ReferenceEquals(current, _main.ActiveDocument)) return;
+            if (target.Pages.Count == 0 && current.IsOrganizeMode && current.OrganizeSelectionCount > 0)
+                target = target with { Pages = current.OrganizeSelectedPages.ToArray() };
+            if (target.Pages.Any(p => p.LogicalIndex < 0 || p.LogicalIndex >= current.Pages.Count ||
+                !ReferenceEquals(current.Pages[p.LogicalIndex], p))) return;
+        }
         var availability = Registry.Require(commandId).Evaluate(target.Context);
         if (!availability.IsAvailable)
         {
@@ -195,6 +223,8 @@ public sealed class UxCommandHub
     private Dictionary<string, Action<UxTarget>> BuildHandlers() => new(StringComparer.Ordinal)
     {
         // Файл
+        [CommandIds.CheckCopy] = _ => _main.CheckCopyCommand.Execute(null),
+        [CommandIds.SideBySide] = _ => _main.ToggleTwin(),
         [CommandIds.Open] = _ => _main.OpenCommand.Execute(null),
         [CommandIds.Save] = _ => _main.SaveCommand.Execute(null),
         [CommandIds.SaveAs] = _ => _main.SaveAsCommand.Execute(null),
@@ -205,11 +235,17 @@ public sealed class UxCommandHub
         [CommandIds.Undo] = _ => _main.UndoActiveCommand.Execute(null),
         [CommandIds.Redo] = _ => _main.RedoActiveCommand.Execute(null),
         [CommandIds.Copy] = t => t.Document?.CopySelectionCommand.Execute(null),
-        [CommandIds.SelectAllOnPage] = t => t.Document?.SelectAllOnPageCommand.Execute(null),
+        [CommandIds.SelectAllOnPage] = t =>
+        {
+            if(t.Document is { } doc && t.Pages.Count == 1) doc.CurrentPageNumber = t.Pages[0].PageNumber;
+            t.Document?.SelectAllOnPageCommand.Execute(null);
+        },
         [CommandIds.Duplicate] = t => t.Document?.DuplicateSelectedCommand.Execute(PagesOf(t)),
 
         // Выбранный объект
         [CommandIds.Delete] = t => t.Document?.DeleteSelectedObject(),
+        [CommandIds.AdjustImage] = t => t.Document?.AdjustImageCommand.Execute(null),
+        [CommandIds.RepeatImage] = t => t.Document?.RepeatImageCommand.Execute(null),
         [CommandIds.DuplicateObject] = t => t.Document?.DuplicateSelectedObject(),
         [CommandIds.BringForward] = t => t.Document?.MoveSelectedObjectInOrder(forward: true),
         [CommandIds.SendBackward] = t => t.Document?.MoveSelectedObjectInOrder(forward: false),
@@ -240,9 +276,9 @@ public sealed class UxCommandHub
         [CommandIds.ExtractPages] = t => _main.ExtractSelectedCommand.Execute(PagesOf(t)),
         [CommandIds.PageProperties] = ShowPageProperties,
         [CommandIds.PrintSelectedPages] = t => PrintPages(t, PageIndicesOf(t)),
-        [CommandIds.PrintCurrentPage] = t => PrintPages(t,
-            t.Document is { } doc ? new[] { Math.Clamp(doc.CurrentPageNumber - 1, 0, doc.PageCount - 1) }
-                                  : Array.Empty<int>()),
+        [CommandIds.PrintCurrentPage] = t => PrintPages(t, t.Pages.Count == 1
+            ? PageIndicesOf(t)
+            : t.Document is { PageCount: > 0 } doc ? [Math.Clamp(doc.CurrentPageNumber - 1, 0, doc.PageCount - 1)] : []),
 
         // Содержимое
         [CommandIds.AddText] = _ => _main.ToggleTextToolCommand.Execute(null),
@@ -251,7 +287,11 @@ public sealed class UxCommandHub
         [CommandIds.EditText] = _ => _main.EditExistingTextCommand.Execute(null),
         [CommandIds.EditImageInPaint] = _ => _main.EditImageInPaintCommand.Execute(null),
         [CommandIds.EditRegionInPaint] = _ => _main.EditRegionInPaintCommand.Execute(null),
-        [CommandIds.EditPageInPaint] = _ => _main.EditPageInPaintCommand.Execute(null),
+        [CommandIds.EditPageInPaint] = t =>
+        {
+            if (t.Document is { } doc && t.Pages.Count == 1) doc.CurrentPageNumber = t.Pages[0].PageNumber;
+            _main.EditPageInPaintCommand.Execute(null);
+        },
         [CommandIds.HeaderFooter] = _ => _main.ShowHeaderFooterCommand.Execute(null),
         [CommandIds.Watermark] = _ => _main.ShowWatermarkCommand.Execute(null),
 
@@ -408,6 +448,16 @@ public sealed class UxCommandHub
         if (chosen == null) return;
         // Палитра закрывается ДО выполнения: команда может открыть свой диалог,
         // и два окна подряд поверх друг друга выглядят как ошибка.
-        Invoke(chosen, new UxTarget { Context = Snapshot(), Document = _main.ActiveDocument });
+        try
+        {
+            if (chosen == CommandIds.Print && FocusPrintCopies && _main.ActiveDocument is { } printDoc
+                && Registry.Require(chosen).Evaluate(Snapshot()).IsAvailable)
+            {
+                PrintCenterDialog.Run(Owner, printDoc, _services, focusCopies: true);
+                _main.NoteCommandUsed(chosen);
+            }
+            else Invoke(chosen, new UxTarget { Context = Snapshot(), Document = _main.ActiveDocument });
+        }
+        finally { FocusPrintCopies = false; }
     }
 }

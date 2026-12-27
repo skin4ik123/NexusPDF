@@ -2,10 +2,11 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:l="clr-namespace:NexusPdf.App.Desktop.Localization"
-        Title="{l:Loc IxTitle}" Width="732" Height="552" MinWidth="590" MinHeight="420"
+        Title="{l:Loc IxTitle}" Width="860" Height="620" MinWidth="630" MinHeight="480"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource PanelBg}" Foreground="{DynamicResource TextBrush}">
   <Grid Margin="20,16">
+    <Grid.Resources><BooleanToVisibilityConverter x:Key="BoolToVis"/></Grid.Resources>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <TextBlock Text="{l:Loc IxTitle}" FontWeight="SemiBold" FontSize="19" Margin="0,0,0,15"/>
     <Grid Grid.Row="1">
@@ -13,6 +14,22 @@
       <DockPanel Margin="0,0,18,0">
         <TextBlock DockPanel.Dock="Bottom" x:Name="Hint" Margin="0,12,2,2" MinHeight="48"
                    FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}"/>
+        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+          <CheckBox Name="Actual" Content="1∶1" Margin="0,0,14,4" VerticalAlignment="Center"
+                    Checked="ResizePreview" Unchecked="ResizePreview" ToolTip="{l:Loc V4Pixel}"/>
+          <CheckBox Name="Original" Content="{l:Loc V4Source}" Margin="0,0,14,4"
+                    Checked="Changed" Unchecked="Changed" VerticalAlignment="Center"/>
+          <CheckBox Name="BrushMode" Content="{l:Loc V4Brush}" Margin="0,0,0,4"
+                    Checked="Changed" Unchecked="Changed" VerticalAlignment="Center"/>
+        </WrapPanel>
+        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6"
+                   Visibility="{Binding IsChecked, ElementName=BrushMode, Converter={StaticResource BoolToVis}}">
+          <RadioButton Name="Erase" IsChecked="True" Content="{l:Loc V4Erase}" Margin="0,4,10,4"/>
+          <RadioButton Name="ReturnInk" Content="{l:Loc V4Return}" Margin="0,4,10,4"/>
+          <Slider Name="Radius" Width="74" Minimum="2" Maximum="48" Value="9" VerticalAlignment="Center"
+                  AutomationProperties.Name="{l:Loc V4Radius}" ToolTip="{l:Loc V4Radius}"/>
+          <Button Name="StepBack" Content="{l:Loc V4UndoInk}" Margin="6,0,0,0" Padding="6,2" Click="UndoStroke" IsEnabled="False"/>
+        </WrapPanel>
         <Border Background="#EDF3FB" CornerRadius="8" BorderBrush="#CEDBEC" BorderThickness="1">
           <Grid Margin="10">
             <Grid.Background>
@@ -25,7 +42,14 @@
                 </DrawingBrush.Drawing>
               </DrawingBrush>
             </Grid.Background>
-            <Image Name="PreviewImage" Margin="12" Stretch="Uniform"/>
+            <ScrollViewer Name="Viewport" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled"
+                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+              <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Image Name="PreviewImage" Stretch="Uniform" MouseLeftButtonDown="BeginStroke"
+                       MouseMove="DrawStroke" MouseLeftButtonUp="EndStroke" LostMouseCapture="LostStroke"/>
+                <Canvas IsHitTestVisible="False" ClipToBounds="True" Name="Trace"/>
+              </Grid>
+            </ScrollViewer>
             <TextBlock Name="EmptyInk" Text="{l:Loc IxEmpty}" Background="White" Foreground="#243754" Padding="12"
                        HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" TextWrapping="Wrap"/>
           </Grid>

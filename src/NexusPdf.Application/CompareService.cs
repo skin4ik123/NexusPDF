@@ -19,6 +19,7 @@ public sealed record PageCompareInfo(
     public int FirstIndex { get; init; } = OnlyInSecond ? -1 : PageIndex;
     public int SecondIndex { get; init; } = OnlyInFirst ? -1 : PageIndex;
     public bool Moved { get; init; }
+    public PageValueChanges? Values { get; init; }
     public string PairLabel => $"{Number(FirstIndex)} → {Number(SecondIndex)}";
     private static string Number(int index) => index < 0 ? "—" : (index + 1).ToString();
 
@@ -107,7 +108,7 @@ public sealed class CompareSession : IAsyncDisposable
         new(row < _first.Info.PageCount ? row : -1, row < _second.Info.PageCount ? row : -1);
 
     public async Task<CompareSummary> AnalyzeAsync(IProgress<(int Done, int Total)>? progress,
-        CancellationToken ct, bool align = false)
+        CancellationToken ct, bool align = false, bool compareValues = false)
     {
         _alignment = align ? PageAlignment.Align(
             await PageAlignment.FingerprintAsync(_first, ct).ConfigureAwait(false),
@@ -115,16 +116,42 @@ public sealed class CompareSession : IAsyncDisposable
         var total = _alignment?.Length ?? Math.Max(_first.Info.PageCount, _second.Info.PageCount);
         var pages = new List<PageCompareInfo>(total);
         var different = 0;
+        var remaining = 20_000;
         for (var i = 0; i < total; i++)
         {
             ct.ThrowIfCancellationRequested();
             var (info, _) = await ComparePageAsync(i, keepImages: false, ct).ConfigureAwait(false);
+            if (compareValues)
+            {
+                var changes = await ReadValuesAsync(info, remaining, ct).ConfigureAwait(false);
+                info = info with { Values = changes };
+                remaining -= changes.Changes.Count;
+            }
             if (info.IsDifferent)
                 different++;
             pages.Add(info);
             progress?.Report((i + 1, total));
         }
         return new CompareSummary(pages, different, FirstPath, SecondPath);
+    }
+
+    private async Task<PageValueChanges> ReadValuesAsync(PageCompareInfo page, int remaining, CancellationToken ct)
+    {
+        if (remaining <= 0) return PageValueChanges.Skipped(ValueScanStatus.LimitExceeded);
+        try
+        {
+            var before = page.FirstIndex >= 0
+                ? await _first.GetPageTextAsync(page.FirstIndex, ct).ConfigureAwait(false) : null;
+            var after = page.SecondIndex >= 0
+                ? await _second.GetPageTextAsync(page.SecondIndex, ct).ConfigureAwait(false) : null;
+            return ValueComparison.Compare(before, after, remaining, ct);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Повреждённый текстовый слой не отменяет визуальную сверку.
+            return PageValueChanges.Skipped(ValueScanStatus.ReadFailed);
+        }
     }
 
     /// <summary>Растры и маска отличий одной пары страниц (для просмотра).</summary>

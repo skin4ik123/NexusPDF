@@ -83,6 +83,8 @@ public partial class BatchDialog : Window
     {
         if (PasswordLabel == null) return; // событие при инициализации XAML
         var protect = OperationCombo.SelectedIndex == 1;
+        ExcelLabel.Visibility = ExcelNumberFormat.Visibility =
+            OperationCombo.SelectedIndex == 7 ? Visibility.Visible : Visibility.Collapsed;
         PasswordLabel.Visibility = protect ? Visibility.Visible : Visibility.Collapsed;
         PasswordBox.Visibility = protect ? Visibility.Visible : Visibility.Collapsed;
         UpdateRunAvailability();
@@ -108,6 +110,7 @@ public partial class BatchDialog : Window
         }
         var operation = OperationCombo.SelectedIndex;
         var password = PasswordBox.Password;
+        bool? decimalIsComma = ExcelNumberFormat.SelectedIndex switch { 1 => true, 2 => false, _ => null };
         if (operation == 1 && password.Length == 0)
         {
             SummaryLabel.Text = Loc.Get("BatchPasswordNeed");
@@ -154,8 +157,11 @@ public partial class BatchDialog : Window
                     ((IProgress<(Row, string)>)status).Report((row, Loc.Get("BatchStatusWorking")));
                     try
                     {
-                        await ProcessAsync(row.Path, outputDir, operation, password, takenNames, _cts.Token);
-                        ((IProgress<(Row, string)>)status).Report((row, Loc.Get("BatchStatusOk")));
+                        var result = await ProcessAsync(row.Path, outputDir, operation, password, takenNames, decimalIsComma, _cts.Token);
+                        var message = result is { AmbiguousCells: > 0 }
+                            ? Loc.F("ExcelAmbiguous", result.AmbiguousCells, result.PreservedCells)
+                            : Loc.Get("BatchStatusOk");
+                        ((IProgress<(Row, string)>)status).Report((row, message));
                         Interlocked.Increment(ref ok);
                     }
                     catch (OperationCanceledException) when (_cts.Token.IsCancellationRequested)
@@ -224,9 +230,9 @@ public partial class BatchDialog : Window
         }
     }
 
-    private async Task ProcessAsync(
+    private async Task<ExcelExportSummary?> ProcessAsync(
         string sourcePath, string outputDir, int operation, string password,
-        HashSet<string> takenNames, CancellationToken ct)
+        HashSet<string> takenNames, bool? decimalIsComma, CancellationToken ct)
     {
         var name = Path.GetFileName(sourcePath);
 
@@ -293,9 +299,9 @@ public partial class BatchDialog : Window
                 break;
             }
             default:
-                await ProcessDocumentAsync(sourcePath, outputDir, operation, name, takenNames, ct);
-                break;
+                return await ProcessDocumentAsync(sourcePath, outputDir, operation, name, takenNames, decimalIsComma, ct);
         }
+        return null;
     }
 
     /// <summary>
@@ -306,9 +312,9 @@ public partial class BatchDialog : Window
     /// в папку результатов: пакетная обработка не имеет права переписывать
     /// исходники.
     /// </summary>
-    private async Task ProcessDocumentAsync(
+    private async Task<ExcelExportSummary?> ProcessDocumentAsync(
         string sourcePath, string outputDir, int operation, string name,
-        HashSet<string> takenNames, CancellationToken ct)
+        HashSet<string> takenNames, bool? decimalIsComma, CancellationToken ct)
     {
         OpenedDocument document;
         try
@@ -361,14 +367,14 @@ public partial class BatchDialog : Window
                         null, ct);
                     break;
                 case 7:
-                    await _services.Convert.ExportToExcelAsync(
+                    return await _services.Convert.ExportToExcelAsync(
                         document, UniqueTarget(outputDir, stem + ".xlsx", takenNames), null,
-                        new ExcelExportOptions(DecimalIsComma: Loc.CurrentLanguage != "en"),
+                        new ExcelExportOptions(DecimalIsComma: decimalIsComma),
                         new PageAnalysisOptions(RecognizeScans: _services.Ocr.IsAvailable),
                         null, ct);
-                    break;
             }
         }
+        return null;
     }
 
     private static string Shorten(string message) =>
@@ -380,6 +386,7 @@ public partial class BatchDialog : Window
         AddButton.IsEnabled = !running;
         RemoveButton.IsEnabled = !running;
         OperationCombo.IsEnabled = !running;
+        ExcelNumberFormat.IsEnabled = !running;
         BrowseButton.IsEnabled = !running;
         PasswordBox.IsEnabled = !running;
         if (running)

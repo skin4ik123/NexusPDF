@@ -152,6 +152,9 @@
             </StackPanel>
           </Border>
 
+          <CheckBox Name="ReviewResult" Margin="14,14,8,2" Foreground="{DynamicResource TextBrush}">
+            <TextBlock Text="{l:Loc V4ReviewResult}" MaxWidth="320" TextWrapping="Wrap"/>
+          </CheckBox>
           <!-- Порядок: пользователь должен видеть, что очередь не случайная. -->
           <Border Background="{DynamicResource CardBg}" CornerRadius="8" Padding="14,10" Margin="0,12,0,0">
             <StackPanel Orientation="Horizontal">

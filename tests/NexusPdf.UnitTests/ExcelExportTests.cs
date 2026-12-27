@@ -31,9 +31,9 @@ public sealed class ExcelExportTests
         Assert.Equal(expected, value.Number, 6);
     }
 
-    /// <summary>«1,234» — единственный по-настоящему спорный случай, и решает его язык.</summary>
+    /// <summary>Выбор десятичного разделителя независим от языка интерфейса.</summary>
     [Fact]
-    public void The_Ambiguous_Thousand_Separator_Follows_The_Language()
+    public void The_Ambiguous_Thousand_Separator_Follows_The_Explicit_Choice()
     {
         Assert.Equal(1.234, CellValueParser.Parse("1,234", decimalIsComma: true).Number, 6);
         Assert.Equal(1234, CellValueParser.Parse("1,234", decimalIsComma: false).Number, 6);
@@ -137,6 +137,112 @@ public sealed class ExcelExportTests
         var dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         return Path.Combine(dir, "экспорт.xlsx");
+    }
+
+    [Theory]
+    [InlineData("03/04/2026", CellKind.Text)]
+    [InlineData("1/2/2026", CellKind.Text)]
+    [InlineData("13/04/2026", CellKind.Date)]
+    [InlineData("04/13/2026", CellKind.Date)]
+    [InlineData("11/11/2026", CellKind.Date)]
+    [InlineData("1897-01-01", CellKind.Text)]
+    public void Conflicting_Or_Unsupported_Dates_Stay_Text(string source, CellKind kind)
+    {
+        var parsed = CellValueParser.Parse(source);
+        Assert.Equal(kind, parsed.Kind);
+        Assert.Equal(source, parsed.Text);
+    }
+
+    [Theory]
+    [InlineData("1,234")]
+    [InlineData("123.456")]
+    [InlineData("-1.234")]
+    [InlineData("1,234 %")]
+    [InlineData("$1,234")]
+    public void Ambiguous_Values_Default_To_Text(string text)
+    {
+        var value = CellValueParser.Parse(text, null, out var ambiguous);
+        Assert.True(ambiguous);
+        Assert.Equal(CellKind.Text, value.Kind);
+        Assert.Equal(text, value.Text);
+    }
+
+    [Theory]
+    [InlineData("12 34")]
+    [InlineData("1.23.456")]
+    [InlineData("1,2,3")]
+    [InlineData("1,234.56.78")]
+    [InlineData("001.234")]
+    [InlineData("1.2.3.4")]
+    public void Invalid_Groups_Never_Become_A_Silent_Integer(string text)
+    {
+        Assert.Equal(CellKind.Text, CellValueParser.Parse(text, false).Kind);
+        Assert.Equal(CellKind.Text, CellValueParser.Parse(text, true).Kind);
+    }
+
+    [Theory]
+    [InlineData("0,125", 0.125)]
+    [InlineData("1234.567", 1234.567)]
+    [InlineData("1 234.567", 1234.567)]
+    [InlineData("1,234,567", 1234567)]
+    [InlineData("1,234.50", 1234.5)]
+    public void Unambiguous_Values_Ignore_The_Separator_Choice(string text, double number)
+    {
+        foreach (var choice in new bool?[] { null, true, false })
+        {
+            var value = CellValueParser.Parse(text, choice, out var ambiguous);
+            Assert.False(ambiguous);
+            Assert.Equal(CellKind.Number, value.Kind);
+            Assert.Equal(number, value.Number, 6);
+        }
+    }
+
+    [Fact]
+    public void Review_And_Workbook_Agree_On_Column_Scope_And_Numeric_Types()
+    {
+        var (layout, links) = SamplePage();
+        var table = Assert.Single(layout.Tables);
+        var cells = table.Cells.Select(cell => cell.Row != 1 ? cell : cell with
+        {
+            Text = cell.Column == 0 ? "001234" : "1,234",
+        }).ToList();
+        var sample = new ExportPage(layout with { Tables = new[] { table with { Cells = cells } } }, links);
+        var pages = new[] { sample, sample };
+        var review = ExcelColumnReview.Collect(pages);
+        Assert.Equal(4, review.Count);
+        Assert.Equal(1.234, review[0].WithComma, 6);
+        Assert.Equal(1234, review[0].WithDot, 6);
+        var options = new ExcelExportOptions
+        {
+            ColumnFormats = new Dictionary<ExcelColumn, bool?>
+            {
+                [review[0].Key] = true,
+                [review[1].Key] = false,
+            },
+        };
+        var path = TempFile();
+        try
+        {
+            var result = XlsxExporter.Write(path, pages, options);
+            Assert.Equal(4, result.AmbiguousCells);
+            Assert.Equal(2, result.PreservedCells);
+            using var doc = SpreadsheetDocument.Open(path, false);
+            var book = doc.WorkbookPart!;
+            var sheets = book.Workbook!.Descendants<Sheet>().ToList();
+            Cell CellAt(int sheet, string address) =>
+                ((WorksheetPart)book.GetPartById(sheets[sheet].Id!.Value!)).Worksheet!
+                    .Descendants<Cell>().Single(c => c.CellReference == address);
+            Assert.Equal("001234", CellAt(0, "A2").InnerText);
+            Assert.Equal("1.234", CellAt(0, "B2").CellValue!.Text);
+            Assert.Equal("1234", CellAt(0, "C2").CellValue!.Text);
+            Assert.Equal(CellValues.InlineString, CellAt(1, "C2").DataType!.Value);
+            Assert.Equal("1,234", CellAt(1, "C2").InnerText);
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(Path.GetDirectoryName(path)!);
+        }
     }
 
     private static (PageLayout Layout, IReadOnlyList<PdfPageLink> Links) SamplePage()

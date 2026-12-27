@@ -102,6 +102,58 @@ public sealed class FormRevisionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ReplacingAllPagesCannotOverwriteAnotherSignedOriginal()
+    {
+        var path = BuildAgencyForm(usageRights: true);
+        var before = await File.ReadAllBytesAsync(path);
+        var replacement = Path.Combine(Path.GetDirectoryName(path)!, "replacement.pdf");
+        var white = new ImagePageSpec(Enumerable.Repeat((byte)255, 4 * 32 * 32).ToArray(), 32, 32, 595, 842);
+        await _engine.CreateImageDocumentAsync([white], replacement, default);
+        await using var document = await OpenedDocument.OpenAsync(_engine, path, null, default);
+        var id = Guid.NewGuid();
+        document.Handles[id] = await _engine.OpenAsync(replacement, null, default);
+        document.Session.Model.Sources[id] = replacement;
+        document.Session.Apply(new ReplacePagesWithSourceOperation(id, 1));
+        var error = await Assert.ThrowsAsync<Infrastructure.SaveFailedException>(() =>
+            new SaveService(_engine).SaveAsAsync(document, path, false, default));
+        Assert.Equal(Infrastructure.SaveFailure.SignedOriginal, error.Failure);
+        Assert.Equal(before, await File.ReadAllBytesAsync(path));
+    }
+
+    [Fact]
+    public async Task ErasingAnAreaRequiresACopyOfTheSignedOriginal()
+    {
+        var path = BuildAgencyForm(usageRights: true);
+        var before = await File.ReadAllBytesAsync(path);
+        await using var document = await OpenedDocument.OpenAsync(_engine, path, null, default);
+        Assert.False(SaveService.ChangesSignedContent(document));
+        document.Session.Apply(new AddOverlayOperation(0, new RegionEraseDraft(10, 20, 40, 80, 0xffffffff)));
+        Assert.True(SaveService.ChangesSignedContent(document));
+        Assert.False(SaveService.CanSaveDirectWithOverlays(document));
+        var error = await Assert.ThrowsAsync<Infrastructure.SaveFailedException>(() =>
+            new SaveService(_engine).SaveAsAsync(document, path, false, default));
+        Assert.Equal(Infrastructure.SaveFailure.SignedOriginal, error.Failure);
+        Assert.Equal(before, await File.ReadAllBytesAsync(path));
+        document.Session.Undo();
+        Assert.False(SaveService.ChangesSignedContent(document));
+    }
+
+    [Fact]
+    public async Task StructuralEditOfSignedOriginalRequiresSeparateCopy()
+    {
+        var path = BuildAgencyForm(usageRights: true);
+        var before = await File.ReadAllBytesAsync(path);
+        await using var document = await OpenedDocument.OpenAsync(_engine, path, null, default);
+        document.Session.Apply(new RotatePagesOperation(new[] { 1 }, 1));
+        var error = await Assert.ThrowsAsync<Infrastructure.SaveFailedException>(() =>
+            new SaveService(_engine).SaveAsAsync(document, path, false, default));
+        Assert.Equal(Infrastructure.SaveFailure.SignedOriginal, error.Failure);
+        Assert.True(document.Session.IsDirty);
+        Assert.True(document.Session.History.CanUndo);
+        Assert.Equal(before, await File.ReadAllBytesAsync(path));
+    }
+
+    [Fact]
     public async Task Repeated_Saves_Keep_One_Small_Revision_Each()
     {
         var path = BuildAgencyForm(usageRights: true);

@@ -9,6 +9,9 @@ namespace NexusPdf.Ux;
 /// </summary>
 public static class CommandIds
 {
+    public const string CheckCopy = "file.checkCopy";
+    public const string SideBySide = "view.sideBySide";
+
     // Файл
     public const string Open = "file.open";
     public const string Save = "file.save";
@@ -59,6 +62,8 @@ public static class CommandIds
     public const string InsertImage = "content.insertImage";
     public const string ReplaceImage = "content.replaceImage";
     public const string ExportImage = "content.exportImage";
+    public const string AdjustImage = "content.adjustImage";
+    public const string RepeatImage = "content.repeatImage";
     public const string EditImageInPaint = "content.editImageInPaint";
     public const string EditPageInPaint = "content.editPageInPaint";
     public const string BringForward = "content.bringForward";

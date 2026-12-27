@@ -61,6 +61,7 @@ public sealed class ContextMenuComposer
         },
         [SelectionKind.Image] = new[]
         {
+            CommandIds.AdjustImage, CommandIds.RepeatImage,
             CommandIds.EditImageInPaint,
             CommandIds.DuplicateObject,
             CommandIds.BringForward, CommandIds.SendBackward,

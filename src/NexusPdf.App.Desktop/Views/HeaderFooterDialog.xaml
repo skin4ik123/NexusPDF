@@ -7,8 +7,18 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource PanelBg}">
   <StackPanel Margin="20">
+    <WrapPanel Margin="0,0,0,10">
+      <TextBlock Text="{l:Loc HFOutputLanguage}" Foreground="{DynamicResource TextBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+      <ComboBox x:Name="TemplateLanguage" MinWidth="120" AutomationProperties.Name="{l:Loc HFOutputLanguage}"
+                SelectedValuePath="Tag" SelectionChanged="OnLanguageChanged">
+        <ComboBoxItem Tag="en" Content="English"/>
+        <ComboBoxItem Tag="ru" Content="Русский"/>
+        <ComboBoxItem Tag="uk" Content="Українська"/>
+      </ComboBox>
+      <Button Style="{StaticResource LinkButton}" Content="{l:Loc HFUseDefault}" Click="OnUseTemplate" Margin="8,0,0,0"/>
+    </WrapPanel>
     <TextBlock Text="{l:Loc HFTemplate}" Foreground="{DynamicResource TextSecondary}" FontSize="12"/>
-    <TextBox x:Name="TemplateBox" AutomationProperties.Name="{l:Loc HFTemplate}" Style="{StaticResource ThemedTextBox}" Margin="0,4,0,2" Text="{}{n} из {N}"/>
+    <TextBox x:Name="TemplateBox" AutomationProperties.Name="{l:Loc HFTemplate}" Style="{StaticResource ThemedTextBox}" Margin="0,4,0,2"/>
     <TextBlock Text="{l:Loc HFTemplateHint}" Foreground="{DynamicResource TextSecondary}" FontSize="11"
                TextWrapping="Wrap"/>
 

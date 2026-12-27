@@ -6,13 +6,16 @@ using NexusPdf.Pdf.Abstractions;
 
 namespace NexusPdf.Export;
 
-/// <param name="DecimalIsComma">Считать ли запятую десятичным разделителем (русская запись).</param>
+/// <param name="DecimalIsComma">true — запятая, false — точка, null — спорные числа оставить текстом.</param>
 /// <param name="KeepLinks">Переносить ли ссылки PDF живыми ссылками книги.</param>
 /// <param name="ParseValues">Превращать ли числа и даты в настоящие числа и даты Excel.</param>
 public sealed record ExcelExportOptions(
-    bool DecimalIsComma = true,
+    bool? DecimalIsComma = null,
     bool KeepLinks = true,
-    bool ParseValues = true);
+    bool ParseValues = true)
+{
+    public IReadOnlyDictionary<ExcelColumn, bool?>? ColumnFormats { get; init; }
+}
 
 /// <summary>Страница со всем, что нужно для экспорта: разбор, ссылки, номер.</summary>
 public sealed record ExportPage(PageLayout Layout, IReadOnlyList<PdfPageLink> Links);
@@ -22,7 +25,11 @@ public sealed record ExportPage(PageLayout Layout, IReadOnlyList<PdfPageLink> Li
 /// <param name="RecognizedPages">Из них распознано на месте.</param>
 public sealed record ExcelExportSummary(
     int Sheets, int Tables, int RulingTables, int GuessedTables, int Cells, int Links, int Numbers,
-    int ScannedPages = 0, int RecognizedPages = 0);
+    int ScannedPages = 0, int RecognizedPages = 0)
+{
+    public int AmbiguousCells { get; init; }
+    public int PreservedCells { get; init; }
+}
 
 /// <summary>
 /// Таблицы PDF → книга Excel.
@@ -49,7 +56,7 @@ public static class XlsxExporter
         var names = SheetNames(pages);
         var styles = new SpreadsheetStyles();
         var grids = pages
-            .Select(p => SheetGrid.Build(p, options, styles, names))
+            .Select((p, i) => SheetGrid.Build(p, i, options, styles, names))
             .ToList();
 
         using var document = SpreadsheetDocument.Create(path, SpreadsheetDocumentType.Workbook);
@@ -85,7 +92,11 @@ public static class XlsxExporter
             grids.Sum(g => g.GuessedTables),
             grids.Sum(g => g.CellCount),
             links,
-            grids.Sum(g => g.Numbers));
+            grids.Sum(g => g.Numbers))
+        {
+            AmbiguousCells = grids.Sum(g => g.AmbiguousCells),
+            PreservedCells = grids.Sum(g => g.PreservedCells),
+        };
     }
 
     /// <summary>Имена листов: уникальные, не длиннее 31 знака и без запрещённых символов.</summary>
@@ -146,9 +157,11 @@ public static class XlsxExporter
         public int GuessedTables { get; private set; }
         public int Numbers { get; private set; }
         public int CellCount => _cells.Count;
+        public int AmbiguousCells { get; private set; }
+        public int PreservedCells { get; private set; }
 
         public static SheetGrid Build(
-            ExportPage page, ExcelExportOptions options, SpreadsheetStyles styles,
+            ExportPage page, int pageIndex, ExcelExportOptions options, SpreadsheetStyles styles,
             IReadOnlyList<string> sheetNames)
         {
             var grid = new SheetGrid(styles);
@@ -166,7 +179,7 @@ public static class XlsxExporter
             {
                 if (block.Table is { } table)
                 {
-                    grid.PlaceTable(table, row, page, options, sheetNames);
+                    grid.PlaceTable(table, row, page, pageIndex, options, sheetNames);
                     row += table.RowCount + 1;
                     grid.Tables++;
                     if (table.Source == TableSource.Ruling) grid.RulingTables++;
@@ -186,7 +199,7 @@ public static class XlsxExporter
         }
 
         private void PlaceTable(
-            ExtractedTable table, int startRow, ExportPage page,
+            ExtractedTable table, int startRow, ExportPage page, int pageIndex,
             ExcelExportOptions options, IReadOnlyList<string> sheetNames)
         {
             // Первая строка таблицы считается заголовком, только если она
@@ -200,9 +213,19 @@ public static class XlsxExporter
             {
                 var uri = LinkFor(page, options, sheetNames,
                     cell.Bounds.Left, cell.Bounds.Right, cell.Bounds.Top, cell.Bounds.Bottom, out var sheet);
+                var separator = options.DecimalIsComma;
+                if (options.ColumnFormats != null && options.ColumnFormats.TryGetValue(
+                        new ExcelColumn(pageIndex, Tables, cell.Column), out var format))
+                    separator = format;
+                var ambiguous = false;
                 var value = options.ParseValues
-                    ? CellValueParser.Parse(cell.Text, options.DecimalIsComma)
+                    ? CellValueParser.Parse(cell.Text, separator, out ambiguous)
                     : ParsedValue.AsText(cell.Text);
+                if (ambiguous)
+                {
+                    AmbiguousCells++;
+                    if (value.Kind == CellKind.Text) PreservedCells++;
+                }
                 if (value.Kind != CellKind.Text) Numbers++;
 
                 Place(startRow + cell.Row, cell.Column, new CellDraft(

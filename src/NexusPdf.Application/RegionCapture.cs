@@ -26,7 +26,8 @@ public sealed record RegionCapture(RenderedPageImage Image, double Dpi)
         if (!(right > left && bottom > top) || !double.IsFinite(pw + ph))
             throw new ArgumentOutOfRangeException(nameof(width));
 
-        var (handle, number, rotation) = await document.ResolveExportPageAsync(index, ct).ConfigureAwait(false);
+        await using var pageLease = await document.AcquireExportPageAsync(index, ct).ConfigureAwait(false);
+        var (handle, number, rotation) = pageLease;
         var renderer = handle as IScreenRegionRenderer;
         var rw = renderer == null ? pw : right - left;
         var rh = renderer == null ? ph : bottom - top;

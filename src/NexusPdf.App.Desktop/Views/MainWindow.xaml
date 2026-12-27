@@ -50,6 +50,8 @@
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
       <RowDefinition Height="*"/>
       <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
@@ -59,21 +61,13 @@
     </Grid.ColumnDefinitions>
 
     <!-- Панель инструментов -->
-    <Border Grid.Row="0" Grid.ColumnSpan="2" Background="{DynamicResource ToolbarBg}"
+    <Border Grid.Row="2" Grid.ColumnSpan="2" Background="{DynamicResource CardBg}"
             BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,0,1">
-      <!-- Две колонки, а НЕ слой поверх слоя. Раньше кнопки справа висели
-           отдельным блоком поверх строки и на узком окне закрывали собой то,
-           что под ними оказалось, — обычно как раз поиск. Теперь они занимают
-           собственное место, а быстрая панель при нехватке ширины уезжает
-           под прокрутку колесом вместо того, чтобы прятаться под кнопками. -->
-      <!-- Три колонки: быстрая панель слева, поиск команд строго по центру
-           окна (боковые колонки равны), служебные кнопки справа. Поиск,
-           свёрнутый в значок, встаёт к служебным кнопкам (MainWindow.xaml.cs). -->
       <Grid x:Name="TopBar" Margin="8,6" SizeChanged="OnTopBarSizeChanged">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*"/>
           <ColumnDefinition Width="Auto"/>
-          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
 
         <!-- Быстрая панель собирается из реестра команд по списку из настроек:
@@ -96,7 +90,7 @@
                 <Border Width="1" Background="{DynamicResource PanelBorder}" Margin="6,4"
                         Visibility="{Binding IsSeparator, Converter={StaticResource BoolToVis}}"/>
                 <Button Style="{StaticResource ToolButton}" Command="{Binding Invoke}"
-                        ToolTip="{Binding Tooltip}"
+                        ToolTip="{Binding Tooltip}" ToolTipService.ShowOnDisabled="True"
                         AutomationProperties.Name="{Binding Title}"
                         Visibility="{Binding IsSeparator, Converter={StaticResource InvBoolToVis}}">
                   <StackPanel Orientation="Horizontal">
@@ -132,7 +126,11 @@
         </Button>
 
         <StackPanel x:Name="TopBarEnd" Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="8,0,0,0">
-          <Button Style="{StaticResource ToolButton}" Command="{Binding NewWindowCommand}"
+          <Button x:Name="MoreQuick" Style="{StaticResource ToolButton}" Visibility="Collapsed"
+                Content="•••" Click="OnOverflow" ToolTip="{l:Loc V4More}"/>
+        <Button Style="{StaticResource ToolButton}" ToolTip="{l:Loc UxQuickPanelMenu}" Command="{Binding ConfigureQuickPanelCommand}"
+                Content="⚙" FontSize="16"/>
+        <Button Style="{StaticResource ToolButton}" Command="{Binding NewWindowCommand}"
                   ToolTip="{l:Loc NewWindow}">
             <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.NewWindow}"/>
           </Button>
@@ -140,7 +138,10 @@
                двух десятков пунктов подряд — это не меню, а простыня -->
           <Button x:Name="MenuToggle" Style="{StaticResource ToolButton}" ToolTip="{l:Loc Menu}"
                   Click="OnMenuButtonClick">
+            <StackPanel Orientation="Horizontal">
             <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Menu}"/>
+            <TextBlock Text="{l:Loc V4Menu}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+          </StackPanel>
           </Button>
         </StackPanel>
       </Grid>
@@ -149,9 +150,18 @@
     <!-- Контекстная панель выбранной группы инструментов. Группы — переносимые
          ряды: на узком окне или маленьком экране кнопки переходят на следующую
          строку, а не уходят за правый край, где до них не добраться. -->
-    <Border x:Name="ToolGroupBar" Grid.Row="1" Grid.ColumnSpan="2" Background="{DynamicResource PanelBg}"
+    <Border x:Name="ToolGroupBar" Grid.Row="3" Grid.ColumnSpan="2" Background="{DynamicResource PanelBg}"
             BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,0,1"
-            Visibility="{Binding HasToolGroup, Converter={StaticResource BoolToVis}}">
+            >
+      <Border.Style>
+        <Style TargetType="Border">
+          <Setter Property="Visibility" Value="Visible"/>
+          <Style.Triggers>
+            <DataTrigger Binding="{Binding HasToolGroup}" Value="False"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+            <DataTrigger Binding="{Binding Panels.IsPageOnly}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+          </Style.Triggers>
+        </Style>
+      </Border.Style>
       <Grid Margin="10,4">
         <!-- Комментарии и рисование -->
         <WrapPanel Orientation="Horizontal" VerticalAlignment="Center"
@@ -419,10 +429,11 @@
 
     <!-- Пока документ открывается, вместо приглашения открыть файл видно, что
          файл уже открывается. -->
-    <Grid Grid.Row="2" Grid.ColumnSpan="2"
+    <Grid Grid.Row="4" Grid.ColumnSpan="2"
           Visibility="{Binding IsOpeningFiles, Converter={StaticResource BoolToVis}}">
-      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-        <TextBlock Text="NexusPDF" FontSize="30" FontWeight="SemiBold" Opacity="0.55"
+      <Image Source="{Binding OpeningPreview}" Stretch="Uniform" Margin="20,8,20,44"/>
+      <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,5">
+        <TextBlock Text="NexusPDF" FontSize="30" Visibility="Collapsed" FontWeight="SemiBold" Opacity="0.55"
                    Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center"/>
         <TextBlock Text="{l:Loc OpeningDocument}" FontSize="13" Margin="0,10,0,0"
                    Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center"/>
@@ -433,7 +444,7 @@
          документа: открыть файл (или бросить его в окно), быстрые действия с
          несколькими файлами и недавние документы. Две колонки, чтобы
          недавние были видны сразу, без прокрутки. -->
-    <ScrollViewer Grid.Row="2" Grid.ColumnSpan="2" VerticalScrollBarVisibility="Auto"
+    <ScrollViewer Grid.Row="4" Grid.ColumnSpan="2" VerticalScrollBarVisibility="Auto"
                   Visibility="{Binding ShowStartScreen, Converter={StaticResource BoolToVis}}">
       <Grid MaxWidth="1040" Margin="32,28,32,18">
         <Grid.RowDefinitions>
@@ -468,6 +479,10 @@
             <TextBlock DockPanel.Dock="Left" Text="{x:Static ux:Icons.Warning}" FontFamily="{StaticResource IconFont}"
                        FontSize="18" Margin="0,0,10,0" VerticalAlignment="Center"
                        Foreground="{DynamicResource TextBrush}"/>
+            <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Command="{Binding DismissRecoveryCommand}"
+                    ToolTip="{l:Loc V4DismissRecovery}" Margin="8,0,0,0">
+              <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Close}" FontSize="12"/>
+            </Button>
             <Button DockPanel.Dock="Right" Content="{l:Loc WsVersions}" Style="{StaticResource SecondaryButton}"
                     Command="{Binding ShowVersionsCommand}" Margin="8,0,0,0" FontSize="13" Padding="10,5"/>
             <Button DockPanel.Dock="Right" Content="{l:Loc RestoreSession}" Style="{StaticResource SecondaryButton}"
@@ -480,7 +495,7 @@
         <!-- Левая колонка: открыть файл и быстрые действия -->
         <StackPanel Grid.Row="2">
           <!-- Место, куда бросают файлы; по нему же можно просто щёлкнуть. -->
-          <Border x:Name="StartDropZone" Background="{DynamicResource CardBg}" CornerRadius="10" Padding="20,18"
+          <Border x:Name="StartDropZone" Cursor="Hand" MouseLeftButtonUp="OnStartAreaClick" Background="{DynamicResource CardBg}" CornerRadius="10" Padding="20,18"
                   BorderBrush="{DynamicResource CardBorder}" BorderThickness="1">
             <Grid>
               <Rectangle RadiusX="8" RadiusY="8" Margin="-12,-10" StrokeDashArray="4 3" StrokeThickness="1.5"
@@ -503,7 +518,14 @@
                             ToolTip="{l:Loc OpenTooltip}"/>
                     <Button Content="{l:Loc RestoreSession}" Style="{StaticResource LinkButton}"
                             Command="{Binding RestoreSessionCommand}" Margin="8,0,0,0" FontSize="13"
-                            Visibility="{Binding HasLastSession, Converter={StaticResource BoolToVis}}"/>
+                            >
+                      <Button.Visibility>
+                        <MultiBinding Converter="{StaticResource AllTrue}">
+                          <Binding Path="HasLastSession"/>
+                          <Binding Path="ShowCrashRestoreBanner" Converter="{StaticResource InvBool}"/>
+                        </MultiBinding>
+                      </Button.Visibility>
+                    </Button>
                   </WrapPanel>
                 </StackPanel>
               </DockPanel>
@@ -515,13 +537,13 @@
           <ItemsControl ItemsSource="{Binding StartActions}" Focusable="False">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
-                <UniformGrid Columns="2"/>
+                <UniformGrid Columns="{Binding DataContext.StartColumns, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=2}"/>
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <Button Style="{StaticResource ActionTile}" Margin="0,0,8,8" Command="{Binding Invoke}"
-                        ToolTip="{Binding Tooltip}" AutomationProperties.Name="{Binding TileTitle}">
+                        ToolTip="{Binding Tooltip}" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="{Binding TileTitle}">
                   <DockPanel>
                     <Border DockPanel.Dock="Left" Width="36" Height="36" CornerRadius="8" VerticalAlignment="Top"
                             Background="{DynamicResource AccentSoft}">
@@ -592,7 +614,7 @@
 
     <!-- Документы -->
     <!-- Рельс инструментов: группы, а не двадцать безымянных значков в строке -->
-    <Border Grid.Row="2" Grid.Column="0" Width="76"
+    <Border Grid.Row="4" Grid.Column="0" Width="90"
             Background="{DynamicResource PanelBg}"
             BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,1,0">
       <!-- Рельс виден при открытом документе и пока его не спрятали через
@@ -603,6 +625,11 @@
           <Binding Path="ShowToolRail"/>
         </MultiBinding>
       </Border.Visibility>
+      <DockPanel>
+        <ToggleButton DockPanel.Dock="Bottom" Style="{StaticResource RailButton}" Tag="{x:Static ux:Icons.RailAllTools}" Content="{l:Loc RailAllTools}"
+                      IsChecked="{Binding ShowToolsPanel, Mode=OneWay}" Command="{Binding ShowPanelCommand}"
+                      CommandParameter="Tools" ToolTip="{l:Loc RailAllToolsHint}" Margin="0,3"/>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
       <StackPanel Margin="0,6">
         <ToggleButton Style="{StaticResource RailButton}" Tag="{x:Static ux:Icons.RailPages}" Content="{l:Loc RailPages}"
                       IsChecked="{Binding IsGroupPages, Mode=OneWay}"
@@ -628,55 +655,103 @@
                       Command="{Binding SelectToolGroupCommand}" CommandParameter="Protect"/>
         <!-- Все инструменты программы — каталог справа, с поиском. Отдельно от
              групп: это не набор кнопок над документом, а полный список. -->
-        <Border Height="1" Background="{DynamicResource PanelBorder}" Margin="14,6"/>
-        <ToggleButton Style="{StaticResource RailButton}" Tag="{x:Static ux:Icons.RailAllTools}" Content="{l:Loc RailAllTools}"
-                      IsChecked="{Binding ShowToolsPanel, Mode=OneWay}"
-                      Command="{Binding ShowPanelCommand}" CommandParameter="Tools"
-                      ToolTip="{l:Loc RailAllToolsHint}"/>
       </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
     </Border>
 
-    <TabControl x:Name="DocTabs" Grid.Row="2" Grid.Column="1"
+    <DockPanel Grid.Row="0" Grid.ColumnSpan="2" Background="{DynamicResource ToolbarBg}"
+              Visibility="{Binding HasDocuments, Converter={StaticResource BoolToVis}}">
+      <StackPanel DockPanel.Dock="Left" Margin="10,0,12,0" Orientation="Horizontal">
+        <Image Width="23" Height="23" Source="/NexusPdf;component/Assets/app-256.png"/>
+        <TextBlock Text="NexusPDF" Margin="7,0,0,0" FontWeight="SemiBold" FontSize="14"
+                   VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
+      </StackPanel>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,1,6,1">
+        <Button x:Name="TabPicker" Style="{StaticResource ToolButton}" Click="OnChooseTab" ToolTip="{l:Loc V4Tabs}">
+          <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ChevronDown}" FontSize="13"/>
+        </Button>
+        <Button Style="{StaticResource ToolButton}" Content="+" Command="{Binding OpenCommand}" ToolTip="{l:Loc Open}" FontSize="17"/>
+        <Button Style="{StaticResource ToolButton}" Content="{l:Loc V4Split}" ToolTip="{l:Loc V4CompareView}" Click="OnTwin"/>
+        <Button Style="{StaticResource ToolButton}" Content="◐" FontSize="17" ToolTip="{l:Loc Theme}" Click="OnCycleTheme"/>
+        <ToggleButton Style="{StaticResource ToolButton}" Command="{Binding TogglePageOnlyCommand}"
+                        IsChecked="{Binding Panels.IsPageOnly, Mode=OneWay}" ToolTip="{l:Loc PanelOnlyPage}">
+          <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.FitPage}"/>
+        </ToggleButton>
+      </StackPanel>
+    <TabControl x:Name="DocTabs"
                 ItemsSource="{Binding Documents}" SelectedItem="{Binding ActiveDocument}"
                 Visibility="{Binding HasDocuments, Converter={StaticResource BoolToVis}}"
                 Background="Transparent" BorderThickness="0" Padding="0"
-                PreviewMouseRightButtonDown="OnTabRightClick"
+                PreviewMouseRightButtonDown="OnTabRightClick" PreviewMouseWheel="OnTabWheel"
                 ItemContainerStyle="{StaticResource DocTabItem}">
       <TabControl.ItemTemplate>
         <DataTemplate DataType="{x:Type vm:DocumentViewModel}">
           <!-- Вкладка принимает страницы, перетащенные из другого документа. -->
-          <StackPanel Orientation="Horizontal" MaxWidth="240" Background="Transparent"
+          <DockPanel MaxWidth="240" Background="Transparent" ToolTip="{Binding FilePath, TargetNullValue={x:Null}}"
                       AllowDrop="True" DragOver="OnTabDragOver" Drop="OnTabDrop">
             <TextBlock Text="●" FontSize="9" Foreground="{DynamicResource Accent}"
                        VerticalAlignment="Center" Margin="0,0,5,0"
                        Visibility="{Binding IsDirty, Converter={StaticResource BoolToVis}}"/>
-            <TextBlock Text="{Binding Title}" VerticalAlignment="Center"
-                       TextTrimming="CharacterEllipsis" MaxWidth="180"
-                       Foreground="{DynamicResource TextBrush}"/>
-            <Button Style="{StaticResource ToolButton}" Padding="4,2" Margin="7,0,0,0"
+            <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Padding="4,2" Margin="7,0,0,0"
                     ToolTip="{l:Loc CloseTab}"
                     Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                     CommandParameter="{Binding}">
               <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Close}" FontSize="10"/>
             </Button>
-          </StackPanel>
+            <TextBlock Text="{Binding Title}" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" MaxWidth="180"
+                       Foreground="{DynamicResource TextBrush}"/>
+          </DockPanel>
         </DataTemplate>
       </TabControl.ItemTemplate>
-      <TabControl.ContentTemplate>
-        <DataTemplate DataType="{x:Type vm:DocumentViewModel}">
-          <views:DocumentView/>
-        </DataTemplate>
-      </TabControl.ContentTemplate>
+      <TabControl.Template>
+        <ControlTemplate TargetType="TabControl">
+          <ScrollViewer x:Name="HeaderScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                        Focusable="False" CanContentScroll="False">
+            <StackPanel IsItemsHost="True" Orientation="Horizontal" KeyboardNavigation.TabNavigation="Local"/>
+          </ScrollViewer>
+        </ControlTemplate>
+      </TabControl.Template>
     </TabControl>
-
+    </DockPanel>
+    <ContentControl Grid.Row="4" Grid.Column="1" Content="{Binding ActiveDocument}" Focusable="False"
+                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                    Visibility="{Binding HasDocuments, Converter={StaticResource BoolToVis}}">
+      <ContentControl.ContentTemplate>
+        <DataTemplate DataType="{x:Type vm:DocumentViewModel}"><views:DocumentView/></DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+    <Border Background="{DynamicResource AccentSoft}" Grid.Row="1" Grid.ColumnSpan="2">
+      <Border.Visibility><MultiBinding Converter="{StaticResource AllTrue}"><Binding Path="HasDocuments"/><Binding Path="ShowCrashRestoreBanner"/></MultiBinding></Border.Visibility>
+      <DockPanel Margin="12,3">
+        <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" ToolTip="{l:Loc V4DismissRecovery}"
+                Command="{Binding DismissRecoveryCommand}">
+          <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Close}" FontSize="12"/>
+        </Button>
+        <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Command="{Binding RestoreSessionCommand}"
+                Content="{l:Loc RestoreSession}" Margin="8,0"/>
+        <TextBlock Text="{l:Loc V4Restore}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis" ToolTip="{l:Loc V4Restore}"/>
+      </DockPanel>
+    </Border>
     <!-- Строка состояния -->
-    <Border Grid.Row="3" Grid.ColumnSpan="2" Background="{DynamicResource ToolbarBg}"
+    <Border Grid.Row="5" Grid.ColumnSpan="2" Background="{DynamicResource ToolbarBg}"
             BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,1,0,0"
-            Visibility="{Binding ShowStatusBar, Converter={StaticResource BoolToVis}}">
+            >
+      <Border.Style>
+        <Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/>
+          <Style.Triggers>
+            <DataTrigger Binding="{Binding ShowStatusBar}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+            <DataTrigger Binding="{Binding ActiveDocument.Busy.IsRunning, FallbackValue=False}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+          </Style.Triggers>
+        </Style>
+      </Border.Style>
       <!-- Три колонки, а не наложение двух панелей: при крупных размерах
            элементов длинный текст состояния наезжал на управление масштабом
            и прятал его. Теперь текст обрезается, а кнопки остаются на месте. -->
       <Grid Margin="10,3">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="Auto"/>
           <ColumnDefinition Width="*"/>
@@ -742,33 +817,38 @@
 
         <!-- Пока идёт долгая работа, та же строка показывает ХОД: доля, время
              и кнопка «Прервать». Минута тишины и «Готово» в конце — не отчёт. -->
-        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
-                    Margin="16,0,8,0"
+        <DockPanel Grid.Row="1" Grid.ColumnSpan="3" VerticalAlignment="Center"
+                    Margin="2,2,2,0"
                     Visibility="{Binding ActiveDocument.Busy.IsRunning, FallbackValue=Collapsed,
                                  Converter={StaticResource BoolToVis}}">
-          <TextBlock Text="{Binding ActiveDocument.Busy.Title}" VerticalAlignment="Center"
-                     Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"
-                     MaxWidth="260"/>
-          <ProgressBar Width="150" Height="6" Margin="10,0,0,0" VerticalAlignment="Center"
-                       Minimum="0" Maximum="1"
-                       Value="{Binding ActiveDocument.Busy.Progress, Mode=OneWay}"
-                       IsIndeterminate="{Binding ActiveDocument.Busy.IsIndeterminate}"
-                       Foreground="{DynamicResource Accent}"
-                       Background="{DynamicResource CardBg}" BorderThickness="0"/>
-          <TextBlock Text="{Binding ActiveDocument.Busy.PercentText}" VerticalAlignment="Center"
-                     Margin="8,0,0,0" Foreground="{DynamicResource TextSecondary}" MinWidth="34"/>
-          <TextBlock Text="{Binding ActiveDocument.Busy.Detail}" VerticalAlignment="Center"
-                     Margin="4,0,0,0" Foreground="{DynamicResource TextSecondary}"
-                     TextTrimming="CharacterEllipsis" MaxWidth="200"/>
-          <TextBlock Text="{Binding ActiveDocument.Busy.ElapsedText}" VerticalAlignment="Center"
-                     Margin="8,0,0,0" Foreground="{DynamicResource TextSecondary}"/>
-          <Button Content="{l:Loc BusyCancel}" Style="{StaticResource LinkButton}" Margin="10,0,0,0"
+          <Button DockPanel.Dock="Right" Content="{l:Loc BusyCancel}" Style="{StaticResource LinkButton}" Margin="10,0,0,0"
                   Command="{Binding ActiveDocument.Busy.CancelCommand}"
                   IsEnabled="{Binding ActiveDocument.Busy.IsCancelling,
                               Converter={StaticResource InvBool}}"
                   Visibility="{Binding ActiveDocument.Busy.CanCancel,
                                Converter={StaticResource BoolToVis}}"/>
-        </StackPanel>
+        <Grid VerticalAlignment="Center">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="1.5*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="1.5*"/><ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding ActiveDocument.Busy.Title}" ToolTip="{Binding ActiveDocument.Busy.Title}" VerticalAlignment="Center"
+                     Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"
+                     MaxWidth="260"/>
+          <ProgressBar Grid.Column="1" MaxWidth="240" Height="6" Margin="10,0,0,0" VerticalAlignment="Center"
+                       Minimum="0" Maximum="1"
+                       Value="{Binding ActiveDocument.Busy.Progress, Mode=OneWay}"
+                       IsIndeterminate="{Binding ActiveDocument.Busy.IsIndeterminate}"
+                       Foreground="{DynamicResource Accent}"
+                       Background="{DynamicResource CardBg}" BorderThickness="0"/>
+          <TextBlock Grid.Column="2" Text="{Binding ActiveDocument.Busy.PercentText}" ToolTip="{Binding ActiveDocument.Busy.PercentText}" VerticalAlignment="Center"
+                     Margin="8,0,0,0" Foreground="{DynamicResource TextSecondary}" MinWidth="34"/>
+          <TextBlock Grid.Column="3" Text="{Binding ActiveDocument.Busy.Detail}" ToolTip="{Binding ActiveDocument.Busy.Detail}" VerticalAlignment="Center"
+                     Margin="4,0,0,0" Foreground="{DynamicResource TextSecondary}"
+                     TextTrimming="CharacterEllipsis" MaxWidth="200"/>
+          <TextBlock Grid.Column="4" Text="{Binding ActiveDocument.Busy.ElapsedText}" ToolTip="{Binding ActiveDocument.Busy.ElapsedText}" VerticalAlignment="Center"
+                     Margin="8,0,0,0" Foreground="{DynamicResource TextSecondary}"/>
+          </Grid></DockPanel>
 
         <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
           <Button Style="{StaticResource ToolButton}" Command="{Binding ZoomOutActiveCommand}"

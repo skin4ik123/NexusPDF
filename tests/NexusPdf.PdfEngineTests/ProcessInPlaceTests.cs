@@ -101,6 +101,29 @@ public sealed class ProcessInPlaceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Rejecting_The_Actual_Processed_Copy_Does_Not_Change_The_Document()
+    {
+        var dir = NewDir();
+        var path = await MakeScanAsync(dir, "review.pdf");
+        await using var doc = await OpenedDocument.OpenAsync(_engine, path, null, CancellationToken.None);
+        var id = doc.Session.Model.Pages[0].SourceId;
+        string? final = null;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Tools.ProcessInPlaceAsync(doc,
+            new ProcessingPlan(new ScanEnhanceOptions(LevelBackground: true), ReviewResult: true),
+            dir, null, CancellationToken.None, (source, output, token) =>
+            {
+                Assert.NotEqual(source, output);
+                Assert.True(File.Exists(source) && File.Exists(output));
+                final = output;
+                return Task.FromResult(false);
+            }));
+        Assert.NotNull(final);
+        Assert.False(File.Exists(final));
+        Assert.False(doc.Session.IsDirty);
+        Assert.Equal(id, doc.Session.Model.Pages[0].SourceId);
+    }
+
+    [Fact]
     public async Task Undo_Brings_The_Document_Back()
     {
         var dir = NewDir();

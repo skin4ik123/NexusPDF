@@ -159,6 +159,15 @@ public sealed class CommandRegistryTests
     }
 
     [Fact]
+    public void Empty_Query_Includes_All_Commands_And_Explicit_Limits_Still_Work()
+    {
+        var registry = AppCommands.Build();
+        var context = new SelectionContext();
+        Assert.Equal(registry.All.Count, registry.Search("", context, Resolve).Count);
+        Assert.Equal(4, registry.Search("", context, Resolve, 4).Count);
+    }
+
+    [Fact]
     public void Empty_Query_Returns_Everything_Available_First()
     {
         var registry = SearchRegistry();

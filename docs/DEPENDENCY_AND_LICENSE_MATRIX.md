@@ -27,13 +27,13 @@
 | gong-wpf-dragdrop | 4.0.0 | drag-and-drop сетки страниц | BSD-3-Clause | да | да | nuget.org | SHA-512 NuGet |
 | Serilog + Sinks.File | 4.4.2 / 7.0.0 | журналирование | Apache-2.0 | да | да | nuget.org | SHA-512 NuGet |
 | xunit / xunit.runner.visualstudio (только dev) | 2.9.3 / 4.0.2 | тесты и адаптер | Apache-2.0 | не поставляется | — | nuget.org | SHA-512 NuGet |
-| Microsoft.NET.Test.Sdk / System.Drawing.Common (в тестовых проектах) | 18.12.1 / 10.0.16 | запуск тестов и проверка изображений | MIT | — | — | nuget.org | SHA-512 NuGet |
+| Microsoft.NET.Test.Sdk / System.Drawing.Common (в тестовых проектах) | 18.13.0 / 10.0.16 | запуск тестов и проверка изображений | MIT | — | — | nuget.org | SHA-512 NuGet |
 | WiX Toolset (только сборка) | 5.0.2 | MSI-установщик | MS-RL | инструмент сборки, в поставку не входит | — | nuget.org (dotnet tool) | SHA-512 NuGet |
 
 Примечание: WiX **v7** намеренно не используется — требует принятия платного
 OSMF EULA; закреплена версия 5.0.2.
 
-| Jint | 4.18.2 | скрипты форм: интерпретатор JavaScript без JIT | BSD-2-Clause | да | да | nuget.org | SHA-512 NuGet |
+| Jint | 4.19.0 | скрипты форм: интерпретатор JavaScript без JIT | BSD-2-Clause | да | да | nuget.org | SHA-512 NuGet |
 | Acornima | транзитивно (Jint) | разбор JavaScript | BSD-3-Clause | да | да | nuget.org | SHA-512 NuGet |
 | pdf.js `pdf.scripting.js` | 6.5.438 | JavaScript-API форм Acrobat | Apache-2.0 | да | да | npm `pdfjs-dist` (вложен в исходники) | SHA-256 в `src/NexusPdf.FormScripts/ThirdParty/pdfjs/README.md` |
 | qpdf | 12.4.0 | структура, оптимизация, AES-шифрование | Apache-2.0 | да | да | официальные бинарники GitHub qpdf/qpdf | SHA-256 пин в `tools/qpdf.lock.json` |

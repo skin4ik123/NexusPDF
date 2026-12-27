@@ -1167,8 +1167,8 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
     {
         get
         {
-            if (_layout == null || SelectedSheetIndex < 0 || SelectedSheetIndex >= _layout.Sheets.Count) return "";
-            var paper = _layout.Sheets[SelectedSheetIndex].PaperSizePt;
+            if (DisplayedSheet is not { } side) return "";
+            var paper = side.PaperSizePt;
             return Loc.F("PrintSheetSize", Math.Round(Units.PointsToUnit(paper.WidthPt, LengthUnit.Millimeters)),
                 Math.Round(Units.PointsToUnit(paper.HeightPt, LengthUnit.Millimeters)));
         }
@@ -1179,6 +1179,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         PreviousSheetCommand.NotifyCanExecuteChanged();
         NextSheetCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(SheetSize));
+        DescribePreview();
         _ = RefreshPreviewAsync();
     }
 
@@ -1224,6 +1225,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         if (!resolved.IsValid)
         {
             _layout = null;
+            _previewDetails = default;
             UpdateJob();
             RebuildSheetList();
             return;
@@ -1259,6 +1261,7 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
             OutputDpi = HighQuality ? 600 : 300,
             Borderless = PrintLayoutEngine.UsesBorderless(settings, caps),
         };
+        _previewDetails = PrintPreviewDetails.From(_layout);
         UpdateJob();
         RebuildSheetList();
     }
@@ -1379,13 +1382,22 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
             if (_layout is not { } plan)
                 Sheets.Clear();
             else
-                Sheets.ReplaceAll(plan.Sheets.Select((sheet, i) => new SheetThumbViewModel
+            {
+                var items = plan.Sheets.Select((sheet, i) => new SheetThumbViewModel
                 {
                     Caption = plan.Duplex == DuplexMode.Simplex
                         ? Loc.F("PrintSheetN", i + 1)
                         : Loc.F(sheet.IsFront ? "PrintSheetFront" : "PrintSheetBack", i / 2 + 1),
                     HasWarning = sheet.HasClippedContent,
-                }));
+                });
+                if (_previewDetails.ExtraBack)
+                    items = items.Append(new SheetThumbViewModel
+                    {
+                        Caption = Loc.F("PrintBackPreview", _previewDetails.SheetsPerSet),
+                        HasWarning = false,
+                    });
+                Sheets.ReplaceAll(items);
+            }
             SelectedSheetIndex = Sheets.Count == 0 ? -1 : Math.Clamp(previous, 0, Sheets.Count - 1);
         }
         finally
@@ -1400,11 +1412,14 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
         var parts = new List<string>
         {
             Loc.F("PrintSummaryPages", sourcePages),
-            Loc.F("PrintSummarySheets", plan.SheetCount),
             Loc.F("PrintSummarySides", plan.SideCount),
         };
         if (plan.Copies > 1)
+        {
             parts.Add(Loc.F("PrintSummaryCopies", plan.Copies));
+            parts.Add(Loc.F("PrintSheetEquation", plan.Copies, _previewDetails.SheetsPerSet, plan.SheetCount));
+        }
+        else parts.Add(Loc.F("PrintSummarySheets", plan.SheetCount));
         return string.Join("   ·   ", parts);
     }
 
@@ -1444,6 +1459,12 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (OnExtraBack)
+        {
+            PreviewImage = MakeBlankReverse(plan.Sheets[^1].PaperSizePt);
+            PreviewStatus = Loc.Get("PrintBlankPreviewLabel");
+            return;
+        }
         var index = Math.Clamp(SelectedSheetIndex, 0, plan.Sheets.Count - 1);
 
         using var cts = new CancellationTokenSource();
@@ -1453,10 +1474,14 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
 
         try
         {
-            var composed = SheetComposer.Compose(plan.Sheets[index],
-                SheetComposer.DpiForPreview(plan.Sheets[index].PaperSizePt, _previewArea.Width, _previewArea.Height));
+            var side = plan.Sheets[index];
+            var margins = PrintPreviewDetails.DisplayMargins(side, SelectedPaper);
+            if (margins != side.HardMarginsPt)
+                side = side with { PrintableAreaPt = RectPt.FromSize(side.PaperSizePt).Deflate(margins) };
+            var composed = SheetComposer.Compose(side,
+                SheetComposer.DpiForPreview(side.PaperSizePt, _previewArea.Width, _previewArea.Height));
             var renderer = new PrintPlanRenderer(_document.Document);
-            var image = await renderer.RenderSheetAsync(composed, cts.Token, drawGuides: true);
+            var image = await renderer.RenderSheetAsync(composed, cts.Token, drawGuides: ShowPaperGuides);
 
             if (cts.IsCancellationRequested || !ReferenceEquals(cts, _previewCts)) return;
             var bitmap = await BitmapFactory.PrepareAsync(image, cts.Token);

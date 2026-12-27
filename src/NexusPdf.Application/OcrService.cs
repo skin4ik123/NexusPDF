@@ -23,7 +23,7 @@ public sealed record OcrRunResult(
 /// после сохранения. Страницы с ЛЮБЫМ уже имеющимся текстом пропускаются:
 /// повторное распознавание наложило бы невидимый дубль поверх настоящего
 /// текста, и копирование возвращало бы каждое слово дважды.
-/// Каждая страница — отдельная операция сессии, отменяемая Ctrl+Z.
+/// Все готовые слои одного запуска отменяются одним Ctrl+Z.
 /// </summary>
 public sealed class OcrService
 {
@@ -109,7 +109,9 @@ public sealed class OcrService
         bool editableText = false)
     {
         using var recognition = BeginOperation();
-        var targets = logicalIndices ?? Enumerable.Range(0, document.Session.Model.Pages.Count).ToList();
+        var pages = document.Session.Model.Pages.ToArray();
+        var targets = logicalIndices?.Distinct().ToList() ?? Enumerable.Range(0, pages.Length).ToList();
+        var layers = new List<(int Index, PageRef Original, PageOverlay Layer)>();
         var recognized = 0;
         var skipped = 0;
         var withoutWords = 0;
@@ -124,10 +126,12 @@ public sealed class OcrService
             {
                 ct.ThrowIfCancellationRequested();
                 var logicalIndex = targets[i];
-                if (logicalIndex < 0 || logicalIndex >= document.Session.Model.Pages.Count)
+                if (logicalIndex < 0 || logicalIndex >= pages.Length)
                     continue;
 
-                if (await PageAlreadyHasTextAsync(document, logicalIndex, ct))
+                // Only an explicit single-page conversion may replace our own unsaved search layer.
+                var convertDraft = editableText && logicalIndices?.Count == 1;
+                if (await HasTextAsync(document, logicalIndex, convertDraft, ct))
                 {
                     skipped++;
                     progress?.Report(new OcrProgress(i + 1, targets.Count, totalWords));
@@ -212,7 +216,7 @@ public sealed class OcrService
                         layer = new OcrTextLayerOverlay(words);
                     }
 
-                    document.Session.Apply(new AddOverlayOperation(logicalIndex, layer));
+                    layers.Add((logicalIndex, pages[logicalIndex], layer));
                     recognized++;
                     totalWords += words.Count;
                     confidenceSum += kept.Sum(w => (double)w.Confidence);
@@ -227,7 +231,7 @@ public sealed class OcrService
         }
         catch (OperationCanceledException)
         {
-            // Уже распознанные страницы остаются (каждая — отдельный Undo).
+            // Уже распознанные страницы останутся одним действием.
             cancelled = true;
         }
         catch (Exception ex)
@@ -235,6 +239,15 @@ public sealed class OcrService
             // Частичный результат не теряется: вызывающий покажет и ошибку,
             // и сколько страниц уже получили слой.
             error = ex.Message;
+        }
+
+        if (layers.Count > 0)
+        {
+            try { document.Session.Apply(new AddOcrLayersOperation(layers)); }
+            catch (InvalidOperationException ex)
+            {
+                return new OcrRunResult(0, skipped, withoutWords, 0, 0, cancelled, ex.Message);
+            }
         }
 
         return new OcrRunResult(
@@ -250,10 +263,13 @@ public sealed class OcrService
     /// блоки, написанные на скане в этой программе, — не в счёт: скан с ними
     /// остаётся сканом, а в распознаваемую картинку они не попадают.
     /// </summary>
-    public async Task<bool> PageAlreadyHasTextAsync(OpenedDocument document, int logicalIndex, CancellationToken ct)
+    public Task<bool> PageAlreadyHasTextAsync(OpenedDocument document, int logicalIndex, CancellationToken ct) =>
+        HasTextAsync(document, logicalIndex, false, ct);
+
+    private static async Task<bool> HasTextAsync(OpenedDocument document, int logicalIndex, bool convertDraft, CancellationToken ct)
     {
         var page = document.Session.Model.Pages[logicalIndex];
-        if (page.OverlayList is { } overlays && overlays.Any(o => o is OcrTextLayerOverlay))
+        if (page.OverlayList.Any(o => o is OcrEditableTextOverlay || (!convertDraft && o is OcrTextLayerOverlay)))
             return true;
         return await document.Handles[page.SourceId].HasTextBesidesBlocksAsync(page.SourcePageIndex, ct);
     }

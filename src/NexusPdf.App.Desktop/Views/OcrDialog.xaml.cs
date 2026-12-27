@@ -7,9 +7,8 @@ using Serilog;
 namespace NexusPdf.App.Desktop.Views;
 
 /// <summary>
-/// Распознавание текста: выбор объёма → прогресс с отменой → итоги.
-/// Операция идёт прямо из диалога; каждая распознанная страница —
-/// отдельная операция сессии (Ctrl+Z отменяет постранично).
+/// Распознавание текста с выбором языков и отменой задания.
+/// результат работы с документом передаётся в историю изменений.
 /// </summary>
 public partial class OcrDialog : Window
 {
@@ -32,19 +31,25 @@ public partial class OcrDialog : Window
         FillEngineChoices();
     }
 
-    /// <param name="preferEditable">
+    private int? _editablePage;
+
+    /// <param name="editablePage">
     /// Заранее выбрать режим редактируемого текста. Нужен, когда сюда пришли
     /// из правки текста: человек уже сказал, что хочет править, и подсовывать
     /// ему поисковый режим по умолчанию значило бы завести его на второй круг.
     /// </param>
     public static void Run(Window? owner, Services.AppServices services, DocumentViewModel document,
-        bool preferEditable = false)
+        int? editablePage = null)
     {
         var dialog = new OcrDialog(services, document);
         if (owner is { IsLoaded: true })
             dialog.Owner = owner;
-        if (preferEditable)
+        if (editablePage.HasValue)
+        {
+            dialog._editablePage = editablePage;
+            dialog.ScopeCurrent.IsChecked = true;
             dialog.ModeEditable.IsChecked = true;
+        }
         dialog.ShowDialog();
     }
 
@@ -54,7 +59,17 @@ public partial class OcrDialog : Window
     /// </summary>
     private void FillEngineChoices()
     {
-        var packs = NexusPdf.Ocr.Paddle.PaddleOcrEngine.InstalledPacks(AppContext.BaseDirectory);
+        var packs = NexusPdf.Ocr.Paddle.PaddleOcrEngine.InstalledPacks(AppContext.BaseDirectory)
+            .Select(pack =>
+            {
+                var key = "OcrPack_" + pack.Id;
+                var localized = Loc.Get(key);
+                return localized == key ? pack : pack with
+                {
+                    Title = localized,
+                    Languages = Loc.Get("OcrLanguages_" + pack.Id),
+                };
+            }).ToList();
         var engines = new List<EngineChoice>();
         if (packs.Count > 0)
             engines.Add(new EngineChoice("paddle", Loc.Get("OcrEnginePaddle")));
@@ -86,7 +101,9 @@ public partial class OcrDialog : Window
         PackBox.Visibility = visibility;
         PackLabel.Visibility = visibility;
         PackHint.Text = isPaddle
-            ? (PackBox.SelectedItem as NexusPdf.Ocr.Paddle.PaddleOcrEngine.LanguagePack)?.Languages ?? ""
+            ? PackBox.SelectedItem is NexusPdf.Ocr.Paddle.PaddleOcrEngine.LanguagePack selected
+                ? Loc.F("OcrPackStatus", selected.Id) + " · " + selected.Languages
+                : Loc.Get("OcrPackUnavailable")
             : Loc.Get("OcrTesseractLanguages");
     }
 
@@ -96,10 +113,16 @@ public partial class OcrDialog : Window
     /// </summary>
     private OcrService ApplyChoice()
     {
-        var engineId = (EngineBox.SelectedItem as EngineChoice)?.Id ?? _services.Settings.OcrEngine;
+        if (EngineBox.SelectedItem is not EngineChoice engine ||
+            engine.Id == "paddle" && PackBox.SelectedItem == null)
+            throw new InvalidOperationException(Loc.Get("OcrPackUnavailable"));
+        var engineId = engine.Id;
         var packId = (PackBox.SelectedItem as NexusPdf.Ocr.Paddle.PaddleOcrEngine.LanguagePack)?.Id
                      ?? _services.Settings.OcrLanguagePack;
         _services.ApplyOcrSettings(engineId, packId);
+        if (!_services.Ocr.IsAvailable ||
+            engineId == "paddle" && !_services.Ocr.EngineName.Contains("Paddle", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(Loc.Get("OcrPackUnavailable"));
         return _services.Ocr;
     }
 
@@ -114,7 +137,7 @@ public partial class OcrDialog : Window
         }
         IReadOnlyList<int>? targets = null;
         if (ScopeCurrent.IsChecked == true)
-            targets = new[] { Math.Clamp(_document.CurrentPageNumber - 1, 0, Math.Max(0, _document.PageCount - 1)) };
+            targets = new[] { Math.Clamp(_editablePage ?? (_document.CurrentPageNumber - 1), 0, _document.PageCount - 1) };
         _cancelRequested = false;
         CancelRunButton.IsEnabled = true;
 

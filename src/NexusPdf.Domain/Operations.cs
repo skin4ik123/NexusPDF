@@ -172,6 +172,44 @@ public sealed class ReplacePagesWithSourceOperation : DocumentOperationBase
     }
 }
 
+/// <summary>Один запуск OCR, включая частично завершённый.</summary>
+public sealed class AddOcrLayersOperation : IDocumentOperation
+{
+    private readonly (int Index, PageRef Original, PageRef Edited)[] _pages;
+    private bool _validated;
+    public string Name => "Распознавание текста";
+
+    // Сохраняем только затронутые листы. Проверяем все цели до первой записи.
+    public AddOcrLayersOperation(IEnumerable<(int Index, PageRef Original, Pdf.Abstractions.PageOverlay Layer)> layers)
+    {
+        _pages = layers.Select(p =>
+        {
+            var edited = p.Original;
+            if (p.Layer is Pdf.Abstractions.OcrEditableTextOverlay &&
+                edited.OverlayList.Any(o => o is Pdf.Abstractions.OcrTextLayerOverlay))
+                edited = edited.WithOverlays(edited.OverlayList.Where(o => o is not Pdf.Abstractions.OcrTextLayerOverlay).ToList());
+            return (p.Index, p.Original, edited.WithOverlay(p.Layer));
+        }).ToArray();
+        if (_pages.Length == 0 || _pages.Select(p => p.Index).Distinct().Count() != _pages.Length)
+            throw new ArgumentException(nameof(layers));
+    }
+
+    public void Apply(DocumentModel model)
+    {
+        foreach (var page in _pages)
+            if ((uint)page.Index >= (uint)model.Pages.Count || (!_validated && model.Pages[page.Index] != page.Original))
+                throw new InvalidOperationException("Страницы изменились во время распознавания.");
+        // При повторе предыдущая команда могла заново создать эквивалентный список слоёв.
+        _validated = true;
+        foreach (var page in _pages) model.Pages[page.Index] = page.Edited;
+    }
+
+    public void Revert(DocumentModel model)
+    {
+        foreach (var page in _pages) model.Pages[page.Index] = page.Original;
+    }
+}
+
 /// <summary>Добавление нового контента (текст/изображение) на одну страницу.</summary>
 public sealed class AddOverlayOperation : DocumentOperationBase
 {

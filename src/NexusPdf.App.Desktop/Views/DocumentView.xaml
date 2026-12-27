@@ -18,6 +18,18 @@
     <app:ArgbToBrushConverter x:Key="TextArgbBrush"/>
     <app:AllTrueToVisibilityConverter x:Key="AllTrue"/>
     <app:StringToVisibilityConverter x:Key="TextToVis"/>
+    <DataTemplate x:Key="SwitchDock">
+      <Grid Margin="5,6" Visibility="{Binding DataContext.ShowDockTabs, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="0.58*"/></Grid.ColumnDefinitions>
+        <ToggleButton Style="{StaticResource ToolButton}" Padding="1,4" Tag="Properties" MinWidth="26" IsChecked="{Binding DataContext.ShowPropertyPanel, Mode=OneWay, RelativeSource={RelativeSource AncestorType=Window}}" ToolTip="{l:Loc V4Properties}" Click="OnDock">
+          <Viewbox StretchDirection="DownOnly"><TextBlock Text="{l:Loc V4Properties}" FontSize="12"/></Viewbox>
+        </ToggleButton>
+        <ToggleButton Grid.Column="1" Style="{StaticResource ToolButton}" Padding="1,4" Tag="Comments" MinWidth="26" IsChecked="{Binding DataContext.ShowCommentsDock, Mode=OneWay, RelativeSource={RelativeSource AncestorType=Window}}" ToolTip="{l:Loc V4Notes}" Click="OnDock">
+          <Viewbox StretchDirection="DownOnly"><TextBlock Text="{l:Loc V4Notes}" FontSize="12"/></Viewbox>
+        </ToggleButton>
+        <ToggleButton Grid.Column="2" Style="{StaticResource ToolButton}" Padding="1,4" Tag="Tools" MinWidth="26" IsChecked="{Binding DataContext.ShowToolsPanel, Mode=OneWay, RelativeSource={RelativeSource AncestorType=Window}}" ToolTip="{l:Loc PanelTools}" Click="OnDock" Content="{l:Loc V4All}"/>
+      </Grid>
+    </DataTemplate>
   </UserControl.Resources>
 
   <Grid>
@@ -30,30 +42,34 @@
     <Border Grid.Row="0" Background="{DynamicResource PanelBg}"
             BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,0,1"
             Visibility="{Binding IsFindVisible, Converter={StaticResource BoolToVis}}">
-      <StackPanel Orientation="Horizontal" Margin="10,6">
-        <TextBox x:Name="FindBox" Width="280" Style="{StaticResource ThemedTextBox}"
+      <Grid Margin="10,6">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="1.4*" MaxWidth="300"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <TextBox x:Name="FindBox" Style="{StaticResource ThemedTextBox}"
                AutomationProperties.Name="{l:Loc A11yFindBox}"
                  Text="{Binding FindQuery, UpdateSourceTrigger=PropertyChanged}"
                  KeyDown="OnFindBoxKeyDown" ToolTip="{l:Loc FindPlaceholder}"/>
-        <Button Style="{StaticResource ToolButton}" Command="{Binding FindPreviousCommand}" ToolTip="↑">
+        <Button Style="{StaticResource ToolButton}" Grid.Column="1" Command="{Binding FindPreviousCommand}" ToolTip="{l:Loc V4PrevResult}">
           <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ChevronUp}" FontSize="12"/>
         </Button>
-        <Button Style="{StaticResource ToolButton}" Command="{Binding FindNextCommand}" ToolTip="↓">
+        <Button Style="{StaticResource ToolButton}" Grid.Column="2" Command="{Binding FindNextCommand}" ToolTip="{l:Loc V4NextResult}">
           <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ChevronDown}" FontSize="12"/>
         </Button>
-        <TextBlock Text="{Binding FindStatus}" Foreground="{DynamicResource TextSecondary}"
+        <TextBlock Grid.Column="3" TextTrimming="CharacterEllipsis" ToolTip="{Binding FindStatus}" Text="{Binding FindStatus}" Foreground="{DynamicResource TextSecondary}"
                    VerticalAlignment="Center" Margin="10,0"/>
-        <Button Style="{StaticResource ToolButton}" Command="{Binding ToggleFindCommand}">
+        <Button Style="{StaticResource ToolButton}" Grid.Column="4" Command="{Binding ToggleFindCommand}" ToolTip="{l:Loc IxClose}">
           <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Close}" FontSize="11"/>
         </Button>
-      </StackPanel>
+      </Grid>
     </Border>
 
     <!-- Режим чтения: миниатюры + страницы + комментарии -->
     <Grid Grid.Row="1" Visibility="{Binding IsOrganizeMode, Converter={StaticResource InvBoolToVisLocal}}">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="Auto"/>
-        <ColumnDefinition Width="*" MinWidth="320"/>
+        <ColumnDefinition Width="*" MinWidth="100"/>
         <ColumnDefinition Width="Auto"/>
         <ColumnDefinition Width="Auto"/>
         <ColumnDefinition Width="Auto"/>
@@ -61,7 +77,8 @@
       </Grid.ColumnDefinitions>
 
       <Border Grid.Column="0" Background="{DynamicResource PanelBg}"
-              Width="{Binding DataContext.SidePanelWidth, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=176}"
+              ClipToBounds="True" MaxWidth="{Binding DataContext.SideLimit, RelativeSource={RelativeSource AncestorType=Window}}"
+            Width="{Binding DataContext.SidePanelWidth, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=176}"
               BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,1,0"
               Visibility="{Binding DataContext.ShowSidePanel,
                            RelativeSource={RelativeSource AncestorType=Window},
@@ -497,10 +514,13 @@
 
       <!-- Панель комментариев -->
       <Border Grid.Column="2" Background="{DynamicResource PanelBg}"
-              Width="{Binding DataContext.CommentsPanelWidth, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=270}"
+              ClipToBounds="True" MaxWidth="{Binding DataContext.DockLimit, RelativeSource={RelativeSource AncestorType=Window}}"
+            Width="{Binding DataContext.CommentsPanelWidth, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=270}"
               BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1,0,0,0"
-              Visibility="{Binding IsCommentsVisible, Converter={StaticResource BoolToVis}}">
-        <Grid>
+              Visibility="{Binding DataContext.ShowCommentsDock, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
+        <DockPanel>
+        <ContentControl DockPanel.Dock="Top" Content="Tabs" ContentTemplate="{StaticResource SwitchDock}" HorizontalContentAlignment="Stretch" Focusable="False"/>
+      <Grid>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -509,9 +529,10 @@
                  Tag="Comments" HorizontalAlignment="Left"
                  DragStarted="OnPanelResizeStart" DragDelta="OnPanelResize" DragCompleted="OnPanelResizeDone"/>
           <Grid Grid.Row="0" Margin="12,8">
-            <TextBlock Text="{l:Loc CommentsPanel}" FontWeight="SemiBold"
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock TextTrimming="CharacterEllipsis" Text="{l:Loc CommentsPanel}" FontWeight="SemiBold"
                        Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
-            <Button Style="{StaticResource ToolButton}" HorizontalAlignment="Right"
+            <Button Grid.Column="1" Style="{StaticResource ToolButton}" HorizontalAlignment="Right"
                     ToolTip="{l:Loc PanelHide}"
                     Command="{Binding DataContext.HidePanelCommand,
                               RelativeSource={RelativeSource AncestorType=Window}}"
@@ -571,13 +592,15 @@
             </ListBox.ItemTemplate>
           </ListBox>
         </Grid>
+      </DockPanel>
       </Border>
 
       <!-- Свойства выбранного объекта: появляются вместе с выделением и
            исчезают вместе с ним — постоянная пустая панель занимала бы место
            и ничего не сообщала -->
       <Border Grid.Column="4" Background="{DynamicResource PanelBg}"
-              Width="{Binding DataContext.PropertiesPanelWidth, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=250}"
+              ClipToBounds="True" MaxWidth="{Binding DataContext.DockLimit, RelativeSource={RelativeSource AncestorType=Window}}"
+            Width="{Binding DataContext.PropertiesPanelWidth, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=250}"
               BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1,0,0,0">
         <Border.Visibility>
           <Binding Path="DataContext.ShowPropertyPanel"
@@ -585,17 +608,22 @@
                    FallbackValue="Collapsed"
                    Converter="{StaticResource BoolToVis}"/>
         </Border.Visibility>
-        <Grid>
+        <DockPanel>
+        <ContentControl DockPanel.Dock="Top" Content="Tabs" ContentTemplate="{StaticResource SwitchDock}" HorizontalContentAlignment="Stretch" Focusable="False"/>
+      <Grid>
           <Thumb Panel.ZIndex="10" Style="{StaticResource PanelResizer}"
                  Tag="Properties" HorizontalAlignment="Left"
                  DragStarted="OnPanelResizeStart" DragDelta="OnPanelResize" DragCompleted="OnPanelResizeDone"/>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
+                      Visibility="{Binding HasObjectSelection, Converter={StaticResource BoolToVis}}">
         <StackPanel x:Name="ObjectProperties" Margin="12,10"
                     Visibility="{Binding HasObjectSelection, Converter={StaticResource BoolToVis}}">
           <Grid>
-            <TextBlock Text="{Binding SelectedObjectTitle}" FontWeight="SemiBold" FontSize="13"
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding SelectedObjectTitle}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="13"
                        Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"
                        VerticalAlignment="Center"/>
-            <Button Style="{StaticResource ToolButton}" HorizontalAlignment="Right"
+            <Button Grid.Column="1" Style="{StaticResource ToolButton}" HorizontalAlignment="Right"
                     ToolTip="{l:Loc PanelHide}"
                     Command="{Binding DataContext.HidePanelCommand,
                               RelativeSource={RelativeSource AncestorType=Window}}"
@@ -688,14 +716,18 @@
                   HorizontalContentAlignment="Left" Command="{Binding DeleteObjectCommand}"
                   Content="{l:Loc UxDeleteObject}" Foreground="{DynamicResource DangerBrush}"/>
         </StackPanel>
+        </ScrollViewer>
 
         <!-- Что взято мышью: сколько текста и что с ним можно сделать. -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
+                      Visibility="{Binding ShowsTextProperties, Converter={StaticResource BoolToVis}}">
         <StackPanel x:Name="TextProperties" Margin="12,10"
                     Visibility="{Binding ShowsTextProperties, Converter={StaticResource BoolToVis}}">
           <Grid>
-            <TextBlock Text="{l:Loc PropTextTitle}" FontWeight="SemiBold" FontSize="13"
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock Text="{l:Loc PropTextTitle}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="13"
                        Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
-            <Button Style="{StaticResource ToolButton}" HorizontalAlignment="Right"
+            <Button Grid.Column="1" Style="{StaticResource ToolButton}" HorizontalAlignment="Right"
                     ToolTip="{l:Loc PanelHide}"
                     Command="{Binding DataContext.HidePanelCommand,
                               RelativeSource={RelativeSource AncestorType=Window}}"
@@ -729,6 +761,7 @@
                   CommandParameter="view.findSelection"
                   Content="{l:Loc UxFindSelection}"/>
         </StackPanel>
+        </ScrollViewer>
 
         <!-- Набор в текстовом блоке: те же настройки, что на панели над
              блоком, плюс точные — интервалы, индексы, рамка в мм, поворот. -->
@@ -870,12 +903,15 @@
 
         <!-- Ничего не выбрано — панель рассказывает про текущую страницу,
              вместо того чтобы стоять пустой. -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
+                      Visibility="{Binding ShowsPageProperties, Converter={StaticResource BoolToVis}}">
         <StackPanel x:Name="PageProperties" Margin="12,10"
                     Visibility="{Binding ShowsPageProperties, Converter={StaticResource BoolToVis}}">
           <Grid>
-            <TextBlock Text="{Binding PageOfText}" FontWeight="SemiBold" FontSize="13"
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding PageOfText}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="13"
                        Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
-            <Button Style="{StaticResource ToolButton}" HorizontalAlignment="Right"
+            <Button Grid.Column="1" Style="{StaticResource ToolButton}" HorizontalAlignment="Right"
                     ToolTip="{l:Loc PanelHide}"
                     Command="{Binding DataContext.HidePanelCommand,
                               RelativeSource={RelativeSource AncestorType=Window}}"
@@ -904,18 +940,23 @@
           <TextBlock Text="{l:Loc PropPageHint}" FontSize="11" TextWrapping="Wrap"
                      Foreground="{DynamicResource TextSecondary}"/>
         </StackPanel>
+        </ScrollViewer>
         </Grid>
+      </DockPanel>
       </Border>
 
       <!-- Панель инструментов: всё, что умеет программа, видно списком, а не
            спрятано в меню. Собирается из того же реестра команд. -->
       <Border Grid.Column="3" Background="{DynamicResource PanelBg}"
-              Width="{Binding DataContext.ToolsPanelWidth, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=270}"
+              ClipToBounds="True" MaxWidth="{Binding DataContext.DockLimit, RelativeSource={RelativeSource AncestorType=Window}}"
+            Width="{Binding DataContext.ToolsPanelWidth, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=270}"
               BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1,0,0,0"
               Visibility="{Binding DataContext.ShowToolsPanel,
                            RelativeSource={RelativeSource AncestorType=Window},
                            Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
-        <Grid>
+        <DockPanel>
+        <ContentControl DockPanel.Dock="Top" Content="Tabs" ContentTemplate="{StaticResource SwitchDock}" HorizontalContentAlignment="Stretch" Focusable="False"/>
+      <Grid>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -925,9 +966,10 @@
                  Tag="Tools" HorizontalAlignment="Left"
                  DragStarted="OnPanelResizeStart" DragDelta="OnPanelResize" DragCompleted="OnPanelResizeDone"/>
           <Grid Grid.Row="0" Margin="12,8,4,6">
-            <TextBlock Text="{l:Loc PanelTools}" FontWeight="SemiBold"
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock TextTrimming="CharacterEllipsis" Text="{l:Loc PanelTools}" FontWeight="SemiBold"
                        Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
               <Button Style="{StaticResource ToolButton}" ToolTip="{l:Loc PanelToolsResetHint}"
                       Command="{Binding DataContext.ResetToolsLayoutCommand,
                                 RelativeSource={RelativeSource AncestorType=Window}}">
@@ -1028,9 +1070,12 @@
                                                             RelativeSource={RelativeSource AncestorType=Window}}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                          <Button Style="{StaticResource ToolButton}" Command="{Binding Invoke}"
+                          <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" ToolTip="{l:Loc V4Pin}" Content="☆"
+                                    Loaded="OnPinReady" DataContextChanged="OnPinChanged" Click="OnPinClick" FontSize="15" Padding="5,2"/>
+                            <Button Style="{StaticResource ToolButton}" Command="{Binding Invoke}"
                                   HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                                  ToolTip="{Binding Tooltip}"
+                                  ToolTip="{Binding Tooltip}" ToolTipService.ShowOnDisabled="True"
                                   AutomationProperties.Name="{Binding Title}">
                             <!-- Сетка, а НЕ горизонтальный StackPanel: в стопке
                                  надписи меряются в бесконечной ширине, поэтому
@@ -1048,7 +1093,7 @@
                               <TextBlock Grid.Column="1" Text="{Binding Title}" Margin="6,0,0,0"
                                          VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                             </Grid>
-                          </Button>
+                          </Button></DockPanel>
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
@@ -1059,12 +1104,14 @@
             </ItemsControl>
           </ScrollViewer>
         </Grid>
+      </DockPanel>
       </Border>
 
       <!-- Полоска значков у правого края: сюда «заезжают» панели и отсюда же
            возвращаются одним щелчком -->
-      <Border Grid.Column="5" Width="44" Background="{DynamicResource PanelBg}"
+      <Border Grid.Column="5" MinWidth="44" Background="{DynamicResource PanelBg}"
               BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1,0,0,0">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
         <StackPanel Margin="0,6">
           <ToggleButton Style="{StaticResource ToolButton}" Margin="0,2"
                         ToolTip="{l:Loc PanelTools}"
@@ -1077,7 +1124,7 @@
           </ToggleButton>
           <ToggleButton Style="{StaticResource ToolButton}" Margin="0,2"
                         ToolTip="{l:Loc PanelComments}"
-                        IsChecked="{Binding IsCommentsVisible, Mode=OneWay}"
+                        IsChecked="{Binding DataContext.ShowCommentsDock, RelativeSource={RelativeSource AncestorType=Window}, Mode=OneWay}"
                         Command="{Binding DataContext.ShowPanelCommand,
                                   RelativeSource={RelativeSource AncestorType=Window}}"
                         CommandParameter="Comments">
@@ -1103,6 +1150,7 @@
             <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.SidePanel}"/>
           </ToggleButton>
         </StackPanel>
+        </ScrollViewer>
       </Border>
     </Grid>
 
@@ -1146,6 +1194,10 @@
                   CommandParameter="{Binding SelectedItems, ElementName=OrganizeList}"
                   Tag="{x:Static ux:Icons.ExtractPages}" Content="{l:Loc ExtractPages}"/>
           <!-- Сколько выбрано: команды выше применяются именно к этим страницам. -->
+          <Button Style="{StaticResource BarButton}" Tag="{x:Static ux:Icons.Print}" Content="{l:Loc V4PrintSelection}"
+                  Click="OnPrintSelection" Focusable="False" IsEnabled="{Binding HasOrganizeSelection}"/>
+          <Button Style="{StaticResource BarButton}" Tag="{x:Static ux:Icons.NewWindow}" Content="{l:Loc V4Send}"
+                  Click="OnSendSelection" Focusable="False" IsEnabled="{Binding HasOrganizeSelection}"/>
           <TextBlock Text="{Binding OrganizeSelectionText}" VerticalAlignment="Center" Margin="14,0,0,0"
                      FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
         </WrapPanel>

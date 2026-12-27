@@ -11,7 +11,7 @@ public sealed record ExportDocumentRequest(
     bool KeepImages,
     bool KeepComments,
     bool DetectTables,
-    bool RecognizeScans);
+    bool RecognizeScans, bool ReviewNumbers, bool? DecimalIsComma);
 
 /// <summary>
 /// Настройки экспорта в Word и Excel.
@@ -52,13 +52,14 @@ public partial class ExportDocumentDialog : Window
         dialog.IntroText.Text = Loc.Get(forWord ? "ExportDocIntroWord" : "ExportDocIntroExcel");
         dialog.KeepImages.Visibility = forWord ? Visibility.Visible : Visibility.Collapsed;
         dialog.KeepComments.Visibility = forWord ? Visibility.Visible : Visibility.Collapsed;
+        dialog.ExcelSettings.Visibility = forWord ? Visibility.Collapsed : Visibility.Visible;
         dialog.RangeHint.Text = Loc.F("ExportRangeHint", dialog._pageCount);
 
         if (!ocrAvailable)
         {
             dialog.RecognizeScans.IsChecked = false;
             dialog.RecognizeScans.IsEnabled = false;
-            dialog.ScanHint.Text = ocrUnavailableReason ?? Loc.Get("ExportScansUnavailable");
+            dialog.ScanHint.Text = Loc.Get("ExportScansUnavailable");
         }
         else
         {
@@ -89,7 +90,7 @@ public partial class ExportDocumentDialog : Window
         if (parsed.Error != null)
         {
             _range = null;
-            RangeHint.Text = parsed.Error;
+            RangeHint.Text = Loc.F("ExcelRangeInvalid", _pageCount);
             ExportButton.IsEnabled = ScopeRange.IsChecked != true;
             return;
         }
@@ -128,7 +129,9 @@ public partial class ExportDocumentDialog : Window
             KeepImages.IsChecked == true,
             KeepComments.IsChecked == true,
             DetectTables.IsChecked == true,
-            RecognizeScans.IsChecked == true);
+            RecognizeScans.IsChecked == true,
+            ExcelNumberFormat.SelectedIndex == 0,
+            ExcelNumberFormat.SelectedIndex switch { 2 => true, 3 => false, _ => null });
         DialogResult = true;
     }
 }

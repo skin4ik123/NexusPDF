@@ -30,7 +30,7 @@ public readonly record struct ProcessingProgress(ProcessingStage Stage, int Done
 public sealed record ProcessingPlan(
     ScanEnhanceOptions? Enhance = null,
     PdfCompressionRequest? Compress = null,
-    bool OptimizeStructure = false)
+    bool OptimizeStructure = false, bool ReviewResult = false)
 {
     /// <summary>Делать нечего — окно не должно запускать пустую обработку.</summary>
     public bool IsEmpty => Enhance == null && Compress == null && !OptimizeStructure;
@@ -59,7 +59,8 @@ public sealed partial class DocumentToolsService
     /// <param name="tempFolder">Куда класть промежуточные и итоговый файлы.</param>
     public async Task<ProcessingResult> ProcessInPlaceAsync(
         OpenedDocument document, ProcessingPlan plan, string tempFolder,
-        IProgress<ProcessingProgress>? progress, CancellationToken ct)
+        IProgress<ProcessingProgress>? progress, CancellationToken ct,
+        Func<string, string, CancellationToken, Task<bool>>? approve = null)
     {
         if (plan.IsEmpty)
             throw new InvalidOperationException("В плане обработки не выбрано ни одного действия.");
@@ -76,7 +77,12 @@ public sealed partial class DocumentToolsService
                 "Обработка защищённых документов не поддерживается: сохранение сняло бы шифрование молча. " +
                 "Сначала сохраните копию без защиты.");
 
-        await document.PrimaryHandle.FormKillFocusAsync(ct).ConfigureAwait(false);
+        foreach (var handle in document.Handles.Values)
+            await handle.FormKillFocusAsync(ct).ConfigureAwait(false);
+        var stamp = document.Session.ChangeStamp;
+        var revisions = document.Handles.Values.Select(h => (Handle: h, Initial: h.FormChangeStamp)).ToArray();
+        bool Unchanged() => document.Session.ChangeStamp == stamp &&
+            revisions.All(r => r.Handle.FormChangeStamp == r.Initial);
         Directory.CreateDirectory(tempFolder);
 
         var stem = Path.Combine(tempFolder, $"processed-{Guid.NewGuid():N}");
@@ -183,7 +189,13 @@ public sealed partial class DocumentToolsService
             }
 
             var bytesAfter = new FileInfo(current).Length;
-            var pageCount = await document.SwitchToProcessedFileAsync(_renderEngine, current, ct).ConfigureAwait(false);
+            // Compare actual PDFs only after all optional stages, while both files
+            // belong to this operation. Rejecting leaves the live session untouched.
+            if (plan.ReviewResult && (approve == null ||
+                !await approve(intermediates[0], current, ct).ConfigureAwait(false)))
+                throw new OperationCanceledException(ct);
+            ct.ThrowIfCancellationRequested();
+            var pageCount = await document.SwitchToProcessedFileAsync(_renderEngine, current, ct, Unchanged).ConfigureAwait(false);
             document.OwnTemporaryFile(current);
             // Итоговый файл теперь источник страниц вкладки — удалять его нельзя.
             intermediates.Remove(current);

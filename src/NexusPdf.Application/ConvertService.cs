@@ -83,7 +83,8 @@ public sealed class ConvertService
             ct.ThrowIfCancellationRequested();
             // Текст берётся со страницы С ПРАВКАМИ: экспорт сразу после
             // распознавания не должен молча отдавать пустой исходный лист.
-            var (handle, pageIndex, _) = await document.ResolveExportPageAsync(i, ct).ConfigureAwait(false);
+            await using var pageLease = await document.AcquireExportPageAsync(i, ct).ConfigureAwait(false);
+            var (handle, pageIndex, _) = pageLease;
             var text = await handle.GetPageTextAsync(pageIndex, ct).ConfigureAwait(false);
             if (i > 0)
                 builder.AppendLine().AppendLine($"===== Страница {i + 1} =====");
@@ -108,7 +109,8 @@ public sealed class ConvertService
         ExcelExportOptions options,
         PageAnalysisOptions analysis,
         IProgress<(int Done, int Total)>? progress,
-        CancellationToken ct)
+        CancellationToken ct,
+        Func<IReadOnlyList<ExcelColumnReview>, ExcelExportOptions>? review = null)
     {
         using var recognition = analysis.RecognizeScans ? _ocr?.BeginOperation() : null;
         var targets = logicalIndices ??
@@ -129,6 +131,16 @@ public sealed class ConvertService
 
             pages.Add(new ExportPage(page.Layout, page.Links));
             progress?.Report((i + 1, targets.Count));
+        }
+
+        if (review != null && options.ParseValues)
+        {
+            var columns = ExcelColumnReview.Collect(pages, ct);
+            if (columns.Count > 0)
+            {
+                ct.ThrowIfCancellationRequested();
+                options = review(columns);
+            }
         }
 
         ExcelExportSummary? summary = null;
@@ -164,7 +176,8 @@ public sealed class ConvertService
         OpenedDocument document, int logical, PageAnalysisOptions analysis,
         bool keepLinks, bool withImages, bool withNotes, CancellationToken ct)
     {
-        var (handle, pageIndex, extra) = await document.ResolveExportPageAsync(logical, ct).ConfigureAwait(false);
+        await using var pageLease = await document.AcquireExportPageAsync(logical, ct).ConfigureAwait(false);
+        var (handle, pageIndex, extra) = pageLease;
         var descriptor = handle.Info.Pages[pageIndex];
 
         // Размер движок отдаёт уже с учётом /Rotate, а координаты объектов —

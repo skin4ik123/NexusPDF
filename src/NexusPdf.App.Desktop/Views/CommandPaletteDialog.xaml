@@ -47,7 +47,11 @@
                 <ColumnDefinition Width="26"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
-              </Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="3" Style="{StaticResource ToolButton}" Margin="6,0,0,0"
+                        FontSize="16" Content="☆" ToolTip="{l:Loc V4Pin}" AutomationProperties.Name="{l:Loc V4Pin}"
+                        Loaded="OnPinReady" DataContextChanged="OnPinChanged" Click="OnPinClick"/>
               <TextBlock Grid.Column="0" Text="{Binding Glyph}" FontFamily="{StaticResource IconFont}"
                          FontSize="14" VerticalAlignment="Center"
                          Foreground="{DynamicResource TextSecondary}"/>

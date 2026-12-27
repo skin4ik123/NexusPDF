@@ -43,6 +43,17 @@
     <TextBlock x:Name="ScanHint" Foreground="{DynamicResource TextSecondary}" FontSize="11"
                Margin="24,2,0,0" TextWrapping="Wrap"/>
 
+    <StackPanel x:Name="ExcelSettings" Margin="0,10,0,0" Visibility="Collapsed">
+      <TextBlock Text="{l:Loc ExcelNumbers}" Foreground="{DynamicResource TextBrush}"/>
+      <ComboBox x:Name="ExcelNumberFormat" AutomationProperties.Name="{l:Loc ExcelNumbers}" SelectedIndex="0" Margin="0,4,0,2">
+        <ComboBoxItem Content="{l:Loc ExcelReview}"/>
+        <ComboBoxItem Content="{l:Loc ExcelKeepText}"/>
+        <ComboBoxItem Content="{l:Loc ExcelComma}"/>
+        <ComboBoxItem Content="{l:Loc ExcelDot}"/>
+      </ComboBox>
+      <TextBlock Text="{l:Loc ExcelSafeHint}" Foreground="{DynamicResource TextSecondary}" FontSize="12" TextWrapping="Wrap"/>
+    </StackPanel>
+
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
       <Button x:Name="ExportButton" Content="{l:Loc ExportAction}" Style="{StaticResource PrimaryButton}"
               MinWidth="130" IsDefault="True" Click="OnExport"/>

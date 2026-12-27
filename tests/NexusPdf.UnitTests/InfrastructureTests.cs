@@ -84,6 +84,63 @@ public sealed class InfrastructureTests : IDisposable
     }
 
     [Fact]
+    public void OpeningAnotherFileCannotConsumePendingCrashRecovery()
+    {
+        var store = new JsonSettingsStore(Path.Combine(_dir, "recovery.json"));
+        var settings = new AppSettings { LastSessionFiles = ["one.pdf", "missing.pdf"] };
+        settings.QueueSessionForRecovery();
+        settings.LastSessionFiles = ["new.pdf"];
+        store.Save(settings);
+        var next = store.Load();
+        Assert.Equal(new[] { "one.pdf", "missing.pdf" }, next.PendingRecoveryFiles);
+        next.QueueSessionForRecovery();
+        next.FinishSessionRecovery(["ONE.pdf", "new.pdf"]);
+        Assert.Equal("missing.pdf", Assert.Single(next.PendingRecoveryFiles));
+    }
+
+    [Fact]
+    public async Task FailedBackupKeepsTargetAndCleansTemporaryFiles()
+    {
+        var target = Path.Combine(_dir, "nobackup.pdf");
+        await File.WriteAllTextAsync(target, "ORIGINAL");
+        Directory.CreateDirectory(target + ".bak");
+        var error = await Assert.ThrowsAsync<SaveFailedException>(() =>
+            SafeFileReplace.WriteAndReplaceAsync(target, temp => File.WriteAllTextAsync(temp, "AFTER"),
+                _ => Task.CompletedTask, keepBackup: true, CancellationToken.None));
+        Assert.Equal(SaveFailure.Backup, error.Failure);
+        Assert.Equal("ORIGINAL", await File.ReadAllTextAsync(target));
+        Assert.Empty(Directory.GetFiles(_dir, "*.nexustmp-*"));
+    }
+
+    [Fact]
+    public async Task ExternalWriteDuringValidationDoesNotGetOverwritten()
+    {
+        var target = Path.Combine(_dir, "conflict.pdf");
+        await File.WriteAllTextAsync(target, "OLD");
+        var error = await Assert.ThrowsAsync<SaveFailedException>(() =>
+            SafeFileReplace.WriteAndReplaceAsync(target, temp => File.WriteAllTextAsync(temp, "NEW"),
+                _ => File.WriteAllTextAsync(target, "EXTERNAL CHANGE"), false, CancellationToken.None));
+        Assert.Equal(SaveFailure.FileChanged, error.Failure);
+        Assert.Equal("EXTERNAL CHANGE", await File.ReadAllTextAsync(target));
+        Assert.Empty(Directory.GetFiles(_dir, "*.nexustmp-*"));
+    }
+
+    [Fact]
+    public async Task CancellationImmediatelyBeforePublicationDoesNotTouchTargetOrBackup()
+    {
+        var target = Path.Combine(_dir, "cancel.pdf");
+        await File.WriteAllTextAsync(target, "OLD");
+        await File.WriteAllTextAsync(target + ".bak", "FIRST");
+        using var cancel = new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            SafeFileReplace.WriteAndReplaceAsync(target,
+                temp => File.WriteAllTextAsync(temp, "NEW"), _ => Task.CompletedTask,
+                () => { cancel.Cancel(); return Task.CompletedTask; }, true, cancel.Token));
+        Assert.Equal("OLD", await File.ReadAllTextAsync(target));
+        Assert.Equal("FIRST", await File.ReadAllTextAsync(target + ".bak"));
+    }
+
+    [Fact]
     public async Task SafeReplace_Success_Replaces_Target()
     {
         var target = Path.Combine(_dir, "doc.pdf");

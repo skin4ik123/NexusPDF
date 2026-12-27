@@ -56,6 +56,22 @@ public static class ImageEncoder
         return bitmap;
     }
 
+    internal static void SizePreview(System.Windows.Controls.Image view, bool actual)
+    {
+        var dpi = VisualTreeHelper.GetDpi(view);
+        if (actual && view.Source is BitmapSource source)
+        {
+            view.Stretch = Stretch.Fill;
+            view.Width = source.PixelWidth / dpi.DpiScaleX;
+            view.Height = source.PixelHeight / dpi.DpiScaleY;
+        }
+        else
+        {
+            view.Stretch = Stretch.Uniform;
+            view.Width = view.Height = double.NaN;
+        }
+    }
+
     /// <summary>Файл изображения → BGRA-растр (возврат из внешнего редактора).</summary>
     public static (byte[] Bgra, int PixelWidth, int PixelHeight) DecodeBgra(string path)
     {

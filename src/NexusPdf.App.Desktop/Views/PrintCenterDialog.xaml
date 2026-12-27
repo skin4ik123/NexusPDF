@@ -127,7 +127,8 @@
           <TextBlock Text="{l:Loc PrintCopies}" Style="{StaticResource GroupCaption}" Margin="0,0,0,4"/>
           <StackPanel Orientation="Horizontal">
             <TextBox x:Name="CopiesBox" Text="{Binding CopiesText, UpdateSourceTrigger=PropertyChanged}"
-                     Style="{StaticResource ThemedTextBox}" FontSize="{Binding FontSize, ElementName=CopyProfile}" FontWeight="Normal"
+                     Style="{StaticResource ThemedTextBox}" FontSize="{Binding FontSize, ElementName=CopyProfile}"
+                     FontFamily="{Binding FontFamily, ElementName=CopyProfile}" FontWeight="Normal"
                      Width="72" Height="40" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                      PreviewKeyDown="OnCopiesKeyDown" AutomationProperties.Name="{l:Loc PrintCopies}"
                      AutomationProperties.HelpText="{Binding CopiesError}"/>
@@ -442,8 +443,13 @@
               <Border.Effect>
                 <DropShadowEffect BlurRadius="16" ShadowDepth="3" Opacity="0.35" Color="{DynamicResource ShadowColor}"/>
               </Border.Effect>
-              <Image Source="{Binding PreviewImage}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
-                     AutomationProperties.Name="{l:Loc PrintPreview}"/>
+              <Grid ClipToBounds="True">
+                <Image Source="{Binding PreviewImage}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                       AutomationProperties.Name="{l:Loc PrintPreview}"/>
+                <Border x:Name="HardMarginBand" BorderBrush="#382D4259" IsHitTestVisible="False"/>
+                <Border BorderBrush="{DynamicResource Accent}" BorderThickness="{Binding BindingGuide}"
+                        IsHitTestVisible="False"/>
+              </Grid>
             </Border>
           </ScrollViewer>
           <TextBlock Text="{Binding PreviewStatus}" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"
@@ -451,9 +457,28 @@
         </Grid>
 
         <!-- Даже при закрытых дополнительных настройках видна причина блокировки. -->
-        <ScrollViewer Grid.Row="2" MaxHeight="108" VerticalScrollBarVisibility="Auto" Background="{DynamicResource PanelBg}"
-                      Visibility="{Binding Issues.Count, Converter={StaticResource NonZero}}">
-          <ItemsControl ItemsSource="{Binding Issues}">
+        <ScrollViewer Grid.Row="2" MaxHeight="146" VerticalScrollBarVisibility="Auto" Background="{DynamicResource PanelBg}">
+          <StackPanel>
+            <Border Padding="12,8" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource PanelBorder}"
+                    Visibility="{Binding MarginPreviewNote, Converter={StaticResource StringToVis}}">
+              <StackPanel>
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center"
+                            IsChecked="{Binding ShowPaperGuides}" Content="{l:Loc PrintPaperGuides}"
+                            ToolTip="{l:Loc PrintGuideLegend}" AutomationProperties.HelpText="{l:Loc PrintGuideLegend}"/>
+                  <TextBlock Text="{Binding PaperPreviewNote}" VerticalAlignment="Center" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TextBrush}" FontSize="12" FontWeight="SemiBold"
+                             AutomationProperties.LiveSetting="Polite"/>
+                </DockPanel>
+                <TextBlock Text="{Binding MarginPreviewNote}" TextWrapping="Wrap" FontSize="12"
+                           Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0"/>
+                <TextBlock Text="{Binding DriverChoiceNote}" TextWrapping="Wrap" FontSize="12"
+                           Foreground="{DynamicResource TextBrush}" Margin="0,5,0,0"
+                           Visibility="{Binding DriverChoiceNote, Converter={StaticResource StringToVis}}"
+                           AutomationProperties.LiveSetting="Polite"/>
+              </StackPanel>
+            </Border>
+            <ItemsControl ItemsSource="{Binding Issues}">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <Border x:Name="Notice" Background="{DynamicResource WarningBg}" Padding="12,7">
@@ -476,7 +501,8 @@
                 </DataTemplate.Triggers>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
-          </ItemsControl>
+            </ItemsControl>
+          </StackPanel>
         </ScrollViewer>
       </Grid>
     </Grid>
@@ -495,7 +521,8 @@
         <Button DockPanel.Dock="Right" Content="{l:Loc PrintStop}" Style="{StaticResource SecondaryButton}"
                 Command="{Binding CancelSubmitCommand}" Visibility="{Binding IsSubmitting, Converter={StaticResource BoolToVis}}"/>
         <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-          <TextBlock Text="{Binding SummaryText}" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}" FontSize="13"/>
+          <TextBlock Text="{Binding SummaryText}" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"
+                     AutomationProperties.LiveSetting="Polite" FontSize="13"/>
           <TextBlock Text="{Binding CopiesError}" TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" FontSize="13"
                      Visibility="{Binding CopiesError, Converter={StaticResource StringToVis}}"/>
           <DockPanel Margin="0,5,0,0" Visibility="{Binding IsSubmitting, Converter={StaticResource BoolToVis}}">

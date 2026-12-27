@@ -73,6 +73,14 @@
         <ComboBoxItem Content="{l:Loc BatchOpExcel}"/>
       </ComboBox>
 
+      <TextBlock Grid.Row="1" x:Name="ExcelLabel" Text="{l:Loc ExcelNumbers}" FontSize="12"
+                 Foreground="{DynamicResource TextSecondary}" Margin="0,0,10,6" Visibility="Collapsed"/>
+      <ComboBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" x:Name="ExcelNumberFormat"
+                AutomationProperties.Name="{l:Loc ExcelNumbers}" SelectedIndex="0" Margin="0,0,0,6" Visibility="Collapsed">
+        <ComboBoxItem Content="{l:Loc ExcelKeepText}"/>
+        <ComboBoxItem Content="{l:Loc ExcelComma}"/>
+        <ComboBoxItem Content="{l:Loc ExcelDot}"/>
+      </ComboBox>
       <TextBlock Grid.Row="1" Grid.Column="0" x:Name="PasswordLabel" Text="{l:Loc BatchPassword}"
                  VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}" FontSize="12"
                  Margin="0,0,10,6" Visibility="Collapsed"/>
