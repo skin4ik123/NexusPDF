@@ -13,9 +13,9 @@ processor. No account, no upload, no subscription.
 
 [![Version](https://img.shields.io/github/v/tag/skin4ik123/NexusPDF?label=version&sort=semver&color=6366f1&style=flat-square)](https://nexus.internetdeco.com) [![Windows](https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-64--bit-0ea5e9?style=flat-square&logo=windows&logoColor=white)](https://nexus.internetdeco.com) [![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?style=flat-square&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/download) [![Licence](https://img.shields.io/badge/licence-AGPL--3.0-7c3aed?style=flat-square)](LICENSE) [![Telemetry](https://img.shields.io/badge/telemetry-none-10b981?style=flat-square)](#privacy)
 
-**[Download NexusPDF 2.0.2](https://github.com/skin4ik123/NexusPDF/releases/download/v2.0.2/NexusPDF-Setup-2.0.2.exe)** · [Website](https://nexus.internetdeco.com) · [Changelog](https://nexus.internetdeco.com/changelog) · [Support the work](#support-the-work)
+**[Download NexusPDF 4.0.1 for Windows x64](https://github.com/skin4ik123/NexusPDF/releases/download/v4.0.1/NexusPDF-Setup-4.0.1.exe)** · [Website](https://nexus.internetdeco.com) · [Changelog](https://nexus.internetdeco.com/changelog) · [Support the work](#support-the-work)
 
-<img src="docs/images/main.png" alt="NexusPDF main window">
+<img src="docs/images/main.png" alt="NexusPDF 4.0.1 with document tabs, a quick toolbar and a searchable tools panel">
 
 </div>
 
@@ -49,6 +49,7 @@ just as much as money.
 
 | Feature | Details |
 | --- | --- |
+| **Reading and navigation** | See two parts of a document side by side, bookmark a position on a page and press Ctrl+K to find or pin a command. |
 | **Pages in any order** | Reorder, rotate, duplicate, extract. Drag pages from one open document straight into another and drop them where you want. |
 | **Scans that come out clean** | Straighten the sheet, remove scanner speckles, turn uneven grey paper into even white — with a before-and-after preview. |
 | **Text written on the page** | The Text tool writes straight onto the page, as in Acrobat: a line that grows as you type, or a wrapping paragraph in a frame. Any installed font with search, styles for any part of the text, rotation — and the block opens for editing again after saving. |
@@ -58,13 +59,16 @@ just as much as money.
 | **Print centre** | Booklets, posters, several pages per sheet, manual duplex, crop marks and bleed, with a preview of the actual sheet. |
 | **Comments and drawing** | Highlight, note, pencil, line and arrow with stroke stabilisation. Every mark is a standard PDF annotation. |
 | **Passwords and redaction** | AES-256 encryption, and redaction that removes the content underneath rather than covering it with a black box. |
-| **Signatures and comparison** | Sign with a certificate, verify existing signatures, compare two files page by page. |
+| **Signatures** | Remove the paper background from a scanned signature, restore thin strokes and place the image on several pages. Certificate signing and verification are also available. |
+| **Compare revisions** | Review changes to numbers and dates in the text layer and export your decisions to an HTML report. |
 | **PDF previews in Explorer** | Folders and the desktop show the first page instead of a generic icon. Pages are read on demand, so a 240-page file costs no more than a one-page one. |
 
 There is also a command-line tool (`NexusPdfCli`) for batch work: export, merge,
 compress, protect, recognise and compare.
 
 ## Screenshots
+
+<img src="docs/images/organize-pages.png" alt="Organize pages in a grid of thumbnails">
 
 <table>
 <tr>
@@ -77,7 +81,7 @@ compress, protect, recognise and compare.
 </tr>
 </table>
 
-Dark and light themes, three interface languages: English, Russian, Ukrainian.
+Choose a dark or light theme and work in English, Russian or Ukrainian.
 
 ## Privacy
 
@@ -103,7 +107,8 @@ document content or passwords.
 
 Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download) and Windows.
 The Explorer thumbnail handler is native code, so the full build also needs
-Visual Studio with the C++ desktop workload; `dotnet build` alone does not.
+Visual Studio with the C++ desktop workload and a Windows SDK. For the full
+installer build use PowerShell 7 and WiX Toolset 5.0.2.
 
 ```powershell
 ./build.ps1 -All
@@ -159,8 +164,8 @@ Kept deliberately honest, not hidden:
 [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md),
 [docs/PRINT_KNOWN_LIMITATIONS.md](docs/PRINT_KNOWN_LIMITATIONS.md).
 
-The builds are not code-signed, so SmartScreen warns on download. Checksums are
-published with every release.
+The installer is unsigned. Windows may show an unknown publisher warning.
+Compare its SHA-256 checksum with the one on the [release page](https://github.com/skin4ik123/NexusPDF/releases/tag/v4.0.1).
 
 ---
 
