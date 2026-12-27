@@ -55,6 +55,15 @@ public sealed partial class PageViewModel : ObservableObject
     public int PageNumber => LogicalIndex + 1;
     public int RotationDegrees => PageRef.RotationOffset * 90;
 
+    // Only the outer reading card rotates. Its raster, hit targets, overlays and
+    // the physical page descriptor all keep their original coordinate system.
+    public int ViewRotationDegrees => _owner.ViewQuarterTurns * 90;
+    private bool SwapViewAxes => (_owner.ViewQuarterTurns & 1) != 0;
+    internal double ViewWidthPt => SwapViewAxes ? SizePt.HeightPoints : SizePt.WidthPoints;
+    internal double ViewHeightPt => SwapViewAxes ? SizePt.WidthPoints : SizePt.HeightPoints;
+    internal double ViewHeightDiu => SwapViewAxes ? WidthDiu : HeightDiu;
+    internal void NotifyViewRotationChanged() => OnPropertyChanged(nameof(ViewRotationDegrees));
+
     /// <summary>
     /// Что произносит экранный диктор о карточке страницы. Без него WPF читает
     /// имя ТИПА — «NexusPdf.App.Desktop.ViewModels.PageViewModel»: номер лежит
@@ -374,6 +383,7 @@ public sealed partial class PageViewModel : ObservableObject
         _shown = true;
         _owner.TrackPage(this);
         // Recycled WPF containers can have missed notifications while detached.
+        NotifyViewRotationChanged();
         NotifyZoomChanged();
         EnsureImage(dpiScale);
     }

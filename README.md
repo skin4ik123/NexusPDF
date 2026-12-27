@@ -13,9 +13,9 @@ processor. No account, no upload, no subscription.
 
 [![Version](https://img.shields.io/github/v/tag/skin4ik123/NexusPDF?label=version&sort=semver&color=6366f1&style=flat-square)](https://nexus.internetdeco.com) [![Windows](https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-64--bit-0ea5e9?style=flat-square&logo=windows&logoColor=white)](https://nexus.internetdeco.com) [![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?style=flat-square&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/download) [![Licence](https://img.shields.io/badge/licence-AGPL--3.0-7c3aed?style=flat-square)](LICENSE) [![Telemetry](https://img.shields.io/badge/telemetry-none-10b981?style=flat-square)](#privacy)
 
-**[Download NexusPDF 4.0.1 for Windows x64](https://github.com/skin4ik123/NexusPDF/releases/download/v4.0.1/NexusPDF-Setup-4.0.1.exe)** · [Website](https://nexus.internetdeco.com) · [Changelog](https://nexus.internetdeco.com/changelog) · [Support the work](#support-the-work)
+**[Download NexusPDF 4.0.2 for Windows x64](https://github.com/skin4ik123/NexusPDF/releases/download/v4.0.2/NexusPDF-Setup-4.0.2.exe)** · [Website](https://nexus.internetdeco.com) · [Changelog](https://nexus.internetdeco.com/changelog) · [Support the work](#support-the-work)
 
-<img src="docs/images/main.png" alt="NexusPDF 4.0.1 with document tabs, a quick toolbar and a searchable tools panel">
+<img src="docs/images/main.png" alt="NexusPDF 4.0.2 with document tabs, a quick toolbar and a searchable tools panel">
 
 </div>
 
@@ -49,6 +49,7 @@ just as much as money.
 
 | Feature | Details |
 | --- | --- |
+| **Rotate the view** | Press Ctrl+Shift+Plus or Ctrl+Shift+Minus to turn the view by 90° without editing the file. To save a rotation, use Organize pages. |
 | **Reading and navigation** | See two parts of a document side by side, bookmark a position on a page and press Ctrl+K to find or pin a command. |
 | **Pages in any order** | Reorder, rotate, duplicate, extract. Drag pages from one open document straight into another and drop them where you want. |
 | **Scans that come out clean** | Straighten the sheet, remove scanner speckles, turn uneven grey paper into even white — with a before-and-after preview. |
@@ -165,7 +166,7 @@ Kept deliberately honest, not hidden:
 [docs/PRINT_KNOWN_LIMITATIONS.md](docs/PRINT_KNOWN_LIMITATIONS.md).
 
 The installer is unsigned. Windows may show an unknown publisher warning.
-Compare its SHA-256 checksum with the one on the [release page](https://github.com/skin4ik123/NexusPDF/releases/tag/v4.0.1).
+Compare its SHA-256 checksum with the one on the [release page](https://github.com/skin4ik123/NexusPDF/releases/tag/v4.0.2).
 
 ---
 

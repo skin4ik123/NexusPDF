@@ -256,6 +256,8 @@ public sealed class UxCommandHub
         },
 
         // Просмотр
+        [CommandIds.RotateViewRight] = _ => _main.RotateViewRightCommand.Execute(null),
+        [CommandIds.RotateViewLeft] = _ => _main.RotateViewLeftCommand.Execute(null),
         [CommandIds.ZoomIn] = _ => _main.ZoomInActiveCommand.Execute(null),
         [CommandIds.ZoomOut] = _ => _main.ZoomOutActiveCommand.Execute(null),
         [CommandIds.ZoomActual] = _ => _main.ZoomActualActiveCommand.Execute(null),

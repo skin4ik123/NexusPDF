@@ -4,9 +4,10 @@
         xmlns:ux="clr-namespace:NexusPdf.Ux;assembly=NexusPdf.Ux"
         xmlns:l="clr-namespace:NexusPdf.App.Desktop.Localization"
         xmlns:vm="clr-namespace:NexusPdf.App.Desktop.ViewModels"
+        xmlns:views="clr-namespace:NexusPdf.App.Desktop.Views"
         xmlns:app="clr-namespace:NexusPdf.App.Desktop"
         Title="{l:Loc PrintCenterTitle}"
-        Width="1100" Height="750" MinWidth="800" MinHeight="500"
+        Width="1190" Height="816" MinWidth="800" MinHeight="500"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource WindowBg}"
         KeyDown="OnKeyDown" Closing="OnClosing" Closed="OnClosed">
@@ -46,11 +47,19 @@
       <Setter Property="Interval" Value="110"/>
       <Setter Property="Background" Value="{DynamicResource InputBg}"/>
     </Style>
+    <Style x:Key="JobValue" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
     <Style x:Key="Section" TargetType="Border">
       <Setter Property="BorderBrush" Value="{DynamicResource PanelBorder}"/>
-      <Setter Property="BorderThickness" Value="0,1,0,0"/>
-      <Setter Property="Padding" Value="0,10,0,0"/>
-      <Setter Property="Margin" Value="0,10,0,0"/>
+      <Setter Property="Background" Value="{DynamicResource PanelBg}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="Padding" Value="11,9"/>
+      <Setter Property="Margin" Value="0,0,0,8"/>
     </Style>
   </Window.Resources>
 
@@ -63,7 +72,7 @@
 
     <!-- Устройство, профиль и тираж остаются видны при прокрутке настроек. -->
     <Border Background="{DynamicResource ToolbarBg}" BorderBrush="{DynamicResource PanelBorder}"
-            BorderThickness="0,0,0,1" Padding="18,12" IsEnabled="{Binding IsSubmitting, Converter={StaticResource Inverse}}">
+            BorderThickness="0,0,0,1" Padding="16,9" IsEnabled="{Binding IsSubmitting, Converter={StaticResource Inverse}}">
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="5*"/>
@@ -149,53 +158,105 @@
 
     <Grid Grid.Row="1">
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="390"/>
+        <ColumnDefinition Width="400"/>
         <ColumnDefinition Width="*"/>
       </Grid.ColumnDefinitions>
-      <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,1,0">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="18,14,16,14" HorizontalScrollBarVisibility="Disabled">
+      <Border Background="{DynamicResource WindowBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,1,0">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="9,9,7,1" HorizontalScrollBarVisibility="Disabled">
           <StackPanel IsEnabled="{Binding IsSubmitting, Converter={StaticResource Inverse}}">
-            <TextBlock Text="{l:Loc PrintGroupPages}" Style="{StaticResource GroupCaption}"/>
-            <WrapPanel>
-              <RadioButton GroupName="Scope" Content="{l:Loc PrintAll}" Foreground="{DynamicResource TextBrush}"
-                           IsChecked="{Binding Scope, Converter={StaticResource EnumToBool}, ConverterParameter=All}"/>
-              <RadioButton GroupName="Scope" Content="{l:Loc PrintCurrent}" Margin="18,0,0,0"
-                           Foreground="{DynamicResource TextBrush}"
-                           IsChecked="{Binding Scope, Converter={StaticResource EnumToBool}, ConverterParameter=CurrentPage}"/>
-            </WrapPanel>
-            <RadioButton GroupName="Scope" Content="{Binding ExplicitSelectionCaption}" Margin="0,4,0,0"
-                         Foreground="{DynamicResource TextBrush}"
-                         Visibility="{Binding HasExplicitSelection, Converter={StaticResource BoolToVis}}"
-                         IsChecked="{Binding Scope, Converter={StaticResource EnumToBool}, ConverterParameter=Selected}"/>
-            <DockPanel Margin="0,7,0,0">
-              <RadioButton GroupName="Scope" Content="{l:Loc PrintRange}" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TextBrush}"
-                           IsChecked="{Binding Scope, Converter={StaticResource EnumToBool}, ConverterParameter=Range}"/>
-              <!-- Щелчок или ввод в поле сам выбирает «Диапазон», как в окне печати Windows. -->
-              <TextBox x:Name="RangeBox" Text="{Binding RangeText, UpdateSourceTrigger=PropertyChanged}"
-                       Margin="8,0,0,0" Style="{StaticResource ThemedTextBox}"
-                       PreviewMouseLeftButtonDown="OnRangeBoxPressed"
-                       AutomationProperties.Name="{l:Loc PrintRange}" ToolTip="1-5, 8, 10-"/>
-            </DockPanel>
-            <TextBlock Text="{Binding RangeError}" Foreground="{DynamicResource DangerBrush}" FontSize="12" TextWrapping="Wrap"
-                       Visibility="{Binding RangeError, Converter={StaticResource StringToVis}}" Margin="0,5,0,0"/>
-            <TextBlock Text="{Binding RangeSummary}" Foreground="{DynamicResource TextSecondary}" FontSize="12"
-                       TextTrimming="CharacterEllipsis" ToolTip="{Binding RangeSummary}" Margin="0,5,0,0"
-                       Visibility="{Binding RangeSummary, Converter={StaticResource StringToVis}}"/>
-            <WrapPanel Margin="0,8,0,0">
-              <ComboBox Width="148" SelectedIndex="{Binding Parity, Converter={StaticResource EnumToIndex}}"
-                        AutomationProperties.Name="{l:Loc PrintParity}">
-                <ComboBoxItem Content="{l:Loc PrintParityAll}"/>
-                <ComboBoxItem Content="{l:Loc PrintParityOdd}"/>
-                <ComboBoxItem Content="{l:Loc PrintParityEven}"/>
-              </ComboBox>
-              <CheckBox Content="{l:Loc PrintReverse}" IsChecked="{Binding ReversePages}" Margin="10,0,0,0"
-                        VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
-            </WrapPanel>
-
             <Border Style="{StaticResource Section}">
               <StackPanel>
-                <TextBlock Text="{l:Loc PrintGroupPaper}" Style="{StaticResource GroupCaption}"/>
+                <DockPanel Margin="0,0,0,7" LastChildFill="True">
+                  <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.RailPages}" Foreground="{DynamicResource Accent}" FontSize="16" Margin="0,0,7,0"/>
+                  <TextBlock Text="{l:Loc PrintGroupPages}" Style="{StaticResource GroupCaption}" Margin="0" VerticalAlignment="Center"/>
+                  <TextBlock Text="{Binding DocumentTitle}" Style="{StaticResource FieldLabel}" TextTrimming="CharacterEllipsis"
+                             ToolTip="{Binding DocumentTitle}" TextAlignment="Right" Margin="8,0,0,0"/>
+                </DockPanel>
+                <RadioButton GroupName="Scope" Content="{l:Loc PrintAll}" Foreground="{DynamicResource TextBrush}"
+                             IsChecked="{Binding Scope, Converter={StaticResource EnumToBool}, ConverterParameter=All}"/>
+                <WrapPanel Margin="0,5,0,0">
+                  <RadioButton x:Name="CurrentPageOption" GroupName="Scope" Content="{l:Loc PrintCurrent}"
+                               Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"
+                               ToolTip="{l:Loc PrintSourceHint}"
+                               IsChecked="{Binding Scope, Converter={StaticResource EnumToBool}, ConverterParameter=CurrentPage}"/>
+                  <StackPanel Orientation="Horizontal">
+                    <RepeatButton Style="{StaticResource CopyArrow}" Width="30" Height="32"
+                                  Command="{Binding PreviousPageCommand}" ToolTip="{l:Loc V4PrevPage}"
+                                  AutomationProperties.Name="{l:Loc V4PrevPage}">
+                      <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ChevronLeft}" FontSize="14"/>
+                    </RepeatButton>
+                    <TextBox x:Name="CurrentPageBox" AutomationProperties.AcceleratorKey="Ctrl+G" Style="{StaticResource ThemedTextBox}" Width="64" Height="32"
+                             Padding="3,0" Margin="2,0" VerticalContentAlignment="Center" HorizontalContentAlignment="Center"
+                             Text="{Binding CurrentPageText, UpdateSourceTrigger=PropertyChanged}"
+                             FontSize="{Binding FontSize, ElementName=CopyProfile}" FontWeight="Normal"
+                             PreviewMouseLeftButtonDown="OnPageBoxPressed" PreviewKeyDown="OnPageBoxKeyDown"
+                             GotKeyboardFocus="OnPageBoxFocus" ToolTip="{l:Loc PrintSourceHint}"
+                             AutomationProperties.Name="{l:Loc PrintCurrent}" AutomationProperties.HelpText="{l:Loc PrintSourceHint}"/>
+                    <RepeatButton Style="{StaticResource CopyArrow}" Width="30" Height="32"
+                                  Command="{Binding NextPageCommand}" ToolTip="{l:Loc V4NextPage}"
+                                  AutomationProperties.Name="{l:Loc V4NextPage}">
+                      <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ChevronRight}" FontSize="14"/>
+                    </RepeatButton>
+                    <TextBlock Text="{Binding PageCountText}" Margin="6,0,0,0" Style="{StaticResource FieldLabel}"/>
+                  </StackPanel>
+                </WrapPanel>
+                <RadioButton GroupName="Scope" Content="{Binding ExplicitSelectionCaption}" Margin="0,4,0,0"
+                             Foreground="{DynamicResource TextBrush}"
+                             Visibility="{Binding HasExplicitSelection, Converter={StaticResource BoolToVis}}"
+                             IsChecked="{Binding Scope, Converter={StaticResource EnumToBool}, ConverterParameter=Selected}"/>
+                <DockPanel Margin="0,7,0,0">
+                  <RadioButton GroupName="Scope" Content="{l:Loc PrintRange}" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextBrush}"
+                               IsChecked="{Binding Scope, Converter={StaticResource EnumToBool}, ConverterParameter=Range}"/>
+                  <!-- Щелчок или ввод в поле сам выбирает «Диапазон», как в окне печати Windows. -->
+                  <Grid Margin="8,0,0,0">
+                    <TextBox x:Name="RangeBox" Text="{Binding RangeText, UpdateSourceTrigger=PropertyChanged}"
+                           Height="30" VerticalContentAlignment="Center" Style="{StaticResource ThemedTextBox}"
+                           PreviewMouseLeftButtonDown="OnRangeBoxPressed"
+                           AutomationProperties.Name="{l:Loc PrintRange}" ToolTip="1-5, 8, 10-   (Ctrl+L)" AutomationProperties.AcceleratorKey="Ctrl+L"/>
+                    <TextBlock Text="1-5, 8, 10-" IsHitTestVisible="False" Margin="9,0,0,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextSecondary}" Opacity="0.8">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Visibility" Value="Collapsed"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding Text, ElementName=RangeBox}" Value="">
+                              <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+                  </Grid>
+                </DockPanel>
+                <TextBlock Text="{Binding RangeError}" Foreground="{DynamicResource DangerBrush}" FontSize="12" TextWrapping="Wrap"
+                           Visibility="{Binding RangeError, Converter={StaticResource StringToVis}}" Margin="0,5,0,0"/>
+                <TextBlock Text="{Binding RangeSummary}" Foreground="{DynamicResource TextSecondary}" FontSize="12"
+                           TextTrimming="CharacterEllipsis" ToolTip="{Binding RangeSummary}" Margin="0,5,0,0"
+                           Visibility="{Binding RangeSummary, Converter={StaticResource StringToVis}}"/>
+                <WrapPanel Margin="0,6,0,0">
+                  <Border Background="{DynamicResource InputBg}" BorderBrush="{DynamicResource PanelBorder}"
+                          CornerRadius="5" BorderThickness="1" ToolTip="{l:Loc PrintParity}">
+                    <UniformGrid Rows="1" Columns="3" Height="28" AutomationProperties.Name="{l:Loc PrintParity}">
+                      <RadioButton GroupName="FilterPages" Style="{StaticResource PanelTab}" Content="{l:Loc PrintFilterAll}"
+                                   IsChecked="{Binding Parity, Converter={StaticResource EnumToBool}, ConverterParameter=All}"/>
+                      <RadioButton GroupName="FilterPages" Style="{StaticResource PanelTab}" Content="{l:Loc PrintFilterOdd}"
+                                   IsChecked="{Binding Parity, Converter={StaticResource EnumToBool}, ConverterParameter=OddOnly}"/>
+                      <RadioButton GroupName="FilterPages" Style="{StaticResource PanelTab}" Content="{l:Loc PrintFilterEven}"
+                                   IsChecked="{Binding Parity, Converter={StaticResource EnumToBool}, ConverterParameter=EvenOnly}"/>
+                    </UniformGrid>
+                  </Border>
+                  <CheckBox Content="{l:Loc PrintReverse}" IsChecked="{Binding ReversePages}" Margin="9,0,0,0"
+                            VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Section}">
+              <StackPanel>
+                <DockPanel Margin="0,0,0,7" LastChildFill="True">
+                  <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.PageProperties}" Foreground="{DynamicResource Accent}" FontSize="16" Margin="0,0,7,0"/>
+                  <TextBlock Text="{l:Loc PrintGroupPaper}" Style="{StaticResource GroupCaption}" Margin="0" VerticalAlignment="Center"/>
+                </DockPanel>
                 <DockPanel Margin="0,0,0,0">
                   <TextBlock Text="{l:Loc PrintPaperFormat}" Style="{StaticResource RowLabel}"/>
                   <ComboBox ItemsSource="{Binding PaperSizes}" SelectedItem="{Binding SelectedPaper}"
@@ -261,7 +322,10 @@
 
             <Border Style="{StaticResource Section}">
               <StackPanel>
-                <TextBlock Text="{l:Loc PrintGroupLayout}" Style="{StaticResource GroupCaption}"/>
+                <DockPanel Margin="0,0,0,7" LastChildFill="True">
+                  <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Organize}" Foreground="{DynamicResource Accent}" FontSize="16" Margin="0,0,7,0"/>
+                  <TextBlock Text="{l:Loc PrintGroupLayout}" Style="{StaticResource GroupCaption}" Margin="0" VerticalAlignment="Center"/>
+                </DockPanel>
                 <ComboBox SelectedIndex="{Binding Imposition, Converter={StaticResource EnumToIndex}}"
                           AutomationProperties.Name="{l:Loc PrintGroupLayout}">
                   <ComboBoxItem Content="{l:Loc PrintLayoutSingle}"/>
@@ -383,47 +447,67 @@
           <RowDefinition Height="Auto"/>
           <RowDefinition Height="*"/>
           <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <Border Background="{DynamicResource PanelBg}" Padding="10,6" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,0,1">
           <DockPanel>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-              <Button x:Name="ZoomOutButton" Style="{StaticResource ToolButton}" Click="OnZoomOut" ToolTip="{l:Loc ZoomOut}">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+              <Button x:Name="ZoomOutButton" Style="{StaticResource ToolButton}" MinWidth="0" Width="32" Margin="1,0" Padding="0" Click="OnZoomOut" ToolTip="{l:Loc ZoomOut}">
                 <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ZoomOut}" FontSize="16"/>
               </Button>
-              <Button Style="{StaticResource ToolButton}" Click="OnFit" ToolTip="{l:Loc ZoomFitPage}">
+              <Button Style="{StaticResource ToolButton}" MinWidth="0" Width="32" Margin="1,0" Padding="0" Click="OnFit" ToolTip="{l:Loc ZoomFitPage}">
                 <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.FitPage}" FontSize="16"/>
               </Button>
-              <Button x:Name="ZoomInButton" Style="{StaticResource ToolButton}" Click="OnZoomIn" ToolTip="{l:Loc ZoomIn}">
+              <Button x:Name="ZoomInButton" Style="{StaticResource ToolButton}" MinWidth="0" Width="32" Margin="1,0" Padding="0" Click="OnZoomIn" ToolTip="{l:Loc ZoomIn}">
                 <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ZoomIn}" FontSize="16"/>
               </Button>
             </StackPanel>
-            <Button Style="{StaticResource ToolButton}" Command="{Binding PreviousSheetCommand}" ToolTip="{l:Loc PrintPreviousSheet}">
-              <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ChevronLeft}" FontSize="15"/>
-            </Button>
-            <ComboBox x:Name="SheetBox" ItemsSource="{Binding Sheets}" SelectedIndex="{Binding SelectedSheetIndex}"
-                      MinWidth="116" MaxWidth="192" MaxDropDownHeight="350" VerticalAlignment="Center"
-                      VirtualizingPanel.IsVirtualizing="True" ScrollViewer.CanContentScroll="True"
-                      AutomationProperties.Name="{l:Loc PrintSheets}">
-              <ComboBox.ItemsPanel>
-                <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
-              </ComboBox.ItemsPanel>
-              <ComboBox.ItemTemplate>
-                <DataTemplate DataType="{x:Type vm:SheetThumbViewModel}">
-                  <DockPanel>
-                    <TextBlock DockPanel.Dock="Right" Text="{x:Static ux:Icons.Warning}" Style="{StaticResource ToolGlyph}"
-                               FontSize="12" Margin="5,0,0,0" Foreground="{DynamicResource DangerBrush}"
-                               ToolTip="{l:Loc PrintSheetClipped}"
-                               Visibility="{Binding HasWarning, Converter={StaticResource BoolToVis}}"/>
-                    <TextBlock Text="{Binding Caption}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Caption}"/>
-                  </DockPanel>
-                </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
-            <Button Style="{StaticResource ToolButton}" Command="{Binding NextSheetCommand}" ToolTip="{l:Loc PrintNextSheet}">
-              <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ChevronRight}" FontSize="15"/>
-            </Button>
-            <TextBlock Text="{Binding SheetSize}" Style="{StaticResource FieldLabel}" Margin="10,0,4,0"
-                       TextTrimming="CharacterEllipsis" ToolTip="{Binding SheetSize}"/>
+            <WrapPanel VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Style="{StaticResource ToolButton}" MinWidth="0" Width="30" Margin="1,0" Padding="0" Command="{Binding PreviousSheetCommand}" ToolTip="{l:Loc PrintPreviousSheet}">
+                  <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ChevronLeft}" FontSize="15"/>
+                </Button>
+                <ComboBox x:Name="SheetBox" ItemsSource="{Binding Sheets}" SelectedIndex="{Binding SelectedSheetIndex}"
+                          MinWidth="122" MaxWidth="182" MaxDropDownHeight="350" VerticalAlignment="Center"
+                          VirtualizingPanel.IsVirtualizing="True" ScrollViewer.CanContentScroll="True"
+                          AutomationProperties.Name="{l:Loc PrintSheets}">
+                  <ComboBox.ItemsPanel>
+                    <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
+                  </ComboBox.ItemsPanel>
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:SheetThumbViewModel}">
+                      <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="{x:Static ux:Icons.Warning}" Style="{StaticResource ToolGlyph}"
+                                   FontSize="12" Margin="5,0,0,0" Foreground="{DynamicResource DangerBrush}"
+                                   ToolTip="{l:Loc PrintSheetClipped}"
+                                   Visibility="{Binding HasWarning, Converter={StaticResource BoolToVis}}"/>
+                        <TextBlock Text="{Binding Caption}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Caption}"/>
+                      </DockPanel>
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button Style="{StaticResource ToolButton}" MinWidth="0" Width="30" Margin="1,0" Padding="0" Command="{Binding NextSheetCommand}" ToolTip="{l:Loc PrintNextSheet}">
+                  <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ChevronRight}" FontSize="15"/>
+                </Button>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="6,1,0,1">
+                <StackPanel Width="104" VerticalAlignment="Center" Margin="0,0,6,0">
+                  <TextBlock Text="{Binding PreviewPages}" FontWeight="SemiBold" FontSize="12"
+                             Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"
+                             ToolTip="{Binding PreviewPages}" AutomationProperties.LiveSetting="Polite"/>
+                  <TextBlock Text="{Binding SheetSize}" Style="{StaticResource FieldLabel}" Margin="0"
+                             TextTrimming="CharacterEllipsis" ToolTip="{Binding SheetSize}"/>
+                </StackPanel>
+                <Button x:Name="PreviewOnlyButton" Style="{StaticResource SecondaryButton}"
+                        Command="{Binding TogglePreviewPagesCommand}" MaxWidth="142" MinWidth="0" Padding="10,5"
+                        IsEnabled="{Binding IsSubmitting, Converter={StaticResource Inverse}}"
+                        FontSize="12" Margin="0" VerticalAlignment="Center"
+                        ToolTip="{Binding PreviewActionHint}" ToolTipService.ShowOnDisabled="True"
+                        AutomationProperties.Name="{Binding PreviewAction}" AutomationProperties.HelpText="{Binding PreviewActionHint}">
+                  <TextBlock Text="{Binding PreviewAction}" TextTrimming="CharacterEllipsis"/>
+                </Button>
+              </StackPanel>
+            </WrapPanel>
           </DockPanel>
         </Border>
 
@@ -456,8 +540,9 @@
                      TextAlignment="Center" VerticalAlignment="Center" Margin="24" IsHitTestVisible="False"/>
         </Grid>
 
+        <views:SheetNavigator Grid.Row="2"/>
         <!-- Даже при закрытых дополнительных настройках видна причина блокировки. -->
-        <ScrollViewer Grid.Row="2" MaxHeight="146" VerticalScrollBarVisibility="Auto" Background="{DynamicResource PanelBg}">
+        <ScrollViewer Grid.Row="3" MaxHeight="116" VerticalScrollBarVisibility="Auto" Background="{DynamicResource PanelBg}">
           <StackPanel>
             <Border Padding="12,8" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource PanelBorder}"
                     Visibility="{Binding MarginPreviewNote, Converter={StaticResource StringToVis}}">
@@ -508,21 +593,47 @@
     </Grid>
 
     <Border Grid.Row="2" Background="{DynamicResource ToolbarBg}" BorderBrush="{DynamicResource PanelBorder}"
-            BorderThickness="0,1,0,0" Padding="16,10">
+            BorderThickness="0,1,0,0" Padding="16,7">
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding IsSubmitting, Converter={StaticResource WhenIdle}}">
           <Button Content="{l:Loc PrintSaveToFile}" Style="{StaticResource LinkButton}"
                   IsEnabled="{Binding CanSaveToFile}" Click="OnSaveToFile"/>
           <Button x:Name="PrintButton" Content="{l:Loc Print}" Style="{StaticResource PrimaryButton}"
-                  MinWidth="130" Margin="10,0,0,0" IsEnabled="{Binding CanPrint}" Click="OnPrint"/>
+                  MinWidth="110" Margin="10,0,0,0" IsEnabled="{Binding CanPrint}" Click="OnPrint"/>
           <Button Content="{l:Loc Cancel}" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"
                   IsCancel="True"/>
         </StackPanel>
         <Button DockPanel.Dock="Right" Content="{l:Loc PrintStop}" Style="{StaticResource SecondaryButton}"
                 Command="{Binding CancelSubmitCommand}" Visibility="{Binding IsSubmitting, Converter={StaticResource BoolToVis}}"/>
         <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-          <TextBlock Text="{Binding SummaryText}" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"
-                     AutomationProperties.LiveSetting="Polite" FontSize="13"/>
+          <Grid x:Name="JobTotals" MaxWidth="640" HorizontalAlignment="Left"
+                ToolTip="{Binding SummaryText}" AutomationProperties.Name="{Binding SummaryText}" AutomationProperties.LiveSetting="Polite"
+                Visibility="{Binding SummaryText, Converter={StaticResource StringToVis}}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Margin="0,0,18,0" VerticalAlignment="Center">
+              <TextBlock Text="{l:Loc PrintTotalPages}" Style="{StaticResource FieldLabel}" Margin="0"/>
+              <TextBlock Text="{Binding OutputPages}" Style="{StaticResource JobValue}"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Margin="0,0,18,0" VerticalAlignment="Center">
+              <TextBlock Text="{l:Loc PrintCopies}" Style="{StaticResource FieldLabel}" Margin="0"/>
+              <TextBlock Text="{Binding Plan.Copies}" Style="{StaticResource JobValue}"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2" Margin="0,0,18,0" VerticalAlignment="Center">
+              <TextBlock Text="{l:Loc PrintTotalSides}" Style="{StaticResource FieldLabel}" Margin="0"/>
+              <TextBlock Text="{Binding Plan.SideCount}" Style="{StaticResource JobValue}"/>
+            </StackPanel>
+            <Border Grid.Column="3" Background="{DynamicResource AccentSoft}" CornerRadius="6" Padding="12,4" VerticalAlignment="Center">
+              <StackPanel>
+                <TextBlock Text="{l:Loc PrintSheets}" Style="{StaticResource FieldLabel}" Margin="0"/>
+                <TextBlock Text="{Binding Plan.SheetCount}" Foreground="{DynamicResource Accent}" Style="{StaticResource JobValue}"/>
+              </StackPanel>
+            </Border>
+          </Grid>
           <TextBlock Text="{Binding CopiesError}" TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" FontSize="13"
                      Visibility="{Binding CopiesError, Converter={StaticResource StringToVis}}"/>
           <DockPanel Margin="0,5,0,0" Visibility="{Binding IsSubmitting, Converter={StaticResource BoolToVis}}">

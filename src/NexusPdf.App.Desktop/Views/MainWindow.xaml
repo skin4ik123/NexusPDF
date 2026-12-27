@@ -63,6 +63,10 @@
     <KeyBinding Modifiers="Ctrl" Key="Add" Command="{Binding ZoomInActiveCommand}"/>
     <KeyBinding Modifiers="Ctrl" Key="OemMinus" Command="{Binding ZoomOutActiveCommand}"/>
     <KeyBinding Modifiers="Ctrl" Key="Subtract" Command="{Binding ZoomOutActiveCommand}"/>
+    <KeyBinding Modifiers="Ctrl+Shift" Key="OemPlus" Command="{Binding RotateViewRightCommand}"/>
+    <KeyBinding Modifiers="Ctrl+Shift" Key="Add" Command="{Binding RotateViewRightCommand}"/>
+    <KeyBinding Modifiers="Ctrl+Shift" Key="OemMinus" Command="{Binding RotateViewLeftCommand}"/>
+    <KeyBinding Modifiers="Ctrl+Shift" Key="Subtract" Command="{Binding RotateViewLeftCommand}"/>
     <KeyBinding Modifiers="Ctrl" Key="D1" Command="{Binding ZoomActualActiveCommand}"/>
     <KeyBinding Modifiers="Ctrl" Key="D0" Command="{Binding FitPageActiveCommand}"/>
     <KeyBinding Modifiers="Ctrl" Key="Tab" Command="{Binding NextTabCommand}"/>
@@ -455,18 +459,13 @@
       </Grid>
     </Border>
 
-    <!-- Пока документ открывается, вместо приглашения открыть файл видно, что
-         файл уже открывается. -->
-    <Grid Grid.Row="4" Grid.ColumnSpan="2"
-          Visibility="{Binding IsOpeningFiles, Converter={StaticResource BoolToVis}}">
-      <Image Source="{Binding OpeningPreview}" Stretch="Uniform" Margin="20,8,20,44"/>
-      <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,5">
-        <TextBlock Text="NexusPDF" FontSize="30" Visibility="Collapsed" FontWeight="SemiBold" Opacity="0.55"
-                   Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center"/>
-        <TextBlock Text="{l:Loc OpeningDocument}" FontSize="13" Margin="0,10,0,0"
-                   Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center"/>
-      </StackPanel>
-    </Grid>
+    <!-- Первую страницу показывает только сама читалка, уже с учётом
+         панелей, полосы прокрутки и режима подгонки документа. -->
+    <TextBlock Grid.Row="4" Grid.ColumnSpan="2"
+               Visibility="{Binding IsOpeningFiles, Converter={StaticResource BoolToVis}}"
+               Text="{l:Loc OpeningDocument}" FontSize="14"
+               Foreground="{DynamicResource TextSecondary}"
+               VerticalAlignment="Center" HorizontalAlignment="Center"/>
 
     <!-- Стартовый экран — точка входа во всё, что не требует открытого
          документа: открыть файл (или бросить его в окно), быстрые действия с

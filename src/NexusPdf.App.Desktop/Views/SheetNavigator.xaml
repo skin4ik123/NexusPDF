@@ -1,0 +1,38 @@
+<UserControl x:Class="NexusPdf.App.Desktop.Views.SheetNavigator"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:NexusPdf.App.Desktop.Localization"
+             Height="36" Focusable="False" Visibility="Collapsed"
+             AutomationProperties.Name="{l:Loc PrintSheets}">
+  <UserControl.Resources>
+    <Style x:Key="SideButton" TargetType="RadioButton" BasedOn="{StaticResource ToolButton}">
+      <Setter Property="Margin" Value="2,0"/>
+      <Setter Property="Padding" Value="3,0"/>
+      <Setter Property="MinWidth" Value="30"/>
+      <Setter Property="MinHeight" Value="30"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Style.Triggers>
+        <Trigger Property="IsChecked" Value="True">
+          <Setter Property="FontWeight" Value="SemiBold"/>
+          <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+          <Setter Property="Background" Value="{DynamicResource SelectedBg}"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="Gap" TargetType="TextBlock">
+      <Setter Property="Width" Value="18"/>
+      <Setter Property="TextAlignment" Value="Center"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+    </Style>
+  </UserControl.Resources>
+  <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center">
+    <StackPanel x:Name="Strip" Orientation="Horizontal"
+                KeyboardNavigation.TabNavigation="Once" PreviewKeyDown="OnNavigationKey">
+      <RadioButton x:Name="First" Style="{StaticResource SideButton}" Click="OnSideClick"/>
+      <TextBlock x:Name="Before" Style="{StaticResource Gap}" Text="…"/>
+      <TextBlock x:Name="After" Style="{StaticResource Gap}" Text="…"/>
+      <RadioButton x:Name="Last" Style="{StaticResource SideButton}" Click="OnSideClick"/>
+    </StackPanel>
+  </Viewbox>
+</UserControl>

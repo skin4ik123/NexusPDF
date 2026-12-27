@@ -59,7 +59,8 @@ public sealed class VisiblePageLayer : FrameworkElement
     private void PageChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(PageViewModel.Image) or nameof(PageViewModel.WidthDiu)
-            or nameof(PageViewModel.HeightDiu) or nameof(PageViewModel.LogicalIndex)) Reset();
+            or nameof(PageViewModel.HeightDiu) or nameof(PageViewModel.LogicalIndex)
+            or nameof(PageViewModel.ViewRotationDegrees)) Reset();
         else if (e.PropertyName == nameof(PageViewModel.IsRendering) && _page?.IsRendering == true) Reset();
     }
     private void Reset()
@@ -86,9 +87,11 @@ public sealed class VisiblePageLayer : FrameworkElement
         var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         int w = (int)Math.Round(ActualWidth * dpi), h = (int)Math.Round(ActualHeight * dpi);
         if (w <= 0 || h <= 0 || ViewportLayout.PreviewSize(w, h) == (w, h)) return;
-        var origin = TranslatePoint(new Point(0, 0), scroll);
-        var area = Rect.Intersect(new Rect(-origin.X, -origin.Y, scroll.ActualWidth, scroll.ActualHeight),
-                                  new Rect(RenderSize));
+        // Convert the entire viewport back to unrotated page coordinates. An
+        // origin alone would select the wrong tiles after a quarter/half turn.
+        var toPage = TransformToAncestor(scroll).Inverse;
+        if (toPage == null) return;
+        var area = Rect.Intersect(toPage.TransformBounds(new Rect(scroll.RenderSize)), new Rect(RenderSize));
         var keys = new HashSet<Key>();
         if (!area.IsEmpty)
             for (int y = (int)(area.Top * dpi) / Tile * Tile; y < Math.Min(h, area.Bottom * dpi); y += Tile)

@@ -117,8 +117,7 @@ public partial class App : System.Windows.Application
         // показать стартовый экран «перетащите файл», и пользователь на долю
         // секунды видит приглашение открыть то, что и так открывается.
         _ = Task.Run(NexusPdf.App.Desktop.ViewModels.MainViewModel.CleanVersions);
-        var window = WindowManager.OpenWindow(_services, null, pendingFiles: files.Count,
-            beforeShow: first == null ? null : vm => vm.TryShowReadyPreview(first));
+        var window = WindowManager.OpenWindow(_services, null, pendingFiles: files.Count);
         if (crashed) settings.QueueSessionForRecovery();
         window.ViewModel.ShowCrashRestoreBanner = settings.PendingRecoveryFiles.Count > 0;
         Log.Debug("Запуск: окно показано за {Elapsed:N0} мс", Elapsed());

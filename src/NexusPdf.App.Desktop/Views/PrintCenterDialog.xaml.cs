@@ -92,6 +92,34 @@ public partial class PrintCenterDialog : Window
         _model.SetPreviewArea(width * dpi.DpiScaleX, height * dpi.DpiScaleY);
     }
 
+    private void OnPageBoxFocus(object sender, KeyboardFocusChangedEventArgs e) => CurrentPageBox.SelectAll();
+
+    private void OnPageBoxPressed(object sender, MouseButtonEventArgs e)
+    {
+        _model.Scope = PageScope.CurrentPage;
+        if (CurrentPageBox.IsKeyboardFocusWithin) return;
+        CurrentPageBox.Focus();
+        CurrentPageBox.SelectAll();
+        e.Handled = true;
+    }
+
+    private void OnPageBoxKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.None) return;
+        if (e.Key == Key.Enter)
+        {
+            _model.Scope = PageScope.CurrentPage;
+            CurrentPageBox.SelectAll();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key is not (Key.Up or Key.Down)) return;
+        var command = e.Key == Key.Up ? _model.NextPageCommand : _model.PreviousPageCommand;
+        if (command.CanExecute(null)) command.Execute(null);
+        CurrentPageBox.SelectAll();
+        e.Handled = true;
+    }
+
     private void OnCopiesKeyDown(object sender, KeyEventArgs e)
     {
         if (Keyboard.Modifiers != ModifierKeys.None || e.Key is not (Key.Up or Key.Down)) return;
@@ -108,7 +136,16 @@ public partial class PrintCenterDialog : Window
     /// </summary>
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.F5 || (e.Key == Key.R && Keyboard.Modifiers == ModifierKeys.Control))
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.G or Key.L && !_model.IsSubmitting)
+        {
+            _model.Scope = e.Key == Key.G ? PageScope.CurrentPage : PageScope.Range;
+            var field = e.Key == Key.G ? CurrentPageBox : RangeBox;
+            field.Focus();
+            field.SelectAll();
+            field.BringIntoView();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F5 || (e.Key == Key.R && Keyboard.Modifiers == ModifierKeys.Control))
         {
             _model.RefreshPrintersCommand.Execute(null);
             e.Handled = true;

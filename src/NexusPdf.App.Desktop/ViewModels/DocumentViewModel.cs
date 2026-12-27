@@ -235,7 +235,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         }
         var page = Pages[Math.Clamp(CurrentPageNumber - 1, 0, Pages.Count - 1)];
         if (ViewportHeight > 50 &&
-            NexusPdf.Ux.ZoomFitting.PrefersWholePage(page.SizePt.WidthPoints, page.SizePt.HeightPoints))
+            NexusPdf.Ux.ZoomFitting.PrefersWholePage(page.ViewWidthPt, page.ViewHeightPt))
             FitPage(ViewportWidth, ViewportHeight);
         else
             FitWidth(ViewportWidth);
@@ -377,7 +377,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     /// <summary>Подгон по ширине: по самой широкой странице и ширине видимой области (DIU).</summary>
     public void FitWidth(double viewportWidthDiu)
     {
-        var maxPageWidthPt = Pages.Count == 0 ? 612 : Pages.Max(p => p.SizePt.WidthPoints);
+        var maxPageWidthPt = Pages.Count == 0 ? 612 : Pages.Max(p => p.ViewWidthPt);
         SetZoomFitted(NexusPdf.Ux.ZoomFitting.ByWidth(viewportWidthDiu, maxPageWidthPt, PageMarginDiu));
     }
 
@@ -387,7 +387,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         var page = Pages[Math.Clamp(CurrentPageNumber - 1, 0, Pages.Count - 1)];
         SetZoomFitted(NexusPdf.Ux.ZoomFitting.ByPage(
             viewportWidthDiu, viewportHeightDiu,
-            page.SizePt.WidthPoints, page.SizePt.HeightPoints, PageMarginDiu));
+            page.ViewWidthPt, page.ViewHeightPt, PageMarginDiu));
     }
 
     // ----- Позиция чтения -----
@@ -398,7 +398,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         if (_bottoms?.Length == Pages.Count && index > 0 && index <= Pages.Count) return _bottoms[index - 1];
         double top = 0;
         for (var i = 0; i < index && i < Pages.Count; i++)
-            top += Pages[i].HeightDiu + PageMarginDiu;
+            top += Pages[i].ViewHeightDiu + PageMarginDiu;
         return top;
     }
 
@@ -409,12 +409,12 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
             _bottoms = new double[Pages.Count];
             double y = 0;
             for (var i = 0; i < Pages.Count; i++)
-                _bottoms[i] = y += Pages[i].HeightDiu + PageMarginDiu;
+                _bottoms[i] = y += Pages[i].ViewHeightDiu + PageMarginDiu;
         }
         CurrentPageNumber = NexusPdf.Ux.ViewportLayout.CurrentPage(_bottoms, verticalOffsetDiu + viewportHeightDiu / 3);
         if (CurrentPageNumber > 0 && CurrentPageNumber <= Pages.Count)
             ReadingOffset = Math.Clamp((verticalOffsetDiu - GetPageTop(CurrentPageNumber - 1)) /
-                Math.Max(1, Pages[CurrentPageNumber - 1].HeightDiu), -1, 1);
+                Math.Max(1, Pages[CurrentPageNumber - 1].ViewHeightDiu), -1, 1);
     }
     private double[]? _bottoms;
 
@@ -427,7 +427,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     {
         if (Pages.Count == 0) return;
         var index = Math.Clamp(pageNumber - 1, 0, Pages.Count - 1);
-        JumpOffset = double.IsFinite(offset) ? Math.Clamp(offset, -1, 1) * Pages[index].HeightDiu : 0;
+        JumpOffset = double.IsFinite(offset) ? Math.Clamp(offset, -1, 1) * Pages[index].ViewHeightDiu : 0;
         try { ScrollToPageRequested?.Invoke(this, index); }
         finally { JumpOffset = 0; }
     }

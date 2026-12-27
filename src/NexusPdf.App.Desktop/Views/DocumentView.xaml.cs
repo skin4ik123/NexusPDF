@@ -92,6 +92,7 @@ public partial class DocumentView : UserControl
             _vm.PagesRebuilt -= OnPagesRebuilt;
         }
         CloseComboPopup();
+        _pendingRotation = 0;
         _vm = e.NewValue as DocumentViewModel;
         if (_vm != null)
         {
@@ -112,11 +113,7 @@ public partial class DocumentView : UserControl
             // Оглавление читается сразу: без него не видно, есть ли у документа
             // вкладка «Оглавление» вообще.
             _ = _vm.EnsureBookmarksAsync();
-            // Переключение вкладок переиспользует это же представление: новому
-            // документу область просмотра уже известна, и ждать прокрутки,
-            // чтобы подогнать его, не нужно.
-            HookScroller();
-            FitToViewport();
+            PrepareReader(_vm);
         }
     }
 
@@ -300,6 +297,8 @@ public partial class DocumentView : UserControl
             CloseInlineEditor();
             _vm?.CommitTextBlock();
         }
+        if (e.PropertyName == nameof(DocumentViewModel.ViewQuarterTurns) && _vm != null)
+            KeepPageThroughRotation(_vm);
         if (e.PropertyName == nameof(DocumentViewModel.IsTextTool))
             UpdatePlacementCursor();
         if (e.PropertyName == nameof(DocumentViewModel.TextFamily) && _vm != null && !TextPanelFamily.IsOpen)
@@ -1371,6 +1370,28 @@ public partial class DocumentView : UserControl
         return new Rect(_dragStartPt, current);
     }
 
+    private void PrepareReader(DocumentViewModel document)
+    {
+        // При первом измерении WPF ещё не знает ширину боковых панелей.
+        // Карточки должны пройти раскладку и начать рендер, но показывать их
+        // в исходных 100 % до первой подгонки нельзя.
+        var opening = document.ViewportWidth <= 50 && !document.IsOrganizeMode &&
+                      document.FitMode != DocumentViewModel.ZoomFit.Manual;
+        PagesList.Opacity = opening ? 0 : 1;
+        HookScroller();
+        FitToViewport();
+        if (!opening) return;
+
+        _ = Dispatcher.InvokeAsync(() =>
+        {
+            // За время раскладки пользователь мог уже перейти на другую вкладку.
+            if (!ReferenceEquals(_vm, document)) return;
+            HookScroller(); // шаблон списка мог появиться только при измерении
+            FitToViewport();
+            PagesList.Opacity = 1;
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
     private void HookScroller()
     {
         if (_scroller != null) return;
@@ -1395,7 +1416,8 @@ public partial class DocumentView : UserControl
                 if (VirtualizingPanel.GetCacheLength(PagesList) != window)
                     VirtualizingPanel.SetCacheLength(PagesList, window);
             }
-            _vm.UpdateCurrentPage(args.VerticalOffset, args.ViewportHeight);
+            if (_pendingRotation == 0 || _pendingRotation != _explicitScrolls)
+                _vm.UpdateCurrentPage(args.VerticalOffset, args.ViewportHeight);
             // На каждое изменение размера области: открылась панель справа —
             // документ обязан вписаться в остаток окна сам, а не уехать под неё.
             // Вертикальная полоса прокрутки у списка страниц ПОСТОЯННАЯ (не
@@ -1486,6 +1508,27 @@ public partial class DocumentView : UserControl
             item.Focus();
         else
             OrganizeList.Focus();
+    }
+
+    private int _pendingRotation;
+
+    private void KeepPageThroughRotation(DocumentViewModel document)
+    {
+        var page = document.CurrentPageNumber;
+        var offset = document.ReadingOffset;
+        var request = _pendingRotation = ++_explicitScrolls;
+        // Let the virtualising panel measure the new card extents first. Ignore
+        // intermediate offsets and never override a newer navigation request.
+        _ = Dispatcher.InvokeAsync(() =>
+        {
+            if (_pendingRotation != request) return;
+            _pendingRotation = 0;
+            if (_vm != document || request != _explicitScrolls || document.IsOrganizeMode) return;
+            HookScroller();
+            FitToViewport();
+            _scroller?.ScrollToHorizontalOffset(0);
+            document.GoToPage(page, offset);
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private void OnScrollToPage(object? sender, int pageIndex)
