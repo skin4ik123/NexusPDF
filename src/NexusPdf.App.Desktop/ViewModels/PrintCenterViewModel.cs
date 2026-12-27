@@ -1459,7 +1459,9 @@ public sealed partial class PrintCenterViewModel : ObservableObject, IDisposable
             var image = await renderer.RenderSheetAsync(composed, cts.Token, drawGuides: true);
 
             if (cts.IsCancellationRequested || !ReferenceEquals(cts, _previewCts)) return;
-            PreviewImage = BitmapFactory.ToBitmapSource(image);
+            var bitmap = await BitmapFactory.PrepareAsync(image, cts.Token);
+            if (cts.IsCancellationRequested || !ReferenceEquals(cts, _previewCts)) return;
+            PreviewImage = bitmap;
             PreviewStatus = "";
         }
         catch (OperationCanceledException) { }

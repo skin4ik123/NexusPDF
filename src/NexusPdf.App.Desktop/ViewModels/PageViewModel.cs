@@ -423,7 +423,7 @@ public sealed partial class PageViewModel : ObservableObject
             return;
         }
 
-        var key = RenderCache.MakeKey(PageRef.SourceId, PageRef.SourcePageIndex, PageRef.RotationOffset, pixelWidth)
+        var key = RenderCache.MakeKey(PageRef.SourceId, PageRef.SourcePageIndex, PageRef.RotationOffset, pixelWidth, pixelHeight)
                   + ":f" + formVersion + ":o" + overlays;
         // Ровно этот растр уже рисуется — повторный запрос только отменил бы
         // почти готовую работу и начал её заново.
@@ -460,7 +460,9 @@ public sealed partial class PageViewModel : ObservableObject
             if (elapsed > 200)
                 Serilog.Log.Debug("Медленный рендер стр. {Page} ({Width} px): {Ms:N0} мс",
                     PageNumber, pixelWidth, elapsed);
-            var bitmap = BitmapFactory.ToBitmapSource(raw);
+            var bitmap = await BitmapFactory.PrepareAsync(raw, cts.Token);
+            cts.Token.ThrowIfCancellationRequested();
+            if (!IsCurrentPage()) return;
             // Растры устаревших форм-версий больше никогда не запросятся —
             // не даём им хоронить бюджет LRU при наборе текста в поле.
             if (_lastStoredKey != null && _lastStoredFormVersion != formVersion)
@@ -539,7 +541,7 @@ public sealed partial class PageViewModel : ObservableObject
         var scale = wanted / Math.Max(1.0, SizePt.WidthPoints);
         var pixelHeight = Math.Max(16, (int)(SizePt.HeightPoints * scale));
 
-        var key = RenderCache.MakeKey(PageRef.SourceId, PageRef.SourcePageIndex, PageRef.RotationOffset, wanted)
+        var key = RenderCache.MakeKey(PageRef.SourceId, PageRef.SourcePageIndex, PageRef.RotationOffset, wanted, pixelHeight)
                   + ":f" + formVersion + ":o" + overlays;
         if (_thumbCts is { IsCancellationRequested: false } && _thumbPendingKey == key)
             return;
@@ -562,7 +564,9 @@ public sealed partial class PageViewModel : ObservableObject
             var raw = await _owner.Document.RenderLogicalPageAsync(LogicalIndex, wanted, pixelHeight, cts.Token);
             cts.Token.ThrowIfCancellationRequested();
             if (!IsCurrentPage()) return;
-            var bitmap = BitmapFactory.ToBitmapSource(raw);
+            var bitmap = await BitmapFactory.PrepareAsync(raw, cts.Token);
+            cts.Token.ThrowIfCancellationRequested();
+            if (!IsCurrentPage()) return;
             _owner.Cache.Store(key, bitmap);
             if (!cts.IsCancellationRequested)
             {

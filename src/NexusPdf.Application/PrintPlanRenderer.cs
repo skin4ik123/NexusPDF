@@ -28,7 +28,8 @@ public sealed class PrintPlanRenderer
         ComposedSheet composed, CancellationToken ct, bool drawGuides = false)
     {
         var stride = composed.WidthPx * 4;
-        var buffer = new byte[stride * composed.HeightPx];
+        var buffer = GC.AllocateUninitializedArray<byte>(checked(stride * composed.HeightPx));
+        var sheet = new RenderedPageImage(composed.WidthPx, composed.HeightPx, stride, buffer);
         // Бумага белая: без заливки лист был бы прозрачным, и на печати
         // получился бы чёрный фон в тех местах, где нет содержимого.
         Array.Fill(buffer, (byte)0xFF);
@@ -38,12 +39,10 @@ public sealed class PrintPlanRenderer
             ct.ThrowIfCancellationRequested();
             if (page.ClipPx.IsEmpty) continue;
 
-            var image = await RenderPlacedPageAsync(page, ct).ConfigureAwait(false);
-            if (image == null) continue;
-
-            Blit(image, page, buffer, stride, composed.WidthPx, composed.HeightPx);
+            await RenderPlacedPageAsync(page, sheet, ct).ConfigureAwait(false);
         }
 
+        ct.ThrowIfCancellationRequested();
         // Метки рисуются ПОСЛЕ содержимого: линия реза, попавшая под страницу,
         // бесполезна — по ней нечего резать.
         DrawMarks(composed, buffer, stride);
@@ -58,7 +57,7 @@ public sealed class PrintPlanRenderer
         if (drawGuides)
             DrawGuides(composed, buffer, stride);
 
-        return new RenderedPageImage(composed.WidthPx, composed.HeightPx, stride, buffer);
+        return sheet;
     }
 
     /// <summary>
@@ -177,64 +176,74 @@ public sealed class PrintPlanRenderer
         }
     }
 
-    /// <summary>
-    /// Растр одной размещённой страницы. Для плаката берётся кусок страницы,
-    /// поэтому рендерится вся страница в увеличенном масштабе, а нужный кусок
-    /// вырезается: сдвига «отрендерить сразу область» у движка нет.
-    /// </summary>
-    private async Task<RenderedPageImage?> RenderPlacedPageAsync(ComposedPagePx page, CancellationToken ct)
+    private async Task RenderPlacedPageAsync(ComposedPagePx page, RenderedPageImage sheet, CancellationToken ct)
     {
         var placed = page.Source;
         var logicalIndex = placed.SourcePageIndex;
         if (logicalIndex < 0 || logicalIndex >= _document.Session.Model.Pages.Count)
-            return null;
+            return;
 
+        var target = page.TargetPx;
+        var clip = page.ClipPx;
+        var left = Math.Max(0, Math.Max(clip.X, target.X));
+        var top = Math.Max(0, Math.Max(clip.Y, target.Y));
+        var right = Math.Min(sheet.PixelWidth, Math.Min(clip.Right, target.Right));
+        var bottom = Math.Min(sheet.PixelHeight, Math.Min(clip.Bottom, target.Bottom));
+        if (right <= left || bottom <= top) return;
+
+        var model = _document.Session.Model.Pages[logicalIndex];
+        var handle = _document.Handles[model.SourceId];
         var (full, src) = Rotated(logicalIndex, placed);
-
-        var takesWholePage =
-            src.XPt <= 0.01 && src.YPt <= 0.01 &&
-            src.WidthPt >= full.WidthPt - 0.01 &&
-            src.HeightPt >= full.HeightPt - 0.01;
-
-        if (takesWholePage)
+        var width = page.RenderWidthPx;
+        var height = page.RenderHeightPx;
+        var sourceX = left - target.X;
+        var sourceY = top - target.Y;
+        if (src.XPt > 0.01 || src.YPt > 0.01 ||
+            src.WidthPt < full.WidthPt - 0.01 || src.HeightPt < full.HeightPt - 0.01)
         {
-            return await RenderWholeAsync(logicalIndex, placed,
-                page.RenderWidthPx, page.RenderHeightPx, ct).ConfigureAwait(false);
+            // Для плаката размеры полной страницы задают только масштаб.
+            // Память MuPDF ограничена пересечением фрагмента с листом.
+            var sx = width / Math.Max(1.0, src.WidthPt);
+            var sy = height / Math.Max(1.0, src.HeightPt);
+            width = Math.Max(1, checked((int)Math.Round(full.WidthPt * sx)));
+            height = Math.Max(1, checked((int)Math.Round(full.HeightPt * sy)));
+            if (handle is not IPrintRegionRenderer && Math.Max(width, height) > 12000)
+            {
+                var reduce = 12000.0 / Math.Max(width, height);
+                width = Math.Max(1, (int)Math.Round(width * reduce));
+                height = Math.Max(1, (int)Math.Round(height * reduce));
+                sx *= reduce;
+                sy *= reduce;
+            }
+            sourceX += checked((int)Math.Round(src.XPt * sx));
+            sourceY += checked((int)Math.Round(src.YPt * sy));
         }
 
-        // Кусок страницы: масштаб тот же, что у целого листа, поэтому полный
-        // растр во столько же раз больше, во сколько страница больше куска.
-        var scaleX = page.RenderWidthPx / Math.Max(1.0, src.WidthPt);
-        var scaleY = page.RenderHeightPx / Math.Max(1.0, src.HeightPt);
-        var fullWidthPx = (int)Math.Round(full.WidthPt * scaleX);
-        var fullHeightPx = (int)Math.Round(full.HeightPt * scaleY);
+        if (sourceX < 0) { left -= sourceX; sourceX = 0; }
+        if (sourceY < 0) { top -= sourceY; sourceY = 0; }
+        var w = Math.Min(right - left, width - sourceX);
+        var h = Math.Min(bottom - top, height - sourceY);
+        if (w <= 0 || h <= 0) return;
 
-        // Предохранитель от гигантских промежуточных растров у плаката.
-        const int MaxIntermediateSide = 12000;
-        if (fullWidthPx > MaxIntermediateSide || fullHeightPx > MaxIntermediateSide)
+        var rotation = model.RotationOffset + QuarterTurns(placed);
+        var options = ContentOptionsOf(placed);
+        if (handle is IPrintRegionRenderer renderer)
         {
-            var reduce = (double)MaxIntermediateSide / Math.Max(fullWidthPx, fullHeightPx);
-            fullWidthPx = (int)Math.Round(fullWidthPx * reduce);
-            fullHeightPx = (int)Math.Round(fullHeightPx * reduce);
-            scaleX *= reduce;
-            scaleY *= reduce;
+            var region = new PrintRasterRegion(sourceX, sourceY, w, h, sheet, left, top);
+            await renderer.RenderPrintRegionAsync(model.SourcePageIndex, width, height, rotation,
+                options, region, ct).ConfigureAwait(false);
+            return;
         }
 
-        var whole = await RenderWholeAsync(logicalIndex, placed,
-            Math.Max(1, fullWidthPx), Math.Max(1, fullHeightPx), ct).ConfigureAwait(false);
-        if (whole == null) return null;
-
-        return Crop(whole,
-            (int)Math.Round(src.XPt * scaleX),
-            (int)Math.Round(src.YPt * scaleY),
-            page.RenderWidthPx, page.RenderHeightPx);
-    }
-
-    private Task<RenderedPageImage> RenderWholeAsync(
-        int logicalIndex, PlacedPage placed, int widthPx, int heightPx, CancellationToken ct)
-    {
-        return _document.RenderLogicalPageForPrintAsync(
-            logicalIndex, widthPx, heightPx, QuarterTurns(placed), ContentOptionsOf(placed), ct);
+        // Для остальных движков достаточно одной копии из целого растра.
+        var image = await handle.RenderPageForPrintAsync(model.SourcePageIndex, width, height,
+            rotation, options, ct).ConfigureAwait(false);
+        w = Math.Min(w, image.PixelWidth - sourceX);
+        h = Math.Min(h, image.PixelHeight - sourceY);
+        if (w <= 0) return;
+        for (var row = 0; row < h; row++)
+            Buffer.BlockCopy(image.Bgra, (sourceY + row) * image.Stride + sourceX * 4,
+                sheet.Bgra, (top + row) * sheet.Stride + left * 4, w * 4);
     }
 
     /// <summary>
@@ -417,63 +426,5 @@ public sealed class PrintPlanRenderer
             // пометил как экранное; по умолчанию соблюдается флаг Print.
             OnlyPrintableAnnotations: placed.Annotations != AnnotationPolicy.AllVisibleAnnotations,
             IncludeFormFields: placed.Forms == FormPolicy.WithValues);
-    }
-
-    private static RenderedPageImage Crop(RenderedPageImage source, int x, int y, int width, int height)
-    {
-        var stride = width * 4;
-        var buffer = new byte[stride * height];
-        Array.Fill(buffer, (byte)0xFF);
-
-        for (var row = 0; row < height; row++)
-        {
-            var sourceRow = y + row;
-            if (sourceRow < 0 || sourceRow >= source.PixelHeight) continue;
-
-            var copyX = Math.Max(0, x);
-            var copyWidth = Math.Min(width - (copyX - x), source.PixelWidth - copyX);
-            if (copyWidth <= 0) continue;
-
-            Buffer.BlockCopy(
-                source.Bgra, sourceRow * source.Stride + copyX * 4,
-                buffer, row * stride + (copyX - x) * 4,
-                copyWidth * 4);
-        }
-        return new RenderedPageImage(width, height, stride, buffer);
-    }
-
-    /// <summary>
-    /// Переносит растр страницы на лист с обрезкой по ClipPx. Обрезка делается
-    /// здесь, а не рендером меньшего размера: иначе обрезанная страница
-    /// печаталась бы сжатой, а не подрезанной, — а это разные вещи.
-    /// </summary>
-    private static void Blit(
-        RenderedPageImage image, ComposedPagePx page,
-        byte[] sheet, int sheetStride, int sheetWidth, int sheetHeight)
-    {
-        var clip = page.ClipPx;
-        var target = page.TargetPx;
-
-        var left = Math.Max(0, Math.Max(clip.X, target.X));
-        var top = Math.Max(0, Math.Max(clip.Y, target.Y));
-        var right = Math.Min(sheetWidth, Math.Min(clip.Right, target.Right));
-        var bottom = Math.Min(sheetHeight, Math.Min(clip.Bottom, target.Bottom));
-        if (right <= left || bottom <= top) return;
-
-        for (var y = top; y < bottom; y++)
-        {
-            var sourceY = y - target.Y;
-            if (sourceY < 0 || sourceY >= image.PixelHeight) continue;
-
-            var sourceX = left - target.X;
-            if (sourceX < 0) continue;
-            var width = Math.Min(right - left, image.PixelWidth - sourceX);
-            if (width <= 0) continue;
-
-            Buffer.BlockCopy(
-                image.Bgra, sourceY * image.Stride + sourceX * 4,
-                sheet, y * sheetStride + left * 4,
-                width * 4);
-        }
     }
 }

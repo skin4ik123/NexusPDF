@@ -264,6 +264,51 @@ public sealed class PrintOutputTests : IAsyncLifetime
         }
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task PrintRegionMatchesCroppedPageAndPreservesMargins(int rotation)
+    {
+        var path = Path.Combine(_dir, $"tile{rotation}.pdf");
+        File.WriteAllBytes(path, PdfFixture.Build(new PdfFixture.PageSpec(300, 400,
+            RawContent: "0 0 1 rg 10 21 256 302 re f 1 0 0 rg 25 25 170 202 re f " +
+                        "0.7 w 0.1 0.8 0 RG 75 0 m 75 400 l S")));
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
+        var renderer = Assert.IsAssignableFrom<IPrintRegionRenderer>(doc);
+        var full = await doc.RenderPageForPrintAsync(0, 619, 803, rotation,
+            PrintContentOptions.DocumentOnly, CancellationToken.None);
+        var sheet = new RenderedPageImage(501, 583, 2020, new byte[583 * 2020]);
+        Array.Fill(sheet.Bgra, (byte)77);
+        var expected = (byte[])sheet.Bgra.Clone();
+        var area = new PrintRasterRegion(73, 105, 460, 536, sheet, 18, 29);
+        for (var y = 0; y < area.Height; y++)
+            Buffer.BlockCopy(full.Bgra, (105 + y) * full.Stride + 73 * 4,
+                expected, (29 + y) * sheet.Stride + 18 * 4, 460 * 4);
+
+        await renderer.RenderPrintRegionAsync(0, 619, 803, rotation,
+            PrintContentOptions.DocumentOnly, area, CancellationToken.None);
+        Assert.True(expected.AsSpan().SequenceEqual(sheet.Bgra));
+        await Assert.ThrowsAsync<ArgumentException>(() => renderer.RenderPrintRegionAsync(0,
+            619, 803, rotation, PrintContentOptions.DocumentOnly, area with { Left = 500 }, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task LargePosterRendersOnlyTheRequestedRegion()
+    {
+        var path = Path.Combine(_dir, "poster-region.pdf");
+        File.WriteAllBytes(path, PdfFixture.Build(new PdfFixture.PageSpec(300, 400,
+            RawContent: "1 0 0 rg 0 0 300 400 re f")));
+        await using var doc = await _engine.OpenAsync(path, null, CancellationToken.None);
+        var renderer = Assert.IsAssignableFrom<IPrintRegionRenderer>(doc);
+        var sheet = new RenderedPageImage(180, 140, 720, new byte[720 * 140]);
+        var region = new PrintRasterRegion(14005, 17009, 180, 140, sheet, 0, 0);
+        await renderer.RenderPrintRegionAsync(0, 15000, 20000, 0, PrintContentOptions.DocumentOnly,
+            region, CancellationToken.None);
+        Assert.True(sheet.Bgra[0] == 0 && sheet.Bgra[2] == 255 && sheet.Bgra[^2] == 255);
+    }
+
     [Fact]
     public async Task Rendered_Sheet_Has_White_Margins_And_Ink_Inside()
     {

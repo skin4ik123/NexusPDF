@@ -1,3 +1,6 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+
 namespace NexusPdf.Printing;
 
 /// <summary>
@@ -41,10 +44,28 @@ public static class ColorConversion
     /// <summary>Яркость по стандартным весам восприятия — та же формула, что у растров страниц.</summary>
     public static void ToGrayscale(byte[] bgra)
     {
-        for (long i = 0; i + 3 < bgra.LongLength; i += 4)
+        var pixels = MemoryMarshal.Cast<byte, uint>(bgra.AsSpan());
+        var i = 0;
+        if (BitConverter.IsLittleEndian && Vector256.IsHardwareAccelerated)
         {
-            var luma = (byte)((bgra[i + 2] * 299 + bgra[i + 1] * 587 + bgra[i] * 114) / 1000);
-            bgra[i] = bgra[i + 1] = bgra[i + 2] = luma;
+            // Все суммы <= 255000 представимы точно. Шаг 1/1000 больше
+            // погрешности float во всём диапазоне, усечение совпадает с /1000.
+            var mask = Vector256.Create(255u);
+            var alpha = Vector256.Create(0xff000000u);
+            ref var first = ref MemoryMarshal.GetReference(pixels);
+            for (; i <= pixels.Length - Vector256<uint>.Count; i += Vector256<uint>.Count)
+            {
+                var v = Vector256.LoadUnsafe(ref first, (nuint)i);
+                var sum = (v & mask) * 114u + ((v >> 8) & mask) * 587u + ((v >> 16) & mask) * 299u;
+                var gray = Vector256.ConvertToInt32(Vector256.ConvertToSingle(sum.AsInt32()) / 1000f).AsUInt32();
+                ((v & alpha) | gray * 0x010101u).StoreUnsafe(ref first, (nuint)i);
+            }
+        }
+        for (; i < pixels.Length; i++)
+        {
+            var o = i * 4;
+            var luma = (byte)((bgra[o + 2] * 299 + bgra[o + 1] * 587 + bgra[o] * 114) / 1000);
+            bgra[o] = bgra[o + 1] = bgra[o + 2] = luma;
         }
     }
 
@@ -67,33 +88,28 @@ public static class ColorConversion
         var height = (int)(bgra.LongLength / 4 / width);
         if (height <= 0) return;
 
-        // Ошибка копится в отдельном буфере с запасом по краям, чтобы не
-        // проверять границы в самом горячем цикле.
-        var current = new double[width + 2];
-        var next = new double[width + 2];
-
+        // Позицию x уже прочитали на предыдущем шаге. В неё можно
+        // записать сумму для следующей строки. Две незавершённые суммы
+        // храним отдельно, сохраняя исходный порядок сложения ошибок.
+        var errors = new double[width + 1];
         for (var y = 0; y < height; y++)
         {
-            Array.Clear(next);
+            var row = bgra.AsSpan(y * width * 4, width * 4);
+            double carry = 0, left = 0, middle = 0;
             for (var x = 0; x < width; x++)
             {
-                var o = ((long)y * width + x) * 4;
-                var luma = (bgra[o + 2] * 299 + bgra[o + 1] * 587 + bgra[o] * 114) / 1000.0;
-                var value = luma + current[x + 1];
-                var black = value < MonochromeThreshold;
-                var output = black ? 0.0 : 255.0;
+                var o = x * 4;
+                var luma = (row[o + 2] * 299 + row[o + 1] * 587 + row[o] * 114) / 1000.0;
+                var value = luma + (errors[x + 1] + carry);
+                var output = Convert.ToInt32(value >= MonochromeThreshold) * 255;
                 var error = value - output;
-
-                var v = (byte)output;
-                bgra[o] = bgra[o + 1] = bgra[o + 2] = v;
-
-                // 7/16 вправо, 3/16 влево-вниз, 5/16 вниз, 1/16 вправо-вниз.
-                current[x + 2] += error * 7 / 16;
-                next[x] += error * 3 / 16;
-                next[x + 1] += error * 5 / 16;
-                next[x + 2] += error * 1 / 16;
+                row[o] = row[o + 1] = row[o + 2] = (byte)output;
+                carry = error * (7.0 / 16);
+                errors[x] = left + error * (3.0 / 16);
+                left = middle + error * (5.0 / 16);
+                middle = error * (1.0 / 16);
             }
-            (current, next) = (next, current);
+            errors[width] = left;
         }
     }
 

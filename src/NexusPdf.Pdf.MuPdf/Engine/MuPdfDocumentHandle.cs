@@ -13,7 +13,7 @@ namespace NexusPdf.Pdf.MuPdf.Engine;
 /// добавочным поворотом) и «координаты страницы PDF» (пространство
 /// пользователя без поворота, начало в левом нижнем углу).
 /// </summary>
-internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
+internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle, IPrintRegionRenderer
 {
     private readonly MuPdfRenderEngine _engine;
     private readonly MuPdfThread _thread;
@@ -120,6 +120,13 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
         PrintContentOptions options, CancellationToken ct) =>
         Run(() => Render(pageIndex, pixelWidth, pixelHeight, extraQuarterTurns, ForPrint(options)), ct);
 
+    public Task RenderPrintRegionAsync(int pageIndex, int pageWidth, int pageHeight, int extraQuarterTurns,
+        PrintContentOptions options, PrintRasterRegion region, CancellationToken ct)
+    {
+        region.Validate(pageWidth, pageHeight);
+        return Run(() => Render(pageIndex, pageWidth, pageHeight, extraQuarterTurns, ForPrint(options), region), ct);
+    }
+
     public Task<VectorDrawing> RecordPageForPrintAsync(
         int pageIndex, int extraQuarterTurns, PrintContentOptions options,
         VectorMatrix toSheet, double dpi, CancellationToken ct) =>
@@ -203,14 +210,15 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
     private const int AnnotFlagPrint = 1 << 2;
     private const int AnnotFlagNoView = 1 << 5;
 
-    private RenderedPageImage Render(int pageIndex, int width, int height, int extraQuarterTurns, RenderContent content)
+    private RenderedPageImage Render(int pageIndex, int width, int height, int extraQuarterTurns, RenderContent content,
+        PrintRasterRegion? region = null)
     {
         if (width < 1 || height < 1)
             throw new ArgumentOutOfRangeException(nameof(width), "Размер растра должен быть положительным.");
         using var page = LoadPage(pageIndex);
         if (content.FormFields)
             PrepareFormsForRender(page);
-        return RenderPage(page, width, height, extraQuarterTurns, content, hiddenAnnotations: null);
+        return RenderPage(page, width, height, extraQuarterTurns, content, hiddenAnnotations: null, region: region);
     }
 
     /// <summary>
@@ -222,14 +230,22 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
     private const float ScreenMinLineWidthPx = 1.0f;
 
     internal RenderedPageImage RenderPage(MuPdfPage page, int width, int height, int extraQuarterTurns,
-        RenderContent content, ISet<int>? hiddenAnnotations, bool transparent = false, MuPdfPage? over = null)
+        RenderContent content, ISet<int>? hiddenAnnotations, bool transparent = false, MuPdfPage? over = null,
+        PrintRasterRegion? region = null)
     {
         var quarters = ((extraQuarterTurns % 4) + 4) % 4;
         var (displayedW, displayedH) = quarters % 2 == 0 ? (page.Width, page.Height) : (page.Height, page.Width);
         var ctm = Affine.PageToDisplayed(quarters, page.Width, page.Height)
             .Then(Affine.Scale(width / displayedW, height / displayedH));
 
-        using var pixmap = new FzPixmap(mupdf.mupdf.fz_device_bgr(), width, height, new FzSeparations(), 1);
+        // Начало pixmap в системе координат целой страницы. CTM остаётся
+        // прежней, поэтому шрифты и штрихи на соседних листах совпадают.
+        using var bbox = region == null ? null : new FzIrect(region.SourceX, region.SourceY,
+            region.SourceX + region.Width, region.SourceY + region.Height);
+        using var separations = new FzSeparations();
+        using var pixmap = bbox == null
+            ? new FzPixmap(mupdf.mupdf.fz_device_bgr(), width, height, separations, 1)
+            : new FzPixmap(mupdf.mupdf.fz_device_bgr(), bbox, separations, 1);
         if (transparent)
             pixmap.fz_clear_pixmap();
         else
@@ -258,7 +274,7 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
             thin?.ThrowIfFailed();
         }
         DrawFormDecorations(page, pixmap, ctm, content);
-        var image = ToImage(pixmap, width, height);
+        var image = ToImage(pixmap, width, height, region);
         if (transparent)
             Unpremultiply(image.Bgra);
         return image;
@@ -399,22 +415,23 @@ internal sealed partial class MuPdfDocumentHandle : IPdfDocumentHandle
         }
     }
 
-    private static RenderedPageImage ToImage(FzPixmap pixmap, int width, int height)
+    private static RenderedPageImage ToImage(FzPixmap pixmap, int width, int height,
+        PrintRasterRegion? region = null)
     {
-        var stride = width * 4;
-        var pixels = new byte[stride * height];
+        var rowBytes = checked((region?.Width ?? width) * 4);
+        var rows = region?.Height ?? height;
+        var image = region?.Sheet ?? new RenderedPageImage(width, height, rowBytes,
+            GC.AllocateUninitializedArray<byte>(checked(rowBytes * height)));
+        var start = region == null ? 0 : region.Top * image.Stride + region.Left * 4;
         var source = (IntPtr)pixmap.fz_pixmap_samples_int();
-        var sourceStride = pixmap.fz_pixmap_stride();
-        if (sourceStride == stride)
-        {
-            Marshal.Copy(source, pixels, 0, pixels.Length);
-        }
+        var stride = pixmap.fz_pixmap_stride();
+        if (stride == rowBytes && image.Stride == rowBytes)
+            Marshal.Copy(source, image.Bgra, start, checked(rowBytes * rows));
         else
-        {
-            for (var y = 0; y < height; y++)
-                Marshal.Copy(source + y * sourceStride, pixels, y * stride, stride);
-        }
-        return new RenderedPageImage(width, height, stride, pixels);
+            for (var y = 0; y < rows; y++)
+                Marshal.Copy(source + checked(y * stride), image.Bgra, start + y * image.Stride, rowBytes);
+        GC.KeepAlive(pixmap);
+        return image;
     }
 
     // ----- сведения о документе -----

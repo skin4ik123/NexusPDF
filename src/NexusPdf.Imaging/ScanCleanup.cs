@@ -97,8 +97,11 @@ public static class ScanCleanup
             while (stack.Count > 0)
             {
                 var index = stack.Pop();
-                component.Add(index);
-                if (component.Count > maxSpeckleArea)
+                if (!tooBig && component.Count < maxSpeckleArea)
+                {
+                    component.Add(index);
+                }
+                else if (!tooBig)
                 {
                     // Пятно уже крупнее мусора — дальше обходить незачем, но
                     // разметить его надо целиком, иначе соседние клетки снова
