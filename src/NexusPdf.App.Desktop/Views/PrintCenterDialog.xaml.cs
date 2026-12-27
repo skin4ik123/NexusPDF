@@ -31,6 +31,14 @@ public partial class PrintCenterDialog : Window
         _model = new PrintCenterViewModel(document, services, preselectedPages);
         DataContext = _model;
         _model.PropertyChanged += OnModelPropertyChanged;
+        SizeChanged += (_, args) =>
+        {
+            if (!args.HeightChanged) return;
+            bool compact = args.NewSize.Height < 620;
+            PreviewNotes.MaxHeight = compact ? 70 : 116;
+            SheetSurface.Margin = new Thickness(compact ? 8 : 18);
+            SizePreview();
+        };
         // Принтеры опрашиваются ПОСЛЕ показа окна: человек сразу видит
         // предпросмотр, а список и возможности приходят фоном.
         Loaded += async (_, _) => await _model.InitializeAsync();
@@ -75,7 +83,7 @@ public partial class PrintCenterDialog : Window
 
     private void SizePreview()
     {
-        const double sheetMargins = 18 * 2;
+        double sheetMargins = SheetSurface.Margin.Left + SheetSurface.Margin.Right;
         var width = (PreviewArea.ActualWidth - sheetMargins) * ZoomSteps[_zoomIndex];
         var height = (PreviewArea.ActualHeight - sheetMargins) * ZoomSteps[_zoomIndex];
         if (width < 1 || height < 1) return;
@@ -89,7 +97,11 @@ public partial class PrintCenterDialog : Window
             HardMarginBand.BorderThickness = _model.HardMarginGuide(SheetSurface.Width, SheetSurface.Height);
         }
         var dpi = VisualTreeHelper.GetDpi(this);
-        _model.SetPreviewArea(width * dpi.DpiScaleX, height * dpi.DpiScaleY);
+        // Give small text enough samples at fit-to-sheet. Stop oversampling
+        // at one megapixel and keep zoomed or high-DPI previews at native size.
+        double w = width * dpi.DpiScaleX, h = height * dpi.DpiScaleY;
+        double oversample = Math.Clamp(Math.Sqrt(1_000_000 / (w * h)), 1, 1.5);
+        _model.SetPreviewArea(w * oversample, h * oversample);
     }
 
     private void OnPageBoxFocus(object sender, KeyboardFocusChangedEventArgs e) => CurrentPageBox.SelectAll();

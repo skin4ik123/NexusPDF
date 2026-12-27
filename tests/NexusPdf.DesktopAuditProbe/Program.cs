@@ -85,8 +85,10 @@ internal static partial class Program
         // Observe the first presented page, not intermediate values during measure.
         double? firstWidth = null;
         bool separatePreview = false;
+        int frames = 0;
         void CheckFrame(object? sender, EventArgs args)
         {
+            frames++;
             if (firstWidth != null) return;
             if (_main.ViewModel.IsOpeningFiles)
             {
@@ -107,6 +109,13 @@ internal static partial class Program
         {
             await _main.ViewModel.OpenFilesAsync(new[] { target });
             _document = _main.ViewModel.ActiveDocument ?? throw new Exception("Fixture did not open");
+            if (_verify)
+            {
+                var started = System.Diagnostics.Stopwatch.StartNew();
+                while (firstWidth == null && started.Elapsed < TimeSpan.FromSeconds(20))
+                    await Task.Delay(50);
+                await _main.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            }
             await Task.Delay(800);
         }
         finally
@@ -119,7 +128,7 @@ internal static partial class Program
         var fitted = ZoomFitting.ByWidth(_document.ViewportWidth, page.SizePt.WidthPoints, 24);
         Require(_document.ViewportWidth > 50 && Math.Abs(_document.Zoom - fitted) < 0.0001 &&
                 firstWidth.HasValue && Math.Abs(firstWidth.Value - page.WidthDiu) <= 1,
-            $"First reader frame keeps its fitted page width ({firstWidth:F1} to {page.WidthDiu:F1} DIP)");
+            $"First reader frame keeps its fitted page width ({firstWidth:F1} to {page.WidthDiu:F1} DIP, {frames} frames, viewport {_document.ViewportWidth:F1}, zoom {_document.Zoom:F4}, fit {fitted:F4})");
     }
 
     private static async Task AuditAsync(bool printOnly, bool workspaceOnly)
@@ -547,6 +556,10 @@ internal static partial class Program
         Require(FitsWindow(window, totals) && FitsWindow(window, print) &&
                 Descendants(totals).OfType<TextBlock>().Any(t => t.Text == "6" && t.ActualWidth >= 8),
             name + " keeps the total number of sheets visible in a compact window");
+        var filters = (UniformGrid)window.FindName("PageFilters");
+        Require(filters.Children.OfType<RadioButton>().All(b => b.ActualWidth >= 56) &&
+                ((FrameworkElement)window.FindName("PreviewArea")).ActualHeight >= 104,
+            name + " separates parity options and leaves room for the compact preview");
         Capture(window, name + "-compact");
         window.Width = oldSize.Width;
         window.Height = oldSize.Height;

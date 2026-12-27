@@ -237,7 +237,7 @@
                 <WrapPanel Margin="0,6,0,0">
                   <Border Background="{DynamicResource InputBg}" BorderBrush="{DynamicResource PanelBorder}"
                           CornerRadius="5" BorderThickness="1" ToolTip="{l:Loc PrintParity}">
-                    <UniformGrid Rows="1" Columns="3" Height="28" AutomationProperties.Name="{l:Loc PrintParity}">
+                    <UniformGrid x:Name="PageFilters" Rows="1" Columns="3" MinWidth="180" Height="28" AutomationProperties.Name="{l:Loc PrintParity}">
                       <RadioButton GroupName="FilterPages" Style="{StaticResource PanelTab}" Content="{l:Loc PrintFilterAll}"
                                    IsChecked="{Binding Parity, Converter={StaticResource EnumToBool}, ConverterParameter=All}"/>
                       <RadioButton GroupName="FilterPages" Style="{StaticResource PanelTab}" Content="{l:Loc PrintFilterOdd}"
@@ -542,7 +542,7 @@
 
         <views:SheetNavigator Grid.Row="2"/>
         <!-- Даже при закрытых дополнительных настройках видна причина блокировки. -->
-        <ScrollViewer Grid.Row="3" MaxHeight="116" VerticalScrollBarVisibility="Auto" Background="{DynamicResource PanelBg}">
+        <ScrollViewer x:Name="PreviewNotes" Grid.Row="3" MaxHeight="116" VerticalScrollBarVisibility="Auto" Background="{DynamicResource PanelBg}">
           <StackPanel>
             <Border Padding="12,8" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource PanelBorder}"
                     Visibility="{Binding MarginPreviewNote, Converter={StaticResource StringToVis}}">
