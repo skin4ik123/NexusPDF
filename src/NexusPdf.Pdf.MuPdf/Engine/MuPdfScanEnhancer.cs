@@ -70,7 +70,8 @@ internal static class MuPdfScanEnhancer
             }
 
             byte[]? content = null;
-            if (options.Despeckle || options.LevelBackground || options.TrimDarkEdges)
+            if (options.Despeckle || options.LevelBackground || options.TrimDarkEdges ||
+                options.Contrast > 0 || options.Sharpness > 0)
             {
                 var (cleaned, removed, edges, edited) = CleanPageImages(doc, pageObj, options, ct);
                 imagesCleaned += cleaned;
@@ -249,6 +250,8 @@ internal static class MuPdfScanEnhancer
                 speckles += removed;
                 changed |= removed > 0;
             }
+
+            changed |= ScanDetail.Apply(bgra, w, h, options.Contrast, options.Sharpness, ct);
 
             // Пропущенное фото или уже чистая страница сохраняют свой сжатый
             // поток: запись тех же пикселей заново только раздула бы файл.

@@ -3,14 +3,14 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:l="clr-namespace:NexusPdf.App.Desktop.Localization"
         Title="{l:Loc SigTitle}"
-        Width="480" SizeToContent="Height" ResizeMode="NoResize"
+        Width="574" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource PanelBg}">
   <StackPanel Margin="20">
     <TextBlock Text="{l:Loc SigIntro}" Foreground="{DynamicResource TextSecondary}" FontSize="12"
                TextWrapping="Wrap"/>
 
-    <ListBox x:Name="SigList" Height="170" Margin="0,10,0,0"
+    <ListBox x:Name="SigList" Height="210" Margin="0,10,0,0"
              Background="{DynamicResource ViewerBg}" BorderThickness="0"
              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
              SelectionChanged="OnSelectionChanged">
@@ -36,19 +36,14 @@
                FontSize="12" Margin="0,6,0,0" Visibility="Collapsed" TextWrapping="Wrap"/>
 
     <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+      <Button Style="{StaticResource SecondaryButton}" Content="{l:Loc IxDraw}" Click="Draw" Margin="0,0,12,0"/>
       <Button Content="{l:Loc SigAdd}" Style="{StaticResource LinkButton}" Click="OnAdd"/>
       <Button x:Name="DeleteButton" Content="{l:Loc SigDelete}" Style="{StaticResource LinkButton}"
               Margin="8,0,0,0" IsEnabled="False" Click="OnDelete"/>
     </StackPanel>
 
-    <TextBlock Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,10,0,0">
-      <Run Text="{l:Loc ImgWidthPercent}"/> <Run Text="{Binding Value, ElementName=WidthSlider, StringFormat={}{0:0}%}"/>
-    </TextBlock>
-    <Slider x:Name="WidthSlider" AutomationProperties.Name="{l:Loc ImgWidthPercent}" Minimum="5" Maximum="80" Value="25" TickFrequency="5"
-            IsSnapToTickEnabled="True"/>
-
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-      <Button x:Name="InsertButton" Content="{l:Loc SigInsert}" Style="{StaticResource PrimaryButton}"
+      <Button x:Name="InsertButton" Content="{l:Loc IxConfigure}" Style="{StaticResource PrimaryButton}"
               MinWidth="140" IsDefault="True" IsEnabled="False" Click="OnInsert"/>
       <Button Content="{l:Loc Cancel}" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" IsCancel="True"/>
     </StackPanel>

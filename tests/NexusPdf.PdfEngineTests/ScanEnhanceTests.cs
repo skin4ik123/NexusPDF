@@ -16,6 +16,32 @@ public sealed class ScanEnhanceTests : IAsyncLifetime
     public Task InitializeAsync() => Task.CompletedTask;
     public async Task DisposeAsync() => await _engine.DisposeAsync();
 
+    [Fact]
+    public async Task Clarity_only_changes_the_requested_scan()
+    {
+        var dir = NewDir();
+        var src = Path.Combine(dir, "faint.pdf");
+        var target = Path.Combine(dir, "clear.pdf");
+        var scan = ScanPage(0);
+        for (int i = 0; i < scan.Bgra.Length; i += 4)
+        {
+            byte gray = scan.Bgra[i] < 128 ? (byte)110 : (byte)218;
+            scan.Bgra[i] = scan.Bgra[i+1] = scan.Bgra[i+2] = gray;
+        }
+        await _engine.CreateImageDocumentAsync(new[] { scan, scan }, src, default);
+        var result = await _engine.EnhanceScansAsync(src, null, target,
+            new ScanEnhanceOptions(false, false, Pages: new[] { 1 }, Contrast: 50, Sharpness: 45), null, default);
+        Assert.Equal(1, result.PagesProcessed);
+        Assert.Equal(1, result.ImagesCleaned);
+        await using var before = await _engine.OpenAsync(src, null, default);
+        await using var after = await _engine.OpenAsync(target, null, default);
+        var a = await before.RenderPageAsync(0, 250, 350, 0, default);
+        var b = await after.RenderPageAsync(0, 250, 350, 0, default);
+        var c = await after.RenderPageAsync(1, 250, 350, 0, default);
+        Assert.Equal(a.Bgra, b.Bgra);
+        Assert.True(c.Bgra[0] > b.Bgra[0]);
+    }
+
     private static string NewDir()
     {
         var dir = Path.Combine(Path.GetTempPath(), "NexusPdfTests", Guid.NewGuid().ToString("N"));

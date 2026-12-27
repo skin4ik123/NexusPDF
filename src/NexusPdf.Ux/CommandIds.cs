@@ -139,6 +139,9 @@ public static class CommandIds
     /// структура файла. Раньше это были три команды с тремя «сохранить как»;
     /// теперь один заход, и результат применяется к открытому документу.
     /// </summary>
+    public const string ImproveScans = "convert.improve-scans";
+    public const string CaptureRegion = "convert.capture-region";
+    public const string ReadingMarks = "document.reading-marks";
     public const string OptimizeDocument = "convert.optimize-document";
     public const string Workspace = "convert.workspace";
     public const string BatchProcess = "convert.batch";

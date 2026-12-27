@@ -335,6 +335,9 @@ internal static partial class Program
     {
         var model = (PrintCenterViewModel)window.DataContext;
         var copies = (TextBox)window.FindName("CopiesBox");
+        var profile = (ComboBox)window.FindName("CopyProfile");
+        Require(copies.FontSize == profile.FontSize && copies.FontWeight == FontWeights.Normal,
+            "Copies use the standard field size and regular weight");
         var up = (RepeatButton)window.FindName("IncreaseCopies");
         var down = (RepeatButton)window.FindName("DecreaseCopies");
         var print = (Button)window.FindName("PrintButton");

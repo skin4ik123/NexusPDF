@@ -410,6 +410,12 @@ public static class AppCommands
         };
 
         // ---------- Преобразование ----------
+        yield return Tool(CommandIds.ImproveScans, "IxImprove", Icons.PaintImage,
+            new[] { "контраст", "качество", "резкость", "улучшить скан", "sharpen", "contrast" });
+        yield return Tool(CommandIds.CaptureRegion, "IxCapture", Icons.ExportImages,
+            new[] { "фрагмент", "скриншот", "выделение", "область", "распознать", "snapshot", "ocr", "png" });
+        yield return Tool(CommandIds.ReadingMarks, "IxMarks", Icons.Bookmark,
+            new[] { "мои закладки", "личные", "запомнить", "bookmarks", "reading" });
         yield return Tool(CommandIds.OptimizeDocument, "OptimizeDocMenu", Icons.Optimize,
             new[] { "оптимизировать", "сжать", "уменьшить размер", "compress", "линеаризовать",
                     "быстрый просмотр в сети", "оптимизировать картинки",

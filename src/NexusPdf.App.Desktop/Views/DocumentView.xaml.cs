@@ -1408,28 +1408,33 @@ public partial class DocumentView : UserControl
     private void OnPagesRebuilding(object? sender, EventArgs e)
     {
         _vm?.CommitTextBlock();
-        _organizeOffsetBeforeRebuild = FindDescendant<ScrollViewer>(OrganizeList)?.VerticalOffset ?? -1;
+        // A hidden organizer has no position to restore. In particular its
+        // zero offset must not override a jump made just after switching modes.
+        _organizeOffsetBeforeRebuild = OrganizeList.IsVisible
+            ? FindDescendant<ScrollViewer>(OrganizeList)?.VerticalOffset ?? -1 : -1;
         _readingOffsetBeforeRebuild = _scroller?.VerticalOffset ?? -1;
         _organizeHadFocus = OrganizeList.IsKeyboardFocusWithin;
     }
 
     private void OnPagesRebuilt(object? sender, EventArgs e)
     {
+        var document = _vm;
         var organizeOffset = _organizeOffsetBeforeRebuild;
         var readingOffset = _readingOffsetBeforeRebuild;
         var hadFocus = _organizeHadFocus;
         var scrollsBefore = _explicitScrolls;
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
         {
-            if (_vm == null) return;
-            if (organizeOffset >= 0 && FindDescendant<ScrollViewer>(OrganizeList) is { } organizeScroller &&
+            if (_vm == null || _vm != document) return;
+            if (organizeOffset >= 0 && scrollsBefore == _explicitScrolls && OrganizeList.IsVisible &&
+                FindDescendant<ScrollViewer>(OrganizeList) is { } organizeScroller &&
                 Math.Abs(organizeScroller.VerticalOffset - organizeOffset) > 0.5)
                 organizeScroller.ScrollToVerticalOffset(organizeOffset);
             // Команда, которая сама перевела к странице, важнее прежнего места.
             if (scrollsBefore == _explicitScrolls && readingOffset >= 0 && _scroller != null &&
                 Math.Abs(_scroller.VerticalOffset - readingOffset) > 0.5)
                 _scroller.ScrollToVerticalOffset(readingOffset);
-            if (hadFocus && _vm.IsOrganizeMode)
+            if (hadFocus && scrollsBefore == _explicitScrolls && _vm.IsOrganizeMode)
                 FocusOrganizer();
         }));
     }

@@ -25,13 +25,10 @@ public sealed class AppServices : IAsyncDisposable
         Qpdf = new QpdfEngine();
         Compression = new MuPdfCompressionEngine();
         Tools = new DocumentToolsService(engine, Qpdf, Qpdf, Compression);
-        PrintJobs = new NexusPdf.App.Desktop.Services.Printing.PrintJobService();
-        PrintQueue = new NexusPdf.App.Desktop.Services.Printing.PrintQueueService();
         Signatures = new SignatureStore();
         OcrEngine = new NexusPdf.Ocr.RetainedTextRecognizer(CreateRecognizer(settings));
         Ocr = new OcrService(OcrEngine);
         Convert = new ConvertService(engine, Ocr);
-        Office = new NexusPdf.Office.OfficeToPdfConverter();
     }
 
     /// <summary>
@@ -66,13 +63,16 @@ public sealed class AppServices : IAsyncDisposable
     public IPdfCompressionEngine Compression { get; }
     public DocumentToolsService Tools { get; }
     /// <summary>Отправка заданий центра печати в очередь Windows.</summary>
-    public NexusPdf.App.Desktop.Services.Printing.PrintJobService PrintJobs { get; }
+    private readonly Lazy<NexusPdf.App.Desktop.Services.Printing.PrintJobService> _printJobs = new(() => new());
+    public NexusPdf.App.Desktop.Services.Printing.PrintJobService PrintJobs => _printJobs.Value;
 
     /// <summary>Наблюдение за отправленными заданиями: ход, пауза, отмена.</summary>
-    public NexusPdf.App.Desktop.Services.Printing.PrintQueueService PrintQueue { get; }
+    private readonly Lazy<NexusPdf.App.Desktop.Services.Printing.PrintQueueService> _printQueue = new(() => new());
+    public NexusPdf.App.Desktop.Services.Printing.PrintQueueService PrintQueue => _printQueue.Value;
 
     /// <summary>Документы Office → PDF экспортом самого Office (ссылки и оглавление живут).</summary>
-    public NexusPdf.Office.OfficeToPdfConverter Office { get; }
+    private readonly Lazy<NexusPdf.Office.OfficeToPdfConverter> _office = new(() => new());
+    public NexusPdf.Office.OfficeToPdfConverter Office => _office.Value;
     public SignatureStore Signatures { get; }
     public NexusPdf.Ocr.ITextRecognizer OcrEngine { get; private set; }
     public OcrService Ocr { get; private set; }
@@ -115,7 +115,7 @@ public sealed class AppServices : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        PrintQueue.Dispose();
+        if (_printQueue.IsValueCreated) _printQueue.Value.Dispose();
         OcrEngine.Dispose();
         await Engine.DisposeAsync();
     }

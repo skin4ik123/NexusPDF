@@ -302,6 +302,9 @@ public sealed class UxCommandHub
         [CommandIds.BatchPrint] = _ => _main.ShowBatchPrintCommand.Execute(null),
 
         // Преобразование
+        [CommandIds.CaptureRegion] = _ => _main.CaptureRegionCommand.Execute(null),
+        [CommandIds.ImproveScans] = _ => _main.ImproveScansCommand.Execute(null),
+        [CommandIds.ReadingMarks] = _ => _main.ReadingMarksCommand.Execute(null),
         [CommandIds.OptimizeDocument] = _ => _main.OptimizeDocumentCommand.Execute(null),
         [CommandIds.ExportImages] = _ => _main.ExportImagesCommand.Execute(null),
         [CommandIds.ExportWord] = _ => _main.ExportWordCommand.Execute(null),

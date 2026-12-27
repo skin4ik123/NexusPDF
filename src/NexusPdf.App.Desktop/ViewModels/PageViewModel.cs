@@ -547,7 +547,9 @@ public sealed partial class PageViewModel : ObservableObject
     private int _thumbFormVersion = -1;
     private string? _thumbPendingKey;
 
-    public async void EnsureThumbnail()
+    public void EnsureThumbnail() => PrepareThumbnail(null);
+
+    internal async void PrepareThumbnail(Task<RenderedPageImage?>? initial)
     {
         if (!IsCurrentPage()) return;
         // Правки должны быть видны и на миниатюре: иначе список страниц
@@ -566,8 +568,7 @@ public sealed partial class PageViewModel : ObservableObject
         if (ThumbImage != null && _thumbRenderedWidth == wanted)
             return;
 
-        var scale = wanted / Math.Max(1.0, SizePt.WidthPoints);
-        var pixelHeight = Math.Max(16, (int)(SizePt.HeightPoints * scale));
+        var pixelHeight = InitialDocument.PageHeight(SizePt, wanted);
 
         var key = RenderCache.MakeKey(PageRef.SourceId, PageRef.SourcePageIndex, PageRef.RotationOffset, wanted, pixelHeight)
                   + ":f" + formVersion + ":o" + overlays;
@@ -589,7 +590,10 @@ public sealed partial class PageViewModel : ObservableObject
         _thumbPendingKey = key;
         try
         {
-            var raw = await _owner.Document.RenderLogicalPageAsync(LogicalIndex, wanted, pixelHeight, cts.Token);
+            var raw = initial == null ? null : await initial;
+            cts.Token.ThrowIfCancellationRequested();
+            if (raw == null || raw.PixelWidth != wanted || raw.PixelHeight != pixelHeight)
+                raw = await _owner.Document.RenderLogicalPageAsync(LogicalIndex, wanted, pixelHeight, cts.Token);
             cts.Token.ThrowIfCancellationRequested();
             if (!IsCurrentPage()) return;
             var bitmap = await BitmapFactory.PrepareAsync(raw, cts.Token);

@@ -61,9 +61,9 @@ internal static class MuPdfContent
     /// (с закрытием незакрытых им сохранений состояния), чтобы его матрица,
     /// цвета и обрезка не сдвинули и не обрезали дописанное.
     /// </summary>
-    public static void Append(PdfDocument doc, PdfObj pageObj, string operations)
+    public static void Append(PdfDocument doc, PdfObj pageObj, string operations, string underlay = "")
     {
-        if (operations.Length == 0)
+        if (operations.Length == 0 && underlay.Length == 0)
             return;
         var contents = mupdf.mupdf.pdf_dict_gets(pageObj, "Contents");
         var parts = new List<PdfObj>();
@@ -82,7 +82,16 @@ internal static class MuPdfContent
         }
 
         var tail = new StringBuilder();
-        var array = mupdf.mupdf.pdf_new_array(doc, parts.Count + 2);
+        var array = mupdf.mupdf.pdf_new_array(doc, parts.Count + 3);
+        // Each underlay is a balanced q ... Q block in the original PDF frame.
+        if (underlay.Length != 0)
+            mupdf.mupdf.pdf_array_push(array, AddFlateStream(doc, null, Encoding.Latin1.GetBytes(underlay)));
+        if (operations.Length == 0)
+        {
+            foreach (var part in parts) mupdf.mupdf.pdf_array_push(array, part);
+            mupdf.mupdf.pdf_dict_puts(pageObj, "Contents", array);
+            return;
+        }
         if (parts.Count > 0)
         {
             var unclosed = PdfContentLexer.UnclosedSaves(Read(doc, pageObj));

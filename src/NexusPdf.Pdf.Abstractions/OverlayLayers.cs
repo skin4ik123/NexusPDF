@@ -13,7 +13,7 @@ namespace NexusPdf.Pdf.Abstractions;
 public static class OverlayLayers
 {
     public static bool IsDrawnOnTop(PageOverlay overlay) =>
-        overlay is not (TextObjectReplacement or ImageObjectReplacement or PageRasterReplacement
+        overlay is not (ImageOverlay { Layer: not ImageLayer.Foreground } or TextObjectReplacement or ImageObjectReplacement or PageRasterReplacement
             // Замена блока убирает его прежние объекты со страницы.
             or TextBlocks.TextBlockReplacement or TextBlocks.TextParagraphReplacement
             // Маркер — полупрозрачная заливка с режимом наложения «умножение»:

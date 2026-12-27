@@ -1,0 +1,41 @@
+<Window x:Class="NexusPdf.App.Desktop.Views.InkPadDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:NexusPdf.App.Desktop.Localization"
+        Title="{l:Loc IxDraw}" Width="672" Height="458" MinWidth="512" MinHeight="352"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource PanelBg}" Foreground="{DynamicResource TextBrush}">
+  <Grid Margin="18">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/>
+      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <TextBlock Text="{l:Loc IxDraw}" FontSize="19" FontWeight="SemiBold"/>
+    <WrapPanel Grid.Row="1" Margin="0,10,0,10">
+      <ComboBox Name="Pen" Width="114" AutomationProperties.Name="{l:Loc IxInk}" SelectedIndex="0" SelectionChanged="SelectInk">
+        <ComboBoxItem Content="{l:Loc IxBlue}"/><ComboBoxItem Content="{l:Loc IxBlack}"/>
+        <ComboBoxItem Content="{l:Loc IxRed}"/>
+      </ComboBox>
+      <TextBlock VerticalAlignment="Center" Margin="12,0,4,0" Text="{l:Loc IxWidth}"/>
+      <Slider Name="Tip" Width="105" Minimum="1" Maximum="9" Value="2.5" VerticalAlignment="Center"
+              AutomationProperties.Name="{l:Loc IxWidth}" ValueChanged="ChangeTip"/>
+      <Button Style="{StaticResource SecondaryButton}" Content="{l:Loc Undo}" Margin="12,0,6,0" Click="UndoStroke"/>
+      <Button Style="{StaticResource LinkButton}" Content="{l:Loc WsClear}" Click="ClearStrokes"/>
+    </WrapPanel>
+    <Border Grid.Row="2" Background="White" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" CornerRadius="6" Padding="5">
+      <Grid ClipToBounds="True">
+        <Border Height="1" Background="#D5DEEF" VerticalAlignment="Bottom" Margin="20,0,20,48"/>
+        <InkCanvas Name="Pad" Background="Transparent" ClipToBounds="True" Cursor="Pen" UseCustomCursor="True"/>
+      </Grid>
+    </Border>
+    <DockPanel Grid.Row="3" Margin="0,10">
+      <TextBlock Text="{l:Loc IxName}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+      <TextBox Name="MarkName" Text="{l:Loc IxDefaultName}" MaxLength="80" AutomationProperties.Name="{l:Loc IxName}"/>
+    </DockPanel>
+    <DockPanel Grid.Row="4">
+      <Button DockPanel.Dock="Right" Name="Keep" Content="{l:Loc IxKeep}" Style="{StaticResource PrimaryButton}" Click="Save" IsEnabled="False"/>
+      <Button DockPanel.Dock="Right" Content="{l:Loc Cancel}" IsCancel="True" Margin="10,0" Style="{StaticResource SecondaryButton}"/>
+      <TextBlock Text="{l:Loc IxPenHelp}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+    </DockPanel>
+  </Grid>
+</Window>

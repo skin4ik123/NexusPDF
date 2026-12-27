@@ -104,7 +104,7 @@
                     ToolTip="{l:Loc PrintProfileSave}" AutomationProperties.Name="{l:Loc PrintProfileSave}">
               <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Save}" FontSize="12"/>
             </Button>
-            <ComboBox MinHeight="36" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}"
+            <ComboBox x:Name="CopyProfile" MinHeight="36" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}"
                       AutomationProperties.Name="{l:Loc PrintProfile}">
               <!-- Экранный диктор читает пункт списка через ToString — у встроенных
                    профилей это служебное английское имя, поэтому имя задаётся явно. -->
@@ -127,7 +127,7 @@
           <TextBlock Text="{l:Loc PrintCopies}" Style="{StaticResource GroupCaption}" Margin="0,0,0,4"/>
           <StackPanel Orientation="Horizontal">
             <TextBox x:Name="CopiesBox" Text="{Binding CopiesText, UpdateSourceTrigger=PropertyChanged}"
-                     Style="{StaticResource ThemedTextBox}" FontSize="17" FontWeight="SemiBold"
+                     Style="{StaticResource ThemedTextBox}" FontSize="{Binding FontSize, ElementName=CopyProfile}" FontWeight="Normal"
                      Width="72" Height="40" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                      PreviewKeyDown="OnCopiesKeyDown" AutomationProperties.Name="{l:Loc PrintCopies}"
                      AutomationProperties.HelpText="{Binding CopiesError}"/>

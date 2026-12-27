@@ -620,7 +620,9 @@ public sealed partial class MainViewModel : ObservableObject
             await OpenFilesAsync(dialog.FileNames);
     }
 
-    public async Task OpenFilesAsync(IEnumerable<string> paths)
+    public Task OpenFilesAsync(IEnumerable<string> paths) => OpenFilesAsync(paths, null);
+
+    internal async Task OpenFilesAsync(IEnumerable<string> paths, Task<InitialDocument>? first)
     {
         var list = paths as IReadOnlyList<string> ?? paths.ToList();
         if (list.Count == 0) return;
@@ -631,7 +633,10 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             foreach (var path in list)
-                await OpenSingleAsync(path);
+            {
+                await OpenSingleAsync(path, first);
+                first = null;
+            }
         }
         finally
         {
@@ -639,13 +644,18 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    private async Task OpenSingleAsync(string path)
+    private async Task OpenSingleAsync(string path, Task<InitialDocument>? prepared = null)
     {
         var existing = Documents.FirstOrDefault(d =>
             string.Equals(d.FilePath, path, StringComparison.OrdinalIgnoreCase));
         if (existing != null)
         {
             ActiveDocument = existing;
+            if (prepared != null)
+            {
+                try { await (await prepared).Document.DisposeAsync(); }
+                catch (Exception ex) { Log.Debug(ex, "Повторное открытие файла отменено"); }
+            }
             return;
         }
 
@@ -655,8 +665,12 @@ public sealed partial class MainViewModel : ObservableObject
         {
             try
             {
-                var opened = await OpenedDocument.OpenAsync(_services.Engine, path, password, CancellationToken.None);
+                var attempt = prepared ?? InitialDocument.OpenAsync(_services.Engine, path, password);
+                prepared = null; // при повторной попытке уже нужен пароль
+                var initial = await attempt;
+                var opened = initial.Document;
                 var vm = new DocumentViewModel(opened, _services.Cache);
+                if (vm.Pages.Count > 0) vm.Pages[0].PrepareThumbnail(initial.Preview);
                 vm.PropertyChanged += (_, e) =>
                 {
                     if (e.PropertyName is nameof(DocumentViewModel.Title) or nameof(DocumentViewModel.IsDirty))
@@ -932,9 +946,8 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        var widthPercent = ImagePlaceDialog.Show(OwnerWindow, ImageLoader.Preview(image));
-        if (widthPercent == null) return;
-        BeginImagePlacement(doc, image, widthPercent.Value);
+        if (ImagePlaceDialog.Configure(OwnerWindow, image) is { } options)
+            BeginImagePlacement(doc, options);
     }
 
     [RelayCommand]
@@ -943,18 +956,23 @@ public sealed partial class MainViewModel : ObservableObject
         if (ActiveDocument is not { } doc || doc.IsBusy) return;
         var pick = SignatureLibraryDialog.Show(OwnerWindow, _services.Signatures);
         if (pick == null) return;
-        BeginImagePlacement(doc, pick.Image, pick.WidthPercent);
+        BeginImagePlacement(doc, pick);
     }
 
-    private static void BeginImagePlacement(DocumentViewModel doc, LoadedImage image, double widthPercent)
+    private static void BeginImagePlacement(DocumentViewModel doc, MarkOptions pick)
     {
+        var (image, widthPercent, layer, opacity) = pick;
         doc.BeginPlacement((page, xPt, yPt) =>
         {
-            var widthPt = page.SizePt.WidthPoints * widthPercent / 100.0;
+            var widthPt = Math.Min(page.SizePt.WidthPoints * widthPercent / 100.0,
+                page.SizePt.HeightPoints / image.Aspect);
             var heightPt = widthPt * image.Aspect;
+            xPt = Math.Clamp(xPt, widthPt / 2, Math.Max(widthPt/2, page.SizePt.WidthPoints - widthPt / 2));
+            yPt = Math.Clamp(yPt, heightPt / 2, Math.Max(heightPt/2, page.SizePt.HeightPoints - heightPt / 2));
             return new NexusPdf.Pdf.Abstractions.ImageOverlay(
                 image.Bgra, image.PixelWidth, image.PixelHeight,
-                xPt - widthPt / 2, yPt - heightPt / 2, widthPt, heightPt, image.EncodedJpeg);
+                xPt - widthPt / 2, yPt - heightPt / 2, widthPt, heightPt, image.EncodedJpeg)
+                { Layer = layer, Opacity = opacity };
         });
     }
 
@@ -1182,7 +1200,12 @@ public sealed partial class MainViewModel : ObservableObject
     /// сохранение остаётся обычным и происходит тогда, когда решит пользователь.
     /// </summary>
     [RelayCommand]
-    private async Task OptimizeDocument()
+    private Task OptimizeDocument() => OptimizeCore(false);
+
+    [RelayCommand]
+    private Task ImproveScans() => OptimizeCore(true);
+
+    private async Task OptimizeCore(bool clarity)
     {
         if (ActiveDocument is not { } doc || doc.IsBusy) return;
 
@@ -1208,7 +1231,7 @@ public sealed partial class MainViewModel : ObservableObject
         // говорить об этом файле, а не вообще.
         var profile = await ReadImageProfileAsync(doc);
         var plan = OptimizeDocumentDialog.Show(
-            OwnerWindow, preview, doc.PageCount, profile, _services.Tools.IsAvailable);
+            OwnerWindow, preview, doc.PageCount, profile, _services.Tools.IsAvailable, clarity);
         if (plan == null) return;
 
         doc.IsBusy = true;

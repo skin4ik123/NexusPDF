@@ -782,7 +782,11 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         PendingOverlay = null;
         StatusText = Loc.Get("Ready");
         if (overlay != null)
+        {
+            int index = page.PageRef.OverlayList.Count;
             Document.Session.Apply(new AddOverlayOperation(page.LogicalIndex, overlay));
+            if (overlay is ImageOverlay) ReselectAfterChange(page, index);
+        }
     }
 
     // ----- Цифровые подписи (статус при открытии) -----
@@ -1644,8 +1648,10 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     public bool SelectObjectAt(PageViewModel page, double xPt, double yPt)
     {
         var overlays = page.PageRef.OverlayList;
+        for (int layer = 0; layer < 2; layer++)
         for (var i = overlays.Count - 1; i >= 0; i--)
         {
+            if ((overlays[i] is ImageOverlay { Layer: ImageLayer.BehindPage }) != (layer == 1)) continue;
             var overlay = ToDisplayFrame(overlays[i], page);
             var abilities = NexusPdf.Pdf.Abstractions.OverlayGeometry.AbilitiesOf(overlay);
             // Щелчком выбирается только то, что можно двигать. Разметка текста
@@ -2001,6 +2007,11 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     public bool MoveSelectedObjectInOrder(bool forward)
     {
         if (SelectedObject is not { } selection || IsBusy || selection.StoredId != null) return false;
+        if (selection.Overlay is ImageOverlay image)
+        {
+            if (!forward) return ChangeImageLayer(ImageLayer.BehindPage);
+            if (image.Layer != ImageLayer.Foreground) return ChangeImageLayer(ImageLayer.Foreground);
+        }
         var count = selection.Page.PageRef.OverlayList.Count;
         var target = forward ? selection.OverlayIndex + 1 : selection.OverlayIndex - 1;
         if (target < 0 || target >= count) return false;
@@ -2090,6 +2101,8 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
 
     public string SelectedObjectOrderText => SelectedObject is { } s
         ? s.StoredId != null ? Loc.Get("UxObjectInFile")
+        : s.Overlay is ImageOverlay { Layer: ImageLayer.BehindPage } ? Loc.Get("IxBack")
+        : s.Overlay is ImageOverlay { Layer: ImageLayer.Multiply } ? Loc.Get("IxBlend")
         : Loc.F("UxObjectOrder", s.OverlayIndex + 1, s.Page.PageRef.OverlayList.Count)
         : "";
 
@@ -2200,6 +2213,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         OnPropertyChanged(nameof(SelectedObjectWidthMm));
         OnPropertyChanged(nameof(SelectedObjectHeightMm));
         OnPropertyChanged(nameof(SelectedObjectOrderText));
+        OnPropertyChanged(nameof(ImageSelected));
         OnPropertyChanged(nameof(CanResizeSelectedObject));
         OnPropertyChanged(nameof(CanMoveSelectedObject));
         OnPropertyChanged(nameof(CanRotateSelectedObject));

@@ -22,6 +22,7 @@ public sealed class PageGridPanel : VirtualizingPanel, IScrollInfo
     private double CellHeight => CardHeight + 48;
     private CardViewport _grid = new(1, 0, 0, 0, 0);
     private double _offset;
+    private int _pendingIndex = -1;
     private Size _viewport;
 
     protected override Size MeasureOverride(Size size)
@@ -31,6 +32,16 @@ public sealed class PageGridPanel : VirtualizingPanel, IScrollInfo
         if (!double.IsFinite(size.Width)) size.Width = Math.Max(CellWidth, owner.ActualWidth);
         if (!double.IsFinite(size.Height)) size.Height = Math.Max(CellHeight, owner.ActualHeight);
         var grid = CardViewport.Measure(owner.Items.Count, size.Width, size.Height, CellWidth, CellHeight, _offset);
+        // The vertical bar can appear between ScrollIntoView and arrange.
+        // Compute the target row with the final column count, not the one
+        // from the previous view (which could have just three pages).
+        if (_pendingIndex >= 0 && _pendingIndex < owner.Items.Count)
+        {
+            var y = _pendingIndex / grid.Columns * CellHeight;
+            var next = Math.Clamp(grid.Offset, y - Math.Max(0, size.Height - CellHeight), y);
+            if (Math.Abs(next - grid.Offset) > .01)
+                grid = CardViewport.Measure(owner.Items.Count, size.Width, size.Height, CellWidth, CellHeight, next);
+        }
         var changed = grid != _grid || _viewport != size;
         _grid = grid;
         _offset = grid.Offset;
@@ -69,6 +80,7 @@ public sealed class PageGridPanel : VirtualizingPanel, IScrollInfo
 
     protected override Size ArrangeOverride(Size size)
     {
+        if (_pendingIndex >= _grid.Start && _pendingIndex < _grid.End) _pendingIndex = -1;
         for (int i = 0; i < InternalChildren.Count; ++i)
         {
             int index = i + _grid.Start;
@@ -81,6 +93,7 @@ public sealed class PageGridPanel : VirtualizingPanel, IScrollInfo
     protected override void OnItemsChanged(object sender, ItemsChangedEventArgs args)
     {
         base.OnItemsChanged(sender, args);
+        _pendingIndex = -1;
         if (args.ItemUICount > 0)
         {
             int pos = args.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Move
@@ -112,10 +125,8 @@ public sealed class PageGridPanel : VirtualizingPanel, IScrollInfo
     protected override void BringIndexIntoView(int index)
     {
         if (index < 0) return;
-        double y = index / _grid.Columns * CellHeight;
-        if (y < _offset) SetVerticalOffset(y);
-        else if (y + CellHeight > _offset + ViewportHeight)
-            SetVerticalOffset(y + Math.Min(ViewportHeight, CellHeight) - ViewportHeight);
+        _pendingIndex = index;
+        InvalidateMeasure();
     }
     public Rect MakeVisible(Visual visual, Rect rectangle)
     {

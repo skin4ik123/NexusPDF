@@ -1,0 +1,39 @@
+<Window x:Class="NexusPdf.App.Desktop.Views.ReadingMarksDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:NexusPdf.App.Desktop.Localization"
+        Title="{l:Loc IxMarks}" Width="556" Height="460" MinWidth="475" MinHeight="330"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource PanelBg}" Foreground="{DynamicResource TextBrush}">
+  <Grid Margin="18">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+      <RowDefinition/><RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <TextBlock Text="{l:Loc IxMarks}" FontSize="19" FontWeight="SemiBold"/>
+    <TextBlock Grid.Row="1" Margin="0,6,0,12" Text="{l:Loc IxMarksHelp}" TextWrapping="Wrap"/>
+    <DockPanel Grid.Row="2" Margin="0,0,0,10">
+      <Button Name="Keep" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Click="AddMark"
+              Content="{l:Loc IxAdd}" Margin="8,0,0,0"/>
+      <TextBox Name="Caption" MaxLength="120" AutomationProperties.Name="{l:Loc IxCaption}" VerticalContentAlignment="Center"/>
+    </DockPanel>
+    <ListBox Grid.Row="3" Name="Marks" AutomationProperties.Name="{l:Loc IxMarks}" MouseDoubleClick="OpenMark"
+             SelectionChanged="SelectMark" HorizontalContentAlignment="Stretch">
+      <ListBox.ItemTemplate>
+        <DataTemplate>
+          <DockPanel Margin="5,7">
+            <TextBlock DockPanel.Dock="Right" Margin="14,0,0,0" Text="{Binding Location}" Opacity=".78"/>
+            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+          </DockPanel>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <DockPanel Grid.Row="4" Margin="0,14,0,0">
+      <Button Name="Jump" DockPanel.Dock="Right" Content="{l:Loc IxGo}" Click="OpenMark" IsDefault="True"
+              Style="{StaticResource PrimaryButton}" IsEnabled="False"/>
+      <Button DockPanel.Dock="Right" Content="{l:Loc IxClose}" Margin="8,0" IsCancel="True" Style="{StaticResource SecondaryButton}"/>
+      <Button Name="Forget" HorizontalAlignment="Left" Content="{l:Loc IxDelete}" Click="DeleteMark"
+              Style="{StaticResource SecondaryButton}" IsEnabled="False"/>
+    </DockPanel>
+  </Grid>
+</Window>
