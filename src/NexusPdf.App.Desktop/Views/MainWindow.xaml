@@ -20,6 +20,34 @@
     <app:InverseBoolConverter x:Key="InvBool"/>
     <app:FileNameConverter x:Key="FileName"/>
     <app:FolderNameConverter x:Key="FolderName"/>
+    <!-- Компактный вариант Assets/AppIcon/app-icon.svg. Прозрачная рамка
+         сохраняет отступы, на букве в этом размере не нужны мелкие узлы. -->
+    <DrawingImage x:Key="TabBrandMark">
+      <DrawingImage.Drawing>
+        <DrawingGroup>
+          <GeometryDrawing Brush="Transparent" Geometry="M0,0 H23 V23 H0 Z"/>
+          <GeometryDrawing>
+            <GeometryDrawing.Geometry>
+              <RectangleGeometry Rect="1,1,21,21" RadiusX="5.25" RadiusY="5.25"/>
+            </GeometryDrawing.Geometry>
+            <GeometryDrawing.Brush>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#3B82FF" Offset="0"/>
+                <GradientStop Color="#4F5BF7" Offset="0.55"/>
+                <GradientStop Color="#7C3AED" Offset="1"/>
+              </LinearGradientBrush>
+            </GeometryDrawing.Brush>
+          </GeometryDrawing>
+          <GeometryDrawing Brush="White" Geometry="M8,4 H13 L17,8 V17 Q17,19 15,19 H8 Q6,19 6,17 V6 Q6,4 8,4 Z"/>
+          <GeometryDrawing Brush="#C7D3FF" Geometry="M13,4 L17,8 H14 Q13,8 13,7 Z"/>
+          <GeometryDrawing Geometry="M9,16 V10 L14,16 V10">
+            <GeometryDrawing.Pen>
+              <Pen Brush="#4855EB" Thickness="1.8" LineJoin="Round" StartLineCap="Round" EndLineCap="Round"/>
+            </GeometryDrawing.Pen>
+          </GeometryDrawing>
+        </DrawingGroup>
+      </DrawingImage.Drawing>
+    </DrawingImage>
   </Window.Resources>
 
   <Window.InputBindings>
@@ -663,7 +691,8 @@
     <DockPanel Grid.Row="0" Grid.ColumnSpan="2" Background="{DynamicResource ToolbarBg}"
               Visibility="{Binding HasDocuments, Converter={StaticResource BoolToVis}}">
       <StackPanel DockPanel.Dock="Left" Margin="10,0,12,0" Orientation="Horizontal">
-        <Image Width="23" Height="23" Source="/NexusPdf;component/Assets/app-256.png"/>
+        <Image x:Name="TabBrandIcon" Width="23" Height="23" Source="{StaticResource TabBrandMark}"
+               VerticalAlignment="Center" UseLayoutRounding="True"/>
         <TextBlock Text="NexusPDF" Margin="7,0,0,0" FontWeight="SemiBold" FontSize="14"
                    VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
       </StackPanel>

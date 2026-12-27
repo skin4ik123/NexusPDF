@@ -4,6 +4,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using NexusPdf.App.Desktop.Localization;
 using NexusPdf.App.Desktop.Services;
@@ -103,8 +104,47 @@ internal static partial class Program
         Require(verified, "Command palette opened and accepted input");
     }
 
+    private static void VerifyTabBrandIcon()
+    {
+        static bool IsVector(Drawing drawing) => drawing is GeometryDrawing ||
+            drawing is DrawingGroup group && group.Children.All(IsVector);
+
+        var icon = _main.FindName("TabBrandIcon") as Image ?? throw new InvalidOperationException("Missing tab bar logo");
+        Require(FitsWindow(_main, icon) && icon.Width == 23 && icon.Height == 23,
+            "The tab bar logo is visible in its original 23 DIP slot");
+        Require(icon.Source is DrawingImage { Drawing: { } drawing } && IsVector(drawing),
+            "The tab bar logo uses vector paths instead of a scaled bitmap");
+
+        // Use the measured icon at the origin, without its offset in the window.
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen()) dc.DrawImage(icon.Source, new Rect(icon.RenderSize));
+        foreach (var percent in new[] { 100, 125, 150, 175, 200 })
+        {
+            var scale = percent / 100d;
+            int width = (int)Math.Ceiling(icon.ActualWidth * scale), height = (int)Math.Ceiling(icon.ActualHeight * scale);
+            var bitmap = new RenderTargetBitmap(width, height, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(bitmap));
+            using (var file = File.Create(Path.Combine(_output, $"tab-logo-{percent}.png"))) png.Save(file);
+
+            var pixels = new byte[width * height * 4];
+            bitmap.CopyPixels(pixels, width * 4, 0);
+            int blue = 0, paper = 0, edges = 0;
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                if (pixels[i + 3] is > 0 and < 255) edges++;
+                else if (pixels[i] > pixels[i + 2] + 70) blue++;
+                else if (pixels[i + 2] > 220) paper++;
+            }
+            Require(blue > width * height / 5 && paper > width * height / 10 && edges > 0,
+                $"Tab logo at {percent}% contains a blue tile, white page and antialiased outline");
+        }
+    }
+
     private static async Task VerifyWorkspaceNavigationAsync()
     {
+        VerifyTabBrandIcon();
         var main = _main.ViewModel;
         var hub = main.Ux;
         var contextOnly = new[] { CommandIds.OpenLink, CommandIds.CopyLinkAddress, CommandIds.GoToBookmark };
