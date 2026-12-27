@@ -80,6 +80,7 @@ public partial class DocumentView : UserControl
             _vm.PropertyChanged -= OnVmPropertyChanged;
             _vm.FormComboRequested -= OnFormComboRequested;
             _vm.FormFocusMoved -= OnFormFocusMoved;
+            _vm.RevealMatch -= RevealPageArea;
             _vm.ExternalLinkRequested -= OnExternalLinkRequested;
             _vm.FormScriptMessageRequested -= OnFormScriptMessage;
             _vm.InlineEditRequested -= OnInlineEditRequested;
@@ -90,6 +91,7 @@ public partial class DocumentView : UserControl
             _vm.CalibrationRequested -= OnCalibrationRequested;
             _vm.PagesRebuilding -= OnPagesRebuilding;
             _vm.PagesRebuilt -= OnPagesRebuilt;
+            _vm.RotationChanged -= OnRotationChanged;
         }
         CloseComboPopup();
         _pendingRotation = 0;
@@ -100,6 +102,7 @@ public partial class DocumentView : UserControl
             _vm.PropertyChanged += OnVmPropertyChanged;
             _vm.FormComboRequested += OnFormComboRequested;
             _vm.FormFocusMoved += OnFormFocusMoved;
+            _vm.RevealMatch += RevealPageArea;
             _vm.ExternalLinkRequested += OnExternalLinkRequested;
             _vm.FormScriptMessageRequested += OnFormScriptMessage;
             _vm.InlineEditRequested += OnInlineEditRequested;
@@ -109,6 +112,7 @@ public partial class DocumentView : UserControl
             _vm.CalibrationRequested += OnCalibrationRequested;
             _vm.PagesRebuilding += OnPagesRebuilding;
             _vm.PagesRebuilt += OnPagesRebuilt;
+            _vm.RotationChanged += OnRotationChanged;
             UpdatePlacementCursor();
             // Оглавление читается сразу: без него не видно, есть ли у документа
             // вкладка «Оглавление» вообще.
@@ -195,12 +199,16 @@ public partial class DocumentView : UserControl
     /// </summary>
     private void OnFormFocusMoved(object? sender, DocumentViewModel.FormFocusMove move)
     {
+        var scale = move.Page.DisplayScale;
+        RevealPageArea(move.Page, new Rect(move.Area.XPt * scale, move.Area.YPt * scale,
+            move.Area.WidthPt * scale, move.Area.HeightPt * scale));
+    }
+
+    private void RevealPageArea(PageViewModel page, Rect field)
+    {
         HookScroller();
         if (_vm == null || _scroller == null || _vm.IsOrganizeMode) return;
-        if (FindPageElement(move.Page) is not { } element) return;
-        var scale = move.Page.DisplayScale;
-        var field = new Rect(move.Area.XPt * scale, move.Area.YPt * scale,
-            move.Area.WidthPt * scale, move.Area.HeightPt * scale);
+        if (FindPageElement(page) is not { } element) return;
         Rect shown;
         try
         {
@@ -297,8 +305,6 @@ public partial class DocumentView : UserControl
             CloseInlineEditor();
             _vm?.CommitTextBlock();
         }
-        if (e.PropertyName == nameof(DocumentViewModel.ViewQuarterTurns) && _vm != null)
-            KeepPageThroughRotation(_vm);
         if (e.PropertyName == nameof(DocumentViewModel.IsTextTool))
             UpdatePlacementCursor();
         if (e.PropertyName == nameof(DocumentViewModel.TextFamily) && _vm != null && !TextPanelFamily.IsOpen)
@@ -1512,8 +1518,9 @@ public partial class DocumentView : UserControl
 
     private int _pendingRotation;
 
-    private void KeepPageThroughRotation(DocumentViewModel document)
+    private void OnRotationChanged(object? sender, EventArgs e)
     {
+        if (_vm is not { IsOrganizeMode: false } document) return;
         var page = document.CurrentPageNumber;
         var offset = document.ReadingOffset;
         var request = _pendingRotation = ++_explicitScrolls;
@@ -1553,7 +1560,7 @@ public partial class DocumentView : UserControl
     private void OnPagesMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (_vm == null || (Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
-        _vm.SetZoom(_vm.Zoom * (e.Delta > 0 ? 1.1 : 1 / 1.1));
+        if (e.Delta != 0) _vm.SetZoom(NexusPdf.Ux.ZoomSteps.Next(_vm.Zoom, e.Delta > 0, 1.10));
         e.Handled = true;
     }
 

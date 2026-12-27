@@ -342,6 +342,11 @@ public interface IPdfDocumentHandle : IAsyncDisposable
     /// </summary>
     Task<IReadOnlyList<PdfFormFieldArea>> GetFormFieldAreasAsync(int pageIndex, int extraQuarterTurns, CancellationToken ct);
 
+    /// <summary>Geometry only, for previewing a graphical mark. This does not expose or edit signature values.</summary>
+    Task<IReadOnlyList<PdfFormFieldArea>> GetUnsignedSignatureAreasAsync(
+        int pageIndex, int extraQuarterTurns, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PdfFormFieldArea>>([]);
+
     /// <summary>Выпадающий список/список в точке (null — обычное поле): опции для собственного попапа.</summary>
     Task<PdfComboInfo?> GetFormComboAtAsync(int pageIndex, int extraQuarterTurns, double xPt, double yPt, CancellationToken ct);
 

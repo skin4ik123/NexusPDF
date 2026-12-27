@@ -223,9 +223,12 @@ public sealed class PrintLayoutEngine
             var area = ContentArea(paperPt, caps, effectivePaper, settings);
 
             var scale = ResolveScale(content, area.Size, settings);
+            // A driver can turn the physical sheet for landscape pages. The measured
+            // axes belong to the paper, so the two correction factors turn with it.
+            bool swapped = effectivePaper.SizePt.IsLandscape != paperPt.IsLandscape;
             var scaled = new SizePt(
-                content.WidthPt * scale * settings.CalibrationScaleX,
-                content.HeightPt * scale * settings.CalibrationScaleY);
+                content.WidthPt * scale * (swapped ? settings.CalibrationScaleY : settings.CalibrationScaleX),
+                content.HeightPt * scale * (swapped ? settings.CalibrationScaleX : settings.CalibrationScaleY));
             var target = Place(scaled, area, settings);
 
             sheets.Add(new SheetPlan

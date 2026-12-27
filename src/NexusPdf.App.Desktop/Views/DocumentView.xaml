@@ -50,7 +50,7 @@
       <Grid Margin="10,6">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="1.4*" MaxWidth="300"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
-          <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
         <TextBox x:Name="FindBox" Style="{StaticResource ThemedTextBox}"
                AutomationProperties.Name="{l:Loc A11yFindBox}"
@@ -64,7 +64,15 @@
         </Button>
         <TextBlock Grid.Column="3" TextTrimming="CharacterEllipsis" ToolTip="{Binding FindStatus}" Text="{Binding FindStatus}" Foreground="{DynamicResource TextSecondary}"
                    VerticalAlignment="Center" Margin="10,0"/>
-        <Button Style="{StaticResource ToolButton}" Grid.Column="4" Command="{Binding ToggleFindCommand}" ToolTip="{l:Loc IxClose}">
+        <Button Style="{StaticResource ToolButton}" Grid.Column="4"
+                Command="{Binding DataContext.SearchWorkspaceCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                ToolTip="{l:Loc GlobalFindHint}" AutomationProperties.AcceleratorKey="Ctrl+Shift+F">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.FolderOpen}" FontSize="12"/>
+            <TextBlock Text="{l:Loc GlobalFindShort}" Margin="5,0,0,0" FontSize="12" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+        <Button Style="{StaticResource ToolButton}" Grid.Column="5" Command="{Binding ToggleFindCommand}" ToolTip="{l:Loc IxClose}">
           <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.Close}" FontSize="11"/>
         </Button>
       </Grid>

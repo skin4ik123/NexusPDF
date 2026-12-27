@@ -1,20 +1,28 @@
 using NexusPdf.Pdf.Abstractions;
+using NexusPdf.Printing;
 
 namespace NexusPdf.Application;
 
 public sealed record RegionCapture(RenderedPageImage Image, double Dpi)
 {
+    // The two physical dimensions are kept separately from the rounded crop
+    // pixels. Actual-size printing must be accurate even at fractional DPI.
+    public double WidthPoints { get; private init; }
+    public double HeightPoints { get; private init; }
+    public PrintPermissions PrintRights { get; private init; } = new(false, false);
+
     // Coordinates are points in the displayed (rotated) page. For large drawings
     // use a clipped device so even a small stamp can be read at full resolution.
     public static async Task<RegionCapture> ReadAsync(OpenedDocument document, int index,
-        double x, double y, double width, double height, CancellationToken ct)
+        double x, double y, double width, double height, CancellationToken ct, int viewQuarterTurns = 0)
     {
         var page = document.Session.Model.Pages[index];
         var primary = document.PrimaryHandle;
         var source = document.Handles[page.SourceId];
-        if (((await primary.GetPermissionsAsync(ct).ConfigureAwait(false)) & 16) == 0 ||
-            (source != primary && ((await source.GetPermissionsAsync(ct).ConfigureAwait(false)) & 16) == 0))
-            throw new UnauthorizedAccessException();
+        var permissions = await primary.GetPermissionsAsync(ct).ConfigureAwait(false);
+        if (source != primary)
+            permissions &= await source.GetPermissionsAsync(ct).ConfigureAwait(false);
+        if ((permissions & 16) == 0) throw new UnauthorizedAccessException();
 
         var size = document.GetLogicalPageSize(index);
         var pw = size.WidthPoints;
@@ -53,6 +61,56 @@ public sealed record RegionCapture(RenderedPageImage Image, double Dpi)
             for (int i = 0; i < ch; i++)
                 Buffer.BlockCopy(full.Bgra, (y0 + i) * full.Stride + x0 * 4, image.Bgra, i * image.Stride, image.Stride);
         }
-        return new RegionCapture(image, scale * 72);
+        // Hit testing is in the untransformed WPF element. The renderer has
+        // already applied PDF rotation, so only the temporary view angle remains.
+        ct.ThrowIfCancellationRequested();
+        var pixels = Export.PageRotation.RotatePixels(image.Bgra, cw, ch, viewQuarterTurns);
+        var swap = (viewQuarterTurns & 1) != 0;
+        return new RegionCapture(new RenderedPageImage(pixels.Width, pixels.Height, pixels.Width * 4, pixels.Bgra), scale * 72)
+        {
+            WidthPoints = swap ? bottom - top : right - left,
+            HeightPoints = swap ? right - left : bottom - top,
+            PrintRights = PrintPermissions.FromFlags(permissions),
+        };
+    }
+
+    /// <summary>Only the cropped pixels enter the temporary print PDF; no source page or hidden text.</summary>
+    public ImagePageSpec CreatePrintPage(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!PrintRights.AllowPrint) throw new UnauthorizedAccessException();
+        var w = Image.PixelWidth;
+        var h = Image.PixelHeight;
+        if (PrintRights.AllowHighQuality)
+            return new ImagePageSpec(Image.Bgra, w, h, WidthPoints, HeightPoints);
+
+        // A temporary PDF would lose the original print restriction. Limit its
+        // actual pixels before opening the print center, leaving PNG and OCR alone.
+        int tw = Math.Clamp((int)Math.Floor(WidthPoints * PrintPermissions.LowQualityDpi / 72), 1, w);
+        int th = Math.Clamp((int)Math.Floor(HeightPoints * PrintPermissions.LowQualityDpi / 72), 1, h);
+        if (tw == w && th == h)
+            return new ImagePageSpec(Image.Bgra, w, h, WidthPoints, HeightPoints);
+        var reduced = new byte[checked(tw * th * 4)];
+        for (int y = 0; y < th; ++y)
+        {
+            ct.ThrowIfCancellationRequested();
+            var y0 = y * h / th;
+            var y1 = (y + 1) * h / th;
+            for (int x = 0; x < tw; ++x)
+            {
+                var x0 = x * w / tw;
+                var x1 = (x + 1) * w / tw;
+                var count = (x1 - x0) * (y1 - y0);
+                for (int c = 0; c < 4; ++c)
+                {
+                    int sum = 0;
+                    for (int sy = y0; sy < y1; ++sy)
+                    for (int sx = x0; sx < x1; ++sx)
+                        sum += Image.Bgra[sy * Image.Stride + 4 * sx + c];
+                    reduced[(y * tw + x) * 4 + c] = (byte)((sum + count / 2) / count);
+                }
+            }
+        }
+        return new ImagePageSpec(reduced, tw, th, WidthPoints, HeightPoints);
     }
 }

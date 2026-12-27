@@ -111,21 +111,16 @@ public static class SetupEngine
     {
         using var stream = Assembly.GetExecutingAssembly()
             .GetManifestResourceStream("NexusPdf.Setup.Payload.NexusPdf.msi");
-        if (stream == null)
-            // Текст читает пользователь на экране «Installation did not finish»,
-            // поэтому здесь не может быть команды сборки из репозитория: она
-            // сообщала бы человеку то, чего он всё равно не сделает.
-            throw new InvalidOperationException(
-                "This installer file is incomplete: the installation package is missing from it. " +
-                "Download NexusPdfSetup.exe again.");
+        if (stream == null) throw new PackageIntegrityException();
+        var expected = Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>()
+            .SingleOrDefault(attribute => attribute.Key == "NexusMsiSha256")?.Value;
 
         var dir = Path.Combine(Path.GetTempPath(), "NexusPdfSetup-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var msiPath = Path.Combine(dir, "NexusPdf.msi");
         try
         {
-            using var file = File.Create(msiPath);
-            stream.CopyTo(file);
+            PackageIntegrity.ExtractChecked(stream, msiPath, expected);
             return msiPath;
         }
         catch

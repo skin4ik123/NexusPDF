@@ -153,9 +153,9 @@ public static class AppCommands
         yield return Safe(CommandIds.ZoomOut, "ZoomOut", Icons.ZoomOut, CommandCategory.View,
             "Ctrl+-", new[] { "мельче", "уменьшить", "zoom out", "отдалить", "масштаб" });
         yield return Safe(CommandIds.RotateViewRight, "RotateViewRight", Icons.RotateRight, CommandCategory.View,
-            "Ctrl+Shift++", new[] { "поворот", "повернуть вид", "по часовой", "rotate view", "clockwise", "повернути" });
+            "", new[] { "поворот", "повернуть вид", "по часовой", "rotate view", "clockwise", "повернути" });
         yield return Safe(CommandIds.RotateViewLeft, "RotateViewLeft", Icons.RotateLeft, CommandCategory.View,
-            "Ctrl+Shift+-", new[] { "поворот", "повернуть вид", "против часовой", "rotate view", "counterclockwise", "повернути" });
+            "", new[] { "поворот", "повернуть вид", "против часовой", "rotate view", "counterclockwise", "повернути" });
         yield return Safe(CommandIds.ZoomActual, "ZoomActual", Icons.ZoomActual, CommandCategory.View,
             "Ctrl+1", new[] { "фактический размер", "100", "actual size" });
         yield return Safe(CommandIds.FitWidth, "ZoomFitWidth", Icons.FitWidth, CommandCategory.View,
@@ -164,6 +164,13 @@ public static class AppCommands
             "Ctrl+0", new[] { "страница целиком", "fit page", "вписать страницу" });
         yield return Safe(CommandIds.Find, "Find", Icons.Search, CommandCategory.View,
             "Ctrl+F", new[] { "поиск", "найти", "search", "find" });
+        yield return new CommandDescriptor
+        {
+            Id = CommandIds.SearchWorkspace, TitleKey = "GlobalFindTitle", DescriptionKey = "GlobalFindHint",
+            Glyph = Icons.FolderOpen, Category = CommandCategory.View, Group = MenuGroup.Quick,
+            Danger = CommandDanger.Safe, Shortcut = "Ctrl+Shift+F", OpensDialog = true,
+            Keywords = ["поиск по вкладкам", "поиск по папке", "найти в файлах", "search tabs", "find in folder", "пошук у папці"],
+        };
         yield return new CommandDescriptor
         {
             Id = CommandIds.FindSelection, TitleKey = "UxFindSelection", Glyph = Icons.FindSelection,
@@ -180,9 +187,23 @@ public static class AppCommands
 
         // ---------- Страницы ----------
         yield return Page(CommandIds.RotateRight, "RotateRight", Icons.RotateRight,
-            new[] { "повернуть вправо", "перевернуть", "rotate right", "поворот" });
+            new[] { "повернуть вправо", "перевернуть", "rotate right", "поворот" }) with { Shortcut = "Ctrl+Shift++" };
         yield return Page(CommandIds.RotateLeft, "RotateLeft", Icons.RotateLeft,
-            new[] { "повернуть влево", "перевернуть", "rotate left", "поворот" });
+            new[] { "повернуть влево", "перевернуть", "rotate left", "поворот" }) with { Shortcut = "Ctrl+Shift+-" };
+        // Whole-document turns use full circular arrows. Keep them distinct
+        // from the quarter-turn arrows for individual pages in the tools list.
+        yield return new CommandDescriptor
+        {
+            Id = CommandIds.RotateAllRight, TitleKey = "RotateAllRight", Glyph = Icons.Refresh,
+            Category = CommandCategory.Pages, Group = MenuGroup.Primary, Unavailable = NeedsEditableDocument,
+            Keywords = ["повернуть весь документ", "все страницы вправо", "rotate all pages clockwise", "усі сторінки праворуч"],
+        };
+        yield return new CommandDescriptor
+        {
+            Id = CommandIds.RotateAllLeft, TitleKey = "RotateAllLeft", Glyph = Icons.ResetLayout,
+            Category = CommandCategory.Pages, Group = MenuGroup.Primary, Unavailable = NeedsEditableDocument,
+            Keywords = ["повернуть весь документ", "все страницы влево", "rotate all pages counterclockwise", "усі сторінки ліворуч"],
+        };
         yield return Page(CommandIds.Rotate180, "Rotate180", Icons.Rotate180,
             new[] { "перевернуть", "180", "вверх ногами", "rotate 180" });
         yield return new CommandDescriptor
@@ -444,7 +465,8 @@ public static class AppCommands
         yield return Tool(CommandIds.ImproveScans, "IxImprove", Icons.PaintImage,
             new[] { "контраст", "качество", "резкость", "улучшить скан", "улучшить качество", "покращити", "покращити якість", "improve quality", "sharpen", "contrast" });
         yield return Tool(CommandIds.CaptureRegion, "IxCapture", Icons.ExportImages,
-            new[] { "фрагмент", "скриншот", "выделение", "область", "распознать", "snapshot", "распознать область", "розпізнати область", "ocr area", "png" });
+            new[] { "фрагмент", "скриншот", "выделение", "область", "распознать", "snapshot", "распознать область", "розпізнати область", "ocr area", "png",
+                    "печать области", "напечатать фрагмент", "print area", "print selection", "друк області", "друк фрагмента" });
         yield return Tool(CommandIds.ReadingMarks, "IxMarks", Icons.Bookmark,
             new[] { "закладки", "закладки читання", "мои закладки", "личные", "запомнить", "bookmarks", "reading" });
         yield return Tool(CommandIds.OptimizeDocument, "OptimizeDocMenu", Icons.Optimize,

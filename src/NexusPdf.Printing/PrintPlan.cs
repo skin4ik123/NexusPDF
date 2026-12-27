@@ -258,6 +258,9 @@ public sealed record PrintJobPlan
     /// <summary>Печать без полей: просили и драйвер сообщил, что умеет (PrintLayoutEngine.UsesBorderless).</summary>
     public bool Borderless { get; init; }
 
+    /// <summary>Rulers and calibrated jobs need an unscaled, one-up printer ticket.</summary>
+    public bool RequirePhysicalSize { get; init; }
+
     /// <summary>
     /// Разрешение растра листов на бумаге и в файле: 300 — обычная печать,
     /// 600 — высокое качество. Предпросмотр рисуется со своим, меньшим.

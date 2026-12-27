@@ -102,7 +102,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     [NotifyPropertyChangedFor(nameof(ZoomPercentText))]
     private double _zoom = 1.0;
 
-    public string ZoomPercentText => $"{Math.Round(Zoom * 100)}%";
+    public string ZoomPercentText => $"{Zoom * 100:0.##}%";
 
     [ObservableProperty]
     private bool _isOrganizeMode;
@@ -358,18 +358,19 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     /// </summary>
     public void SetZoom(double zoom)
     {
+        if (!double.IsFinite(zoom)) return;
         FitMode = ZoomFit.Manual;
-        Zoom = Math.Clamp(zoom, 0.25, 4.0);
+        Zoom = NexusPdf.Ux.ZoomSteps.Clamp(zoom);
     }
 
     /// <summary>Масштаб от подгонки — режим не сбрасывается.</summary>
-    private void SetZoomFitted(double zoom) => Zoom = Math.Clamp(zoom, 0.25, 4.0);
+    private void SetZoomFitted(double zoom) => Zoom = NexusPdf.Ux.ZoomFitting.Clamp(zoom);
 
     [RelayCommand]
-    private void ZoomIn() => SetZoom(Zoom * 1.15);
+    private void ZoomIn() => SetZoom(NexusPdf.Ux.ZoomSteps.Next(Zoom, increase: true));
 
     [RelayCommand]
-    private void ZoomOut() => SetZoom(Zoom / 1.15);
+    private void ZoomOut() => SetZoom(NexusPdf.Ux.ZoomSteps.Next(Zoom, increase: false));
 
     [RelayCommand]
     private void ZoomActual() => SetZoom(1.0);
@@ -2674,14 +2675,21 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
     [RelayCommand]
     private void RotateAll() => Rotate(Enumerable.Range(0, Pages.Count).ToArray(), 1);
 
+    [RelayCommand]
+    private void RotateAllLeft() => Rotate(Enumerable.Range(0, Pages.Count).ToArray(), -1);
+
     private void Rotate(int[] indices, int quarterTurns)
     {
         if (indices.Length == 0 || IsBusy) return;
-        // Порядок страниц не меняется, поэтому выбор переживёт пересборку сам:
-        // те же номера останутся выбранными, и поворачивать можно щелчок за
-        // щелчком, не выделяя страницы заново.
-        _organizeSelectionAfterRebuild = indices;
+        CommitTextBlock();
+        // A view-only turn must never become an edit implicitly. Clear it even
+        // when the organizer is open, without leaving the organizer.
+        bool resetView = ViewQuarterTurns != 0;
+        if (resetView) SetViewRotation(0);
+        // RebuildPages preserves the existing selection by index. Rotating the
+        // entire document must not implicitly select every page for the next edit.
         Document.Session.Apply(new RotatePagesOperation(indices, quarterTurns));
+        if (resetView) StatusText = Loc.Get("RotateViewCleared");
     }
 
     [RelayCommand(CanExecute = nameof(CanDeletePages))]
@@ -3342,12 +3350,18 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
         var sizes = Enumerable.Range(0, model.Pages.Count).Select(Document.GetLogicalPageSize).ToArray();
         var unchanged = new Dictionary<int, PageViewModel>();
         var reserved = new HashSet<PageViewModel>();
+        bool rotated = false;
         // Identical page references are common after duplication. Reserve
         // unchanged positions first: otherwise replacing one duplicate shifts
         // the entire reuse queue and invalidates many unrelated thumbnails.
         for (var i = 0; i < Math.Min(Pages.Count, model.Pages.Count); i++)
         {
-            if (Pages[i].PageRef != model.Pages[i] || Pages[i].SizePt != sizes[i]) continue;
+            var before = Pages[i].PageRef;
+            var after = model.Pages[i];
+            if (before.RotationOffset != after.RotationOffset && before.SourceId == after.SourceId &&
+                before.SourcePageIndex == after.SourcePageIndex && Pages.Count == model.Pages.Count)
+                rotated = true;
+            if (before != after || Pages[i].SizePt != sizes[i]) continue;
             unchanged[i] = Pages[i];
             reserved.Add(Pages[i]);
         }
@@ -3406,7 +3420,9 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
             page.RefreshIfShown();
             page.RefreshThumbnailIfStale();
         }
+        if (rotated) ApplyFit();
         PagesRebuilt?.Invoke(this, EventArgs.Empty);
+        if (rotated) RotationChanged?.Invoke(this, EventArgs.Empty);
 
         OnPropertyChanged(nameof(PageCount));
         OnPropertyChanged(nameof(AccessibleName));
@@ -3423,6 +3439,8 @@ public sealed partial class DocumentViewModel : ObservableObject, IDropTarget
 
     public async ValueTask DisposeAsync()
     {
+        _workspaceLifetime.Cancel();
+        _workspaceLifetime.Dispose();
         Document.BeforeSavedLayoutReset -= OnSavedLayoutReset;
         ++_pagePropertiesVersion;
         _attachedPages.Clear();

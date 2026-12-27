@@ -43,7 +43,7 @@ public static class TouchGestures
 
     /// <summary>Границы масштаба — те же, что у колеса мыши и кнопок.</summary>
     public const double MinZoom = 0.25;
-    public const double MaxZoom = 4.0;
+    public const double MaxZoom = 8.0;
 
     /// <summary>Жест по числу пальцев и накопленному изменению.</summary>
     public static GestureKind Classify(int fingerCount, double scaleDelta, double movedDip, int heldMs)

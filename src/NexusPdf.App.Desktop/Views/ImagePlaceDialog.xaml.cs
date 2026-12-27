@@ -9,7 +9,10 @@ using NexusPdf.Pdf.Abstractions;
 
 namespace NexusPdf.App.Desktop.Views;
 
-public sealed record MarkOptions(LoadedImage Image, double WidthPercent, ImageLayer Layer, byte Opacity, int TrimX = 0, int TrimY = 0);
+public sealed record MarkOptions(LoadedImage Image, double WidthPercent, ImageLayer Layer, byte Opacity, int TrimX = 0, int TrimY = 0)
+{
+    public bool GuidePlacement { get; init; }
+}
 
 public partial class ImagePlaceDialog : Window
 {
@@ -83,6 +86,7 @@ public partial class ImagePlaceDialog : Window
     {
         _original = image;
         InitializeComponent();
+        if (signature && editing == null) Guide.Visibility = Visibility.Visible;
         Cut.IsChecked = Trim.IsChecked = signature;
         Layer.SelectedIndex = editing != null ? (int)editing.Layer : signature ? 1 : 0;
         WidthSlider.Value = width;
@@ -191,6 +195,9 @@ public partial class ImagePlaceDialog : Window
         finally { if (_cancel == source) { _cancel = null; _applyTrim = false; } }
     }
 
+    private void GuideChanged(object sender, RoutedEventArgs e) =>
+        Next.Content = Loc.Get(Guide.IsChecked == true ? "SigGuideNext" : "PlaceNext");
+
     private void OnNext(object sender, RoutedEventArgs e)
     {
         if (BrushMode.IsChecked == true && Trim.IsChecked == true)
@@ -206,7 +213,8 @@ public partial class ImagePlaceDialog : Window
     {
         if (_filtered == null) return;
         _result = new MarkOptions(_filtered, WidthSlider.Value, (ImageLayer)Layer.SelectedIndex,
-            (byte)Math.Round(Alpha.Value*2.55, MidpointRounding.AwayFromZero), _trimX, _trimY);
+            (byte)Math.Round(Alpha.Value*2.55, MidpointRounding.AwayFromZero), _trimX, _trimY)
+            { GuidePlacement = Guide.IsChecked == true };
         DialogResult = true;
     }
 }

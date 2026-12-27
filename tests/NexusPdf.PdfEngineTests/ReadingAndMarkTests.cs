@@ -65,7 +65,61 @@ public sealed class ReadingAndMarkTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Print_region_clips_the_edges_and_reopens_at_the_rotated_physical_size()
+    {
+        var source = PdfFixture.WriteToTemp("area-print.pdf", new PdfFixture.PageSpec(144, 216,
+            RawContent: "0 1 0 rg 0 0 144 216 re f 1 0 0 rg 0 176 36 40 re f 0 0 1 rg 36 176 38 40 re f"));
+        await using var doc = await OpenedDocument.OpenAsync(_engine, source, null, default);
+        var capture = await RegionCapture.ReadAsync(doc, 0, -3, -2, 75.25, 38.75, default, viewQuarterTurns: 1);
+        var page = capture.CreatePrintPage(default);
+        Assert.Equal(36.75, page.WidthPoints);
+        Assert.Equal(72.25, page.HeightPoints);
+        Assert.Equal((153, 301), (page.PixelWidth, page.PixelHeight));
+        var output = Path.ChangeExtension(source, ".area.pdf");
+        await _engine.CreateImageDocumentAsync([page], output, default);
+        await using var pdf = await _engine.OpenAsync(output, null, default);
+        var size = Assert.Single(pdf.Info.Pages);
+        Assert.Equal(36.75, size.WidthPoints, 2);
+        Assert.Equal(72.25, size.HeightPoints, 2);
+        var raster = await pdf.RenderPageAsync(0, 100, 200, 0, default);
+        var top = raster.Stride * 25 + 50 * 4;
+        var bottom = raster.Stride * 175 + 50 * 4;
+        Assert.True(raster.Bgra[top + 2] > 180 && raster.Bgra[top + 1] < 50);
+        Assert.True(raster.Bgra[bottom] > 180 && raster.Bgra[bottom + 1] < 50);
+        Assert.True(string.IsNullOrWhiteSpace(await pdf.GetPageTextAsync(0, default)));
+        Assert.Throws<OperationCanceledException>(() => capture.CreatePrintPage(new CancellationToken(true)));
+        Assert.False(doc.Session.IsDirty);
+    }
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData("low")]
+    public async Task Print_area_cannot_lift_original_print_permissions(string allowed)
+    {
+        await using var doc = await OpenRestrictedAreaAsync("--print=" + allowed);
+        if (doc == null) return;
+        var capture = await RegionCapture.ReadAsync(doc, 0, 4, 4, 72, 36, default);
+        Assert.Equal(300, capture.Image.PixelWidth);
+        if (allowed == "none")
+            Assert.Throws<UnauthorizedAccessException>(() => capture.CreatePrintPage(default));
+        else
+        {
+            var page = capture.CreatePrintPage(default);
+            Assert.Equal((150, 75), (page.PixelWidth, page.PixelHeight));
+            Assert.Equal((72d, 36d), (page.WidthPoints, page.HeightPoints));
+        }
+    }
+
+    [Fact]
     public async Task Region_obeys_copy_restrictions()
+    {
+        await using var doc = await OpenRestrictedAreaAsync("--extract=n");
+        if (doc == null) return;
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            RegionCapture.ReadAsync(doc, 0, 4, 4, 40, 40, default));
+    }
+
+    private async Task<OpenedDocument?> OpenRestrictedAreaAsync(string restriction)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         string? tool = null;
@@ -74,18 +128,16 @@ public sealed class ReadingAndMarkTests : IAsyncLifetime
             var file = Path.Combine(dir.FullName, "tools", "qpdf", "qpdf.exe");
             if (File.Exists(file)) { tool = file; break; }
         }
-        if (tool == null) return;
-        var source = PdfFixture.WriteToTemp("disable-copy.pdf", new PdfFixture.PageSpec(100, 100));
-        var output = Path.ChangeExtension(source, ".protected.pdf");
+        if (tool == null) return null;
+        var source = PdfFixture.WriteToTemp("area-protected.pdf", new PdfFixture.PageSpec(144, 216));
+        var output = Path.ChangeExtension(source, ".restricted.pdf");
         var info = new System.Diagnostics.ProcessStartInfo(tool) { UseShellExecute = false, CreateNoWindow = true };
-        foreach (var arg in new[] { "--encrypt", "reader", "owner", "256", "--extract=n", "--", source, output })
+        foreach (var arg in new[] { "--encrypt", "reader", "owner", "256", restriction, "--", source, output })
             info.ArgumentList.Add(arg);
         using var job = System.Diagnostics.Process.Start(info)!;
         await job.WaitForExitAsync();
         Assert.Equal(0, job.ExitCode);
-        await using var doc = await OpenedDocument.OpenAsync(_engine, output, "reader", default);
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            RegionCapture.ReadAsync(doc, 0, 4, 4, 40, 40, default));
+        return await OpenedDocument.OpenAsync(_engine, output, "reader", default);
     }
 
     [Fact]

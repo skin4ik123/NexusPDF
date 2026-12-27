@@ -11,6 +11,8 @@ public sealed partial class MainViewModel
     private void CaptureRegion()
     {
         if (ActiveDocument is not { IsBusy: false } doc) return;
+        if (doc.IsOrganizeMode) doc.IsOrganizeMode = false;
+        doc.CommitTextBlock();
         doc.BeginRectPlacement((page, rect) =>
         {
             _ = ReadRegionAsync(doc, page.LogicalIndex, rect);
@@ -21,14 +23,15 @@ public sealed partial class MainViewModel
 
     private async Task ReadRegionAsync(DocumentViewModel doc, int index, System.Windows.Rect rect)
     {
+        int turns = doc.ViewQuarterTurns;
         doc.IsBusy = true;
         await Task.Yield();
         try
         {
             var region = await RegionCapture.ReadAsync(doc.Document, index, rect.X, rect.Y,
-                rect.Width, rect.Height, CancellationToken.None);
+                rect.Width, rect.Height, CancellationToken.None, turns);
             if (Documents.Contains(doc) && OwnerWindow is { IsLoaded: true })
-                new RegionDialog(region, _services.OcrEngine) { Owner = OwnerWindow }.ShowDialog();
+                new RegionDialog(region, _services) { Owner = OwnerWindow }.ShowDialog();
         }
         catch (UnauthorizedAccessException)
         {

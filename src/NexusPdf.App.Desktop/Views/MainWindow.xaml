@@ -56,6 +56,7 @@
     <KeyBinding Modifiers="Ctrl+Shift" Key="S" Command="{Binding SaveAsCommand}"/>
     <KeyBinding Modifiers="Ctrl" Key="P" Command="{Binding PrintActiveCommand}"/>
     <KeyBinding Modifiers="Ctrl" Key="F" Command="{Binding ToggleFindActiveCommand}"/>
+    <KeyBinding Modifiers="Ctrl+Shift" Key="F" Command="{Binding SearchWorkspaceCommand}"/>
     <KeyBinding Modifiers="Ctrl" Key="W" Command="{Binding CloseActiveTabCommand}"/>
     <KeyBinding Modifiers="Ctrl" Key="Z" Command="{Binding UndoActiveCommand}"/>
     <KeyBinding Modifiers="Ctrl" Key="Y" Command="{Binding RedoActiveCommand}"/>
@@ -63,10 +64,14 @@
     <KeyBinding Modifiers="Ctrl" Key="Add" Command="{Binding ZoomInActiveCommand}"/>
     <KeyBinding Modifiers="Ctrl" Key="OemMinus" Command="{Binding ZoomOutActiveCommand}"/>
     <KeyBinding Modifiers="Ctrl" Key="Subtract" Command="{Binding ZoomOutActiveCommand}"/>
-    <KeyBinding Modifiers="Ctrl+Shift" Key="OemPlus" Command="{Binding RotateViewRightCommand}"/>
-    <KeyBinding Modifiers="Ctrl+Shift" Key="Add" Command="{Binding RotateViewRightCommand}"/>
-    <KeyBinding Modifiers="Ctrl+Shift" Key="OemMinus" Command="{Binding RotateViewLeftCommand}"/>
-    <KeyBinding Modifiers="Ctrl+Shift" Key="Subtract" Command="{Binding RotateViewLeftCommand}"/>
+    <KeyBinding Modifiers="Ctrl+Shift" Key="OemPlus" Command="{Binding RunUxCommand}"
+                CommandParameter="{x:Static ux:CommandIds.RotateRight}"/>
+    <KeyBinding Modifiers="Ctrl+Shift" Key="Add" Command="{Binding RunUxCommand}"
+                CommandParameter="{x:Static ux:CommandIds.RotateRight}"/>
+    <KeyBinding Modifiers="Ctrl+Shift" Key="OemMinus" Command="{Binding RunUxCommand}"
+                CommandParameter="{x:Static ux:CommandIds.RotateLeft}"/>
+    <KeyBinding Modifiers="Ctrl+Shift" Key="Subtract" Command="{Binding RunUxCommand}"
+                CommandParameter="{x:Static ux:CommandIds.RotateLeft}"/>
     <KeyBinding Modifiers="Ctrl" Key="D1" Command="{Binding ZoomActualActiveCommand}"/>
     <KeyBinding Modifiers="Ctrl" Key="D0" Command="{Binding FitPageActiveCommand}"/>
     <KeyBinding Modifiers="Ctrl" Key="Tab" Command="{Binding NextTabCommand}"/>
@@ -883,9 +888,23 @@
                   ToolTip="{l:Loc ZoomOut}">
             <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ZoomOut}" FontSize="12"/>
           </Button>
-          <TextBlock Text="{Binding ActiveDocument.ZoomPercentText, FallbackValue='100%'}"
-                     Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"
-                     MinWidth="44" TextAlignment="Center"/>
+          <TextBox x:Name="ZoomBox" Width="64" FontSize="12" Padding="2,1"
+                   Style="{StaticResource ThemedTextBox}" VerticalAlignment="Center" TextAlignment="Center"
+                   IsEnabled="{Binding HasDocuments}"
+                   Text="{Binding ActiveDocument.ZoomPercentText, Mode=OneWay, FallbackValue='100%'}"
+                   ToolTip="{l:Loc ZoomInputHint}" AutomationProperties.Name="{l:Loc ZoomInput}"
+                   AutomationProperties.HelpText="{l:Loc ZoomInputHint}" AutomationProperties.AcceleratorKey="Ctrl+1"
+                   PreviewMouseLeftButtonDown="OnZoomBoxMouseDown" PreviewMouseDoubleClick="OnZoomBoxDoubleClick"
+                   GotKeyboardFocus="OnZoomBoxFocused" LostKeyboardFocus="OnZoomBoxBlurred"
+                   PreviewKeyDown="OnZoomBoxKeyDown"/>
+          <Button x:Name="ZoomPresets" Style="{StaticResource ToolButton}" MinWidth="24" Padding="2,0"
+                  Margin="1,0,0,0" IsEnabled="{Binding HasDocuments}" ToolTip="{l:Loc ZoomPresets}"
+                  Loaded="OnZoomPresetsLoaded" Click="OnZoomPresetsClick">
+            <Button.ContextMenu>
+              <ContextMenu Placement="Top" Opened="OnZoomMenuOpened" MaxHeight="440"/>
+            </Button.ContextMenu>
+            <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ChevronDown}" FontSize="11"/>
+          </Button>
           <Button Style="{StaticResource ToolButton}" Command="{Binding ZoomInActiveCommand}"
                   ToolTip="{l:Loc ZoomIn}">
             <TextBlock Style="{StaticResource ToolGlyph}" Text="{x:Static ux:Icons.ZoomIn}" FontSize="12"/>

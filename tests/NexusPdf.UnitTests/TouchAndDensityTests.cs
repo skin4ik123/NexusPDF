@@ -102,7 +102,7 @@ public sealed class TouchAndDensityTests
     [Fact]
     public void Zoom_Stays_Inside_The_Same_Limits_As_The_Mouse_Wheel()
     {
-        Assert.Equal(TouchGestures.MaxZoom, TouchGestures.ApplyZoom(3.9, 2.0));
+        Assert.Equal(TouchGestures.MaxZoom, TouchGestures.ApplyZoom(7.9, 2.0));
         Assert.Equal(TouchGestures.MinZoom, TouchGestures.ApplyZoom(0.3, 0.1));
         Assert.Equal(1.5, TouchGestures.ApplyZoom(1.0, 1.5), 3);
     }

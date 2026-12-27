@@ -168,7 +168,14 @@ internal static partial class Program
         }
         await OpenReaderFixtureAsync(target);
         Capture(_main, "main-reader");
-        if (_verify && !printOnly) await VerifyReaderRotationAsync();
+        if (_verify && !printOnly)
+        {
+            await VerifyWorkspaceSearchAsync();
+            await VerifyRulersAsync();
+            await VerifyReaderZoomAsync();
+            await VerifyReaderRotationAsync();
+            await VerifySignatureGuideAsync();
+        }
         if (workspaceOnly)
         {
             if (_verify) await VerifyWorkspaceNavigationAsync();
@@ -291,6 +298,28 @@ internal static partial class Program
 
     private static async Task InspectDialogAsync(Type type, bool excel = false, string suffix = "")
     {
+        // These windows are opened from document workflows without a static window factory.
+        if (type == typeof(WorkspaceSearchWindow) || type == typeof(PrintCalibrationDialog) ||
+            type == typeof(RegionDialog))
+        {
+            using var model = new PrintCenterViewModel(_document, _services);
+            Window window = type == typeof(WorkspaceSearchWindow)
+                ? new WorkspaceSearchWindow(_main.ViewModel, _services)
+                : type == typeof(RegionDialog)
+                    ? new RegionDialog(await RegionCapture.ReadAsync(_document.Document, 0, 10, 10, 408, 62, default), _services)
+                    : new PrintCalibrationDialog(model, model.SelectedPaper!, PrinterCapabilities.Unknown(),
+                        (_, _, _) => Task.FromResult(false));
+            window.Owner = _main;
+            try
+            {
+                window.Show();
+                await Task.Delay(350);
+                Capture(window, type.Name + suffix);
+                if (_verify) VerifyDialogControls(window, type.Name + suffix);
+            }
+            finally { window.Close(); }
+            return;
+        }
         // Public factories configure the real window; close it after capturing.
         var factory = type.GetMethods(BindingFlags.Public | BindingFlags.Static)
             .Where(m => m.DeclaringType == type && !m.IsSpecialName)
@@ -591,6 +620,9 @@ internal static partial class Program
         if (type == typeof(IPdfRenderEngine)) return _services.Engine;
         if (type == typeof(IPdfDocumentHandle)) return _document.Document.PrimaryHandle;
         if (type == typeof(BitmapSource)) return _bitmap;
+        if (type == typeof(LoadedImage)) return new LoadedImage(_pixels, 600, 800);
+        if (type == typeof(MarkOptions)) return new MarkOptions(
+            new LoadedImage([190, 70, 30, 255, 190, 70, 30, 255], 2, 1), 25, ImageLayer.Multiply, 200);
         if (type == typeof(ExternalImageEditor)) return _editor;
         if (type == typeof(SignatureStore)) return _services.Signatures;
         if (type == typeof(UxCommandHub)) return _main.ViewModel.Ux;

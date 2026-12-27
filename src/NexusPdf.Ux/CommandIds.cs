@@ -43,6 +43,7 @@ public static class CommandIds
     public const string FitWidth = "view.fitWidth";
     public const string FitPage = "view.fitPage";
     public const string Find = "view.find";
+    public const string SearchWorkspace = "view.searchWorkspace";
     public const string FindSelection = "view.findSelection";
     public const string GoToSearchResult = "view.goToSearchResult";
 
@@ -50,6 +51,8 @@ public static class CommandIds
     public const string RotateLeft = "pages.rotateLeft";
     public const string RotateRight = "pages.rotateRight";
     public const string Rotate180 = "pages.rotate180";
+    public const string RotateAllRight = "pages.rotateAllRight";
+    public const string RotateAllLeft = "pages.rotateAllLeft";
     public const string DeletePages = "pages.delete";
     public const string ExtractPages = "pages.extract";
     public const string PageProperties = "pages.properties";

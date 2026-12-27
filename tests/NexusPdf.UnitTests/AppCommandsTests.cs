@@ -37,6 +37,34 @@ public sealed class AppCommandsTests
         Assert.True(Registry.All.Count > 50, $"команд в каталоге: {Registry.All.Count}");
     }
 
+    [Theory]
+    [InlineData(CommandIds.RotateRight, CommandIds.RotateViewRight, CommandIds.RotateAllRight, "Ctrl+Shift++")]
+    [InlineData(CommandIds.RotateLeft, CommandIds.RotateViewLeft, CommandIds.RotateAllLeft, "Ctrl+Shift+-")]
+    public void Only_editable_page_turns_own_the_rotation_shortcuts(
+        string editId, string viewId, string allId, string shortcut)
+    {
+        var edit = Registry.Require(editId);
+        var all = Registry.Require(allId);
+        var temporary = Registry.Require(viewId);
+        Assert.Equal(shortcut, edit.Shortcut);
+        Assert.True(edit.SupportsMultiSelection);
+        Assert.False(all.SupportsMultiSelection);
+        Assert.True(string.IsNullOrEmpty(all.Shortcut));
+        Assert.True(string.IsNullOrEmpty(temporary.Shortcut));
+        var normal = new SelectionContext { HasDocument = true, PageCount = 3 };
+        foreach (var action in new[] { edit, all })
+        {
+            Assert.Equal(CommandDanger.Undoable, action.Danger);
+            Assert.True(action.Evaluate(normal).IsAvailable);
+            Assert.False(action.Evaluate(normal with { IsBusy = true }).IsAvailable);
+            Assert.False(action.Evaluate(normal with { IsReadOnly = true }).IsAvailable);
+            Assert.False(action.Evaluate(normal with { AllowsEditing = false }).IsAvailable);
+            Assert.False(action.Evaluate(SelectionContext.Empty).IsAvailable);
+            Assert.Contains(action.Id, AppMenuTree.Sections.Single(s => s.TitleKey == "MenuPages").CommandIds);
+        }
+        Assert.True(temporary.Evaluate(normal with { IsReadOnly = true }).IsAvailable);
+    }
+
     [Fact]
     public void Every_Command_Has_A_Title_In_Both_Languages()
     {

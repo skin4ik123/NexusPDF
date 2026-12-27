@@ -51,6 +51,8 @@ public sealed class CalibrationTests : IDisposable
     [InlineData(0)]
     [InlineData(-5)]
     [InlineData(0.5)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
     public void Nonsense_Measurement_Is_Rejected(double measured)
     {
         // Нулевое измерение обнулило бы всю печать, отрицательное — отзеркалило.
@@ -168,5 +170,38 @@ public sealed class CalibrationTests : IDisposable
         var job = Calibration.BuildTestJob(A4, Caps());
         Assert.Single(job.Sheets);
         Assert.Equal(1, job.SheetCount);
+    }
+
+    [Fact]
+    public void Do_not_print_incomplete_rulers_or_a_clipped_square_on_small_media()
+    {
+        Assert.False(Calibration.FitsTestSheet(new("Small", new SizePt(200, 610)), Caps()));
+        var paper = new PaperSizeOption("A5", new SizePt(419.53, 595.28));
+        Assert.True(Calibration.FitsTestSheet(paper, Caps()));
+        var job = Calibration.BuildTestJob(paper, Caps());
+        Assert.True(job.RequirePhysicalSize);
+        var sheet = Assert.Single(job.Sheets);
+        Assert.All(sheet.Marks, m =>
+        {
+            Assert.InRange(m.AreaPt.RightPt, 0, sheet.PaperSizePt.WidthPt + .01);
+            Assert.InRange(m.AreaPt.BottomPt, 0, sheet.PaperSizePt.HeightPt + .01);
+        });
+    }
+
+    [Theory]
+    [InlineData(OrientationMode.Portrait, 102, 98)]
+    [InlineData(OrientationMode.Landscape, 98, 102)]
+    public void Calibration_follows_the_physical_sheet_axes(OrientationMode mode, double width, double height)
+    {
+        var options = new LayoutSettings
+        {
+            Size = SizeMode.ActualSize, Orientation = mode,
+            CalibrationScaleX = 1.02, CalibrationScaleY = .98
+        };
+        var plan = new PrintLayoutEngine().BuildSheets(
+            new[] { new SourcePage("source", 0, new SizePt(100, 100)) }, options, A4, Caps());
+        var page = Assert.Single(Assert.Single(plan).Pages);
+        Assert.Equal(width, page.TargetRectPt.WidthPt, 5);
+        Assert.Equal(height, page.TargetRectPt.HeightPt, 5);
     }
 }

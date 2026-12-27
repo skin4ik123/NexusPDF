@@ -317,6 +317,16 @@
                 <TextBlock Text="{Binding BorderlessNote}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
                            Foreground="{DynamicResource TextSecondary}"
                            Visibility="{Binding BorderlessNote, Converter={StaticResource StringToVis}}"/>
+                <WrapPanel Margin="0,5,0,0">
+                  <Button x:Name="CalibrationButton" Style="{StaticResource SecondaryButton}"
+                          Padding="8,3" Content="{l:Loc CalibrationTitle}" Click="OnCalibration"/>
+                  <CheckBox Content="{l:Loc CalibrationApply}" Margin="8,0,0,0" VerticalAlignment="Center"
+                            IsChecked="{Binding CalibrationEnabled}"
+                            Visibility="{Binding HasSavedCalibration, Converter={StaticResource BoolToVis}}"/>
+                </WrapPanel>
+                <TextBlock Text="{Binding CalibrationCaption}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
+                           Foreground="{DynamicResource TextSecondary}"
+                           Visibility="{Binding CalibrationCaption, Converter={StaticResource StringToVis}}"/>
               </StackPanel>
             </Border>
 

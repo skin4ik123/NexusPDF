@@ -77,6 +77,16 @@ public partial class MainWindow : Window
     {
         if (e.PropertyName == nameof(MainViewModel.ShowQuickPanelLabels)) RemeasureQuickPanel();
         else if (e.PropertyName == nameof(MainViewModel.ShowQuickPanel)) UpdateCommandSearchWidth();
+        else if (e.PropertyName == nameof(MainViewModel.ActiveDocument))
+        {
+            if (ZoomPresets.ContextMenu is { IsOpen: true } menu) menu.IsOpen = false;
+            if (ZoomBox.IsKeyboardFocused)
+            {
+                _editingZoomFor = ViewModel.ActiveDocument;
+                RefreshZoomBox();
+                ZoomBox.SelectAll();
+            }
+        }
     }
 
     private void OnDensityChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(new Action(RemeasureQuickPanel));
@@ -287,7 +297,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (e.Key != Key.Escape) return;
+        if (e.Key != Key.Escape || ZoomBox.IsKeyboardFocusWithin) return;
 
         if (ViewModel.ActiveDocument is { PendingOverlay: not null } doc)
         {

@@ -590,6 +590,27 @@ public sealed class FormLookTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Graphic_guide_gets_only_visible_empty_signature_geometry_without_enabling_form_editing()
+    {
+        var path = WriteForm([
+            "/Rect [50 40 350 160] /F 4 /FT /Sig /T (empty)",
+            "/Rect [15 20 260 75] /F 4 /FT /Sig /T (locked) /Ff 1",
+            "/Rect [20 10 180 40] /F 2 /FT /Sig /T (hidden)",
+            "/Rect [45 80 285 140] /F 4 /FT /Sig /T (assigned) /V << /Type /Sig >>"]);
+        await using var doc = await _engine.OpenAsync(path, null, None);
+        Assert.Empty(await doc.GetFormFieldAreasAsync(0, 0, None));
+        var field = Assert.Single(await doc.GetUnsignedSignatureAreasAsync(0, 0, None));
+        Assert.Equal(PdfFormFieldKind.Signature, field.Kind);
+        Assert.Equal(300, field.WidthPt, 3);
+        Assert.Equal(120, field.HeightPt, 3);
+        var turned = Assert.Single(await doc.GetUnsignedSignatureAreasAsync(0, 1, None));
+        Assert.Equal(120, turned.WidthPt, 3);
+        Assert.Equal(300, turned.HeightPt, 3);
+        Assert.Empty(await doc.GetFormFieldAreasAsync(0, 1, None));
+        Assert.False(doc.HasUnsavedFormChanges);
+    }
+
+    [Fact]
     public async Task The_Sign_Here_Flag_Of_An_Empty_Signature_Field_Stays_Off_Paper()
     {
         var path = WriteTallField("/FT /Sig /T (sign)");

@@ -143,9 +143,11 @@ public sealed class SearchService
         }
     }
 
-    private static string BuildSnippet(string text, int index, int length)
+    internal const int SnippetContext = 32;
+
+    internal static string BuildSnippet(string text, int index, int length)
     {
-        const int context = 32;
+        const int context = SnippetContext;
         var from = Math.Max(0, index - context);
         var to = Math.Min(text.Length, index + length + context);
         var snippet = text[from..to].Replace('\r', ' ').Replace('\n', ' ');

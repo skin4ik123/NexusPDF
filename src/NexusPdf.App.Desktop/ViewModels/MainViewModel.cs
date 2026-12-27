@@ -1070,8 +1070,11 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (ActiveDocument is not { } doc || doc.IsBusy) return;
         var pick = SignatureLibraryDialog.Show(OwnerWindow, _services.Signatures);
-        if (pick == null) return;
-        BeginImagePlacement(doc, pick);
+        if (pick == null || ActiveDocument != doc || doc.IsBusy) return;
+        if (pick.GuidePlacement)
+            SignatureGuideDialog.Configure(OwnerWindow, doc, pick);
+        else
+            BeginImagePlacement(doc, pick);
     }
 
     private static void BeginImagePlacement(DocumentViewModel doc, MarkOptions pick)

@@ -39,6 +39,11 @@ public partial class App : System.Windows.Application
                 var result = await SetupEngine.InstallAsync(options, msi);
                 exitCode = result.ExitCode;
             }
+            catch (PackageIntegrityException ex)
+            {
+                Console.Error.WriteLine(ex.Message);
+                exitCode = 1620; // ERROR_INSTALL_PACKAGE_INVALID
+            }
             catch (Exception ex)
             {
                 Console.Error.WriteLine(ex.Message);

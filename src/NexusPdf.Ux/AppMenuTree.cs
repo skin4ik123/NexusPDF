@@ -29,12 +29,13 @@ public static class AppMenuTree
         {
             CommandIds.Undo, CommandIds.Redo,
             CommandIds.Copy, CommandIds.SelectAllOnPage,
-            CommandIds.Find, CommandIds.CommandPalette,
+            CommandIds.Find, CommandIds.SearchWorkspace, CommandIds.CommandPalette,
         }),
         new MenuSection("MenuPages", new[]
         {
             CommandIds.ToggleOrganize,
             CommandIds.RotateRight, CommandIds.RotateLeft, CommandIds.Rotate180,
+            CommandIds.RotateAllRight, CommandIds.RotateAllLeft,
             CommandIds.Duplicate, CommandIds.SendPagesToDocument,
             CommandIds.ExtractPages, CommandIds.DeletePages,
             CommandIds.PageProperties,

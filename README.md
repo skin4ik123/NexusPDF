@@ -13,9 +13,9 @@ processor. No account, no upload, no subscription.
 
 [![Version](https://img.shields.io/github/v/tag/skin4ik123/NexusPDF?label=version&sort=semver&color=6366f1&style=flat-square)](https://nexus.internetdeco.com) [![Windows](https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-64--bit-0ea5e9?style=flat-square&logo=windows&logoColor=white)](https://nexus.internetdeco.com) [![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?style=flat-square&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/download) [![Licence](https://img.shields.io/badge/licence-AGPL--3.0-7c3aed?style=flat-square)](LICENSE) [![Telemetry](https://img.shields.io/badge/telemetry-none-10b981?style=flat-square)](#privacy)
 
-**[Download NexusPDF 4.0.2 for Windows x64](https://github.com/skin4ik123/NexusPDF/releases/download/v4.0.2/NexusPDF-Setup-4.0.2.exe)** · [Website](https://nexus.internetdeco.com) · [Changelog](https://nexus.internetdeco.com/changelog) · [Support the work](#support-the-work)
+**[Download NexusPDF 4.0.3 for Windows x64](https://github.com/skin4ik123/NexusPDF/releases/download/v4.0.3/NexusPDF-Setup-4.0.3.exe)** · [Website](https://nexus.internetdeco.com) · [Changelog](https://nexus.internetdeco.com/changelog) · [Support the work](#support-the-work)
 
-<img src="docs/images/main.png" alt="NexusPDF 4.0.2 with document tabs, a quick toolbar and a searchable tools panel">
+<img src="docs/images/main.png" alt="NexusPDF 4.0.3 with document tabs, a quick toolbar and a searchable tools panel">
 
 </div>
 
@@ -49,7 +49,11 @@ just as much as money.
 
 | Feature | Details |
 | --- | --- |
-| **Rotate the view** | Press Ctrl+Shift+Plus or Ctrl+Shift+Minus to turn the view by 90° without editing the file. To save a rotation, use Organize pages. |
+| **Rotate pages** | Ctrl+Shift+Plus and Ctrl+Shift+Minus rotate the current page or the selection in Organize pages. Save to keep the result. Use the View menu for temporary rotation. |
+| **Zoom** | Type a percentage or choose a preset from 25% to 800%. Double-click the percentage or press Ctrl+1 for 100%. Zoom steps stop at 100% before crossing it. |
+| **Search across PDFs** | Ctrl+Shift+F searches open tabs and a folder. Jump from a snippet to the matching line. OCR is optional. |
+| **Print a fragment** | Capture a region and print only that region at actual size or fit it to the sheet. Calibrate the printer with 100 mm rulers. |
+| **Signature placement** | Review suggested positions for a signature image. Move or skip each mark, check for overlaps and undo the whole operation at once. |
 | **Reading and navigation** | See two parts of a document side by side, bookmark a position on a page and press Ctrl+K to find or pin a command. |
 | **Pages in any order** | Reorder, rotate, duplicate, extract. Drag pages from one open document straight into another and drop them where you want. |
 | **Scans that come out clean** | Straighten the sheet, remove scanner speckles, turn uneven grey paper into even white — with a before-and-after preview. |
@@ -166,7 +170,7 @@ Kept deliberately honest, not hidden:
 [docs/PRINT_KNOWN_LIMITATIONS.md](docs/PRINT_KNOWN_LIMITATIONS.md).
 
 The installer is unsigned. Windows may show an unknown publisher warning.
-Compare its SHA-256 checksum with the one on the [release page](https://github.com/skin4ik123/NexusPDF/releases/tag/v4.0.2).
+Compare its SHA-256 checksum with the one on the [release page](https://github.com/skin4ik123/NexusPDF/releases/tag/v4.0.3).
 
 ---
 

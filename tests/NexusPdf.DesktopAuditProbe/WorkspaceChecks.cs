@@ -278,7 +278,7 @@ internal static partial class Program
         cleanup.Close();
 
         var area = await NexusPdf.Application.RegionCapture.ReadAsync(_document.Document,0,10,10,408,62,default);
-        var dialog = new RegionDialog(area, _services.OcrEngine) { Owner = _main };
+        var dialog = new RegionDialog(area, _services) { Owner = _main };
         dialog.Show();
         Require(Control<Image>(dialog,"Picture").Source != null, "Region preview visible");
         if (_services.OcrEngine.IsAvailable)
@@ -289,6 +289,41 @@ internal static partial class Program
         }
         await Task.Delay(160);
         Capture(dialog, "region");
+        var areaButton = Control<Button>(dialog, "PrintButton");
+        Require(areaButton.IsVisible && areaButton.IsEnabled && Control<RadioButton>(dialog, "FitRegion").IsChecked == true,
+            "The area preview offers printing with fit-to-sheet selected");
+        foreach (var actual in new[] { false, true })
+        {
+            var choice = Control<RadioButton>(dialog, actual ? "ActualRegion" : "FitRegion");
+            choice.IsChecked = true;
+            _ = dialog.Dispatcher.InvokeAsync(() => ClickButton(dialog, "PrintButton"));
+            await AwaitCheck(() => dialog.OwnedWindows.OfType<PrintCenterDialog>().Any(w => w.IsVisible),
+                "A region opens the normal print center");
+            var print = dialog.OwnedWindows.OfType<PrintCenterDialog>().Single(w => w.IsVisible);
+            string? temporary = null;
+            try
+            {
+                var model = (NexusPdf.App.Desktop.ViewModels.PrintCenterViewModel)print.DataContext;
+                await AwaitCheck(() => model.PreviewImage != null && model.Plan?.Sheets.Count == 1,
+                    "The region produces a single rendered sheet");
+                var placed = model.Plan!.Sheets.Single().Pages.Single();
+                var mode = actual ? NexusPdf.Printing.SizeMode.ActualSize : NexusPdf.Printing.SizeMode.Fit;
+                Require(model.SizeMode == mode && placed.SourcePageIndex == 0 &&
+                        Math.Abs(placed.SourceRectPt.WidthPt - area.WidthPoints) < .01 &&
+                        Math.Abs(placed.SourceRectPt.HeightPt - area.HeightPoints) < .01,
+                    $"Region print {mode} uses the cropped size, not the original page");
+                var printedArea = placed.TargetRectPt.WidthPt * placed.TargetRectPt.HeightPt;
+                var originalArea = area.WidthPoints * area.HeightPoints;
+                Require(actual ? Math.Abs(printedArea - originalArea) < 1 : printedArea > originalArea,
+                    $"Region print {mode} has the requested physical scale");
+                temporary = Path.Combine(Path.GetTempPath(), model.DocumentTitle);
+                Require(File.Exists(temporary), "The area file exists during preview");
+                if (actual) Capture(print, "region-print");
+            }
+            finally { print.Close(); }
+            await AwaitCheck(() => areaButton.IsEnabled && !File.Exists(temporary),
+                "Closing print preview removes the area PDF and leaves the source available");
+        }
         dialog.Close();
 
         var before = await _document.Document.RenderLogicalPageAsync(0,450,600,default);

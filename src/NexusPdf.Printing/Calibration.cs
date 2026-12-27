@@ -54,7 +54,9 @@ public static class Calibration
     {
         // Нулевое или отрицательное измерение — не поправка, а опечатка;
         // принимать её значило бы обнулить или отзеркалить всю печать.
-        if (measuredWidthMm <= 1 || measuredHeightMm <= 1)
+        if (!double.IsFinite(measuredWidthMm) || !double.IsFinite(measuredHeightMm) ||
+            !double.IsFinite(offsetXMm) || !double.IsFinite(offsetYMm) ||
+            measuredWidthMm <= 1 || measuredHeightMm <= 1)
             throw new ArgumentOutOfRangeException(nameof(measuredWidthMm),
                 PrintText.Get("CalTooShort"));
 
@@ -124,15 +126,18 @@ public static class Calibration
             new RectPt(originX + 12 * mm, originY + length / 2, 60 * mm, 5 * mm), PrintText.Get("CalVertical")));
 
         // Квадрат 100×100 мм: по нему проверяют обе стороны сразу.
-        var squareY = originY + length + 20 * mm;
-        marks.Add(new SheetMark("cut", new RectPt(originX, squareY, length, 0)));
-        marks.Add(new SheetMark("cut", new RectPt(originX, squareY + length, length, 0)));
-        marks.Add(new SheetMark("cut", new RectPt(originX, squareY, 0, length)));
-        marks.Add(new SheetMark("cut", new RectPt(originX + length, squareY, 0, length)));
-        marks.Add(new SheetMark("registration",
-            new RectPt(originX + length / 2 - 4 * mm, squareY + length / 2 - 4 * mm, 8 * mm, 8 * mm)));
-        marks.Add(new SheetMark("page-info",
-            new RectPt(originX, squareY - 7 * mm, length, 5 * mm), PrintText.Get("CalSquare")));
+        if (printable.HeightPt >= 255 * mm)
+        {
+            var squareY = originY + length + 20 * mm;
+            marks.Add(new SheetMark("cut", new RectPt(originX, squareY, length, 0)));
+            marks.Add(new SheetMark("cut", new RectPt(originX, squareY + length, length, 0)));
+            marks.Add(new SheetMark("cut", new RectPt(originX, squareY, 0, length)));
+            marks.Add(new SheetMark("cut", new RectPt(originX + length, squareY, 0, length)));
+            marks.Add(new SheetMark("registration",
+                new RectPt(originX + length / 2 - 4 * mm, squareY + length / 2 - 4 * mm, 8 * mm, 8 * mm)));
+            marks.Add(new SheetMark("page-info",
+                new RectPt(originX, squareY - 7 * mm, length, 5 * mm), PrintText.Get("CalSquare")));
+        }
 
         // Граница печатаемой области: по ней видно поля принтера.
         marks.Add(new SheetMark("cut", new RectPt(printable.XPt, printable.YPt, printable.WidthPt, 0)));
@@ -141,7 +146,7 @@ public static class Calibration
         marks.Add(new SheetMark("cut", new RectPt(printable.RightPt, printable.YPt, 0, printable.HeightPt)));
 
         marks.Add(new SheetMark("page-info",
-            new RectPt(printable.XPt + 5 * mm, printable.BottomPt - 10 * mm, printable.WidthPt, 5 * mm),
+            new RectPt(printable.XPt + 5 * mm, printable.BottomPt - 10 * mm, printable.WidthPt - 10 * mm, 5 * mm),
             $"{paper.Name} · {capabilities.PrinterName}"));
 
         return new SheetPlan
@@ -156,10 +161,18 @@ public static class Calibration
         };
     }
 
+    public static bool FitsTestSheet(PaperSizeOption paper, PrinterCapabilities capabilities)
+    {
+        var printable = RectPt.FromSize(paper.SizePt).Deflate(capabilities.HardMarginsFor(paper));
+        var mm = Units.UnitToPoints(1, LengthUnit.Millimeters);
+        return printable.WidthPt >= 122 * mm && printable.HeightPt >= 132 * mm;
+    }
+
     /// <summary>Задание печати тестовой страницы.</summary>
     public static PrintJobPlan BuildTestJob(PaperSizeOption paper, PrinterCapabilities capabilities) => new()
     {
         JobName = PrintText.Get("CalJobName"),
+        RequirePhysicalSize = true,
         PrinterName = capabilities.PrinterName,
         Capabilities = capabilities,
         Sheets = new[] { BuildTestSheet(paper, capabilities) },
