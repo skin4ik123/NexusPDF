@@ -353,4 +353,24 @@ public sealed class PrintOutputTests : IAsyncLifetime
         }
         return false;
     }
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task ScreenRegionMatchesReaderPixels(int rotation)
+    {
+        var path = Path.Combine(_dir, $"screen{rotation}.pdf");
+        File.WriteAllBytes(path, PdfFixture.Build(new PdfFixture.PageSpec(300, 400,
+            RawContent: "0 0 1 rg 10 21 256 302 re f 1 0 0 rg 25 25 170 202 re f 0.1 w 75 0 m 75 400 l S")));
+        await using var doc = await _engine.OpenAsync(path, null, default);
+        var renderer = Assert.IsAssignableFrom<IScreenRegionRenderer>(doc);
+        var full = await doc.RenderPageAsync(0, 619, 803, rotation, default);
+        var sheet = new RenderedPageImage(320, 400, 1280, new byte[400 * 1280]);
+        var area = new PrintRasterRegion(73, 105, 320, 400, sheet, 0, 0);
+        await renderer.RenderScreenRegionAsync(0, 619, 803, rotation, area, default);
+        for (var y = 0; y < area.Height; y++)
+            Assert.True(full.Bgra.AsSpan((105+y)*full.Stride+73*4, 1280)
+                .SequenceEqual(sheet.Bgra.AsSpan(y*1280, 1280)));
+    }
 }

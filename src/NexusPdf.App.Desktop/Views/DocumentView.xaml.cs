@@ -1343,6 +1343,19 @@ public partial class DocumentView : UserControl
             // Редактор блока — отдельное окно поверх страницы: за прокруткой и
             // масштабом он следует сам по этому сигналу.
             _textHost?.Sync();
+            // Prefer the next screenful in the direction of travel. At high
+            // memory pressure realize only the visible items.
+            if (Math.Abs(args.VerticalChange) > 0.1)
+            {
+                var mem = GC.GetGCMemoryInfo();
+                bool pressure = mem.HighMemoryLoadThresholdBytes > 0 &&
+                    mem.MemoryLoadBytes >= mem.HighMemoryLoadThresholdBytes * 0.90;
+                var window = pressure ? new VirtualizationCacheLength(0, 0)
+                    : args.VerticalChange > 0 ? new VirtualizationCacheLength(0.25, 1)
+                    : new VirtualizationCacheLength(1, 0.25);
+                if (VirtualizingPanel.GetCacheLength(PagesList) != window)
+                    VirtualizingPanel.SetCacheLength(PagesList, window);
+            }
             _vm.UpdateCurrentPage(args.VerticalOffset, args.ViewportHeight);
             // На каждое изменение размера области: открылась панель справа —
             // документ обязан вписаться в остаток окна сам, а не уехать под неё.

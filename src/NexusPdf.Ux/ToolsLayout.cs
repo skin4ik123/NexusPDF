@@ -56,7 +56,7 @@ public static class ToolsLayout
         new ToolsGroupLayout("MenuFiles", new[]
         {
             CommandIds.CreateFromImages, CommandIds.MergePdfs, CommandIds.CompareDocuments,
-            CommandIds.BatchProcess,
+            CommandIds.Workspace, CommandIds.BatchProcess,
         }),
         new ToolsGroupLayout("MenuDocument", new[]
         {

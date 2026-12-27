@@ -14,7 +14,7 @@ public static class StartScreenLayout
         CommandIds.MergePdfs,
         CommandIds.CreateFromImages,
         CommandIds.CompareDocuments,
-        CommandIds.BatchProcess,
+        CommandIds.Workspace, CommandIds.BatchProcess,
         CommandIds.BatchPrint,
         CommandIds.CommandPalette,
     };

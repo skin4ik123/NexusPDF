@@ -80,7 +80,7 @@ public static class AppMenuTree
         new MenuSection("MenuFiles", new[]
         {
             CommandIds.CreateFromImages, CommandIds.MergePdfs, CommandIds.CompareDocuments,
-            CommandIds.BatchProcess,
+            CommandIds.Workspace, CommandIds.BatchProcess,
         }),
         new MenuSection("MenuDocument", new[]
         {

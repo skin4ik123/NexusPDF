@@ -1,4 +1,4 @@
-param([string]$Version = '2.0.3')
+param([string]$Version = '3.0.0')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root

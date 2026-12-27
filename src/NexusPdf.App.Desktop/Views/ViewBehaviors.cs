@@ -151,8 +151,16 @@ public static class ViewBehaviors
             new Action(() => RequestVisible(scroller)));
     }
 
+    private static readonly DependencyProperty ThumbnailPageProperty =
+        DependencyProperty.RegisterAttached("ThumbnailPage", typeof(PageViewModel), typeof(ViewBehaviors));
+
     private static void Forget(FrameworkElement element)
     {
+        if (element.GetValue(ThumbnailPageProperty) is PageViewModel old)
+        {
+            element.ClearValue(ThumbnailPageProperty);
+            old.DetachThumbnail();
+        }
         foreach (var (scroller, set) in Pending.ToArray())
         {
             set.Remove(element);
@@ -201,8 +209,11 @@ public static class ViewBehaviors
 
     private static void Request(FrameworkElement element)
     {
-        if (element.DataContext is PageViewModel page)
-            page.EnsureThumbnail();
+        if (element.DataContext is PageViewModel page && element.GetValue(ThumbnailPageProperty) == null)
+        {
+            element.SetValue(ThumbnailPageProperty, page);
+            page.AttachThumbnail();
+        }
     }
 
     private static ScrollViewer? FindScroller(DependencyObject element)

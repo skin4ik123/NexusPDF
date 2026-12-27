@@ -468,6 +468,8 @@
             <TextBlock DockPanel.Dock="Left" Text="{x:Static ux:Icons.Warning}" FontFamily="{StaticResource IconFont}"
                        FontSize="18" Margin="0,0,10,0" VerticalAlignment="Center"
                        Foreground="{DynamicResource TextBrush}"/>
+            <Button DockPanel.Dock="Right" Content="{l:Loc WsVersions}" Style="{StaticResource SecondaryButton}"
+                    Command="{Binding ShowVersionsCommand}" Margin="8,0,0,0" FontSize="13" Padding="10,5"/>
             <Button DockPanel.Dock="Right" Content="{l:Loc RestoreSession}" Style="{StaticResource SecondaryButton}"
                     Command="{Binding RestoreSessionCommand}" Margin="12,0,0,0" FontSize="13" Padding="12,5"/>
             <TextBlock Text="{l:Loc RestoreAfterCrash}" Foreground="{DynamicResource TextBrush}"

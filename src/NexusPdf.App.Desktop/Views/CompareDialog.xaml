@@ -48,6 +48,9 @@
         <TextBlock DockPanel.Dock="Top" x:Name="SummaryLabel" Foreground="{DynamicResource TextBrush}"
                    FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6"
                    Text="{l:Loc CompareIntro}"/>
+        <CheckBox DockPanel.Dock="Top" Name="AlignPages" Margin="0,4,0,10" IsChecked="True" Content="{l:Loc MatchPages}"/>
+        <Button DockPanel.Dock="Bottom" Name="ReportButton" IsEnabled="False" Content="{l:Loc SaveComparison}"
+                Margin="0,8,0,0" Click="OnReport"/>
         <ListBox x:Name="PageList" Background="{DynamicResource InputBg}"
                  Foreground="{DynamicResource TextBrush}" BorderBrush="{DynamicResource PanelBorder}"
                  SelectionChanged="OnPageSelected">
@@ -55,7 +58,7 @@
             <DataTemplate>
               <StackPanel Orientation="Horizontal">
                 <Ellipse Width="8" Height="8" Fill="{Binding Brush}" VerticalAlignment="Center"/>
-                <TextBlock Text="{Binding Label}" Margin="8,0,0,0" FontSize="12"/>
+                <TextBlock Text="{Binding Label}" Margin="8,0,0,0" FontSize="12" Width="180" TextWrapping="Wrap"/>
               </StackPanel>
             </DataTemplate>
           </ListBox.ItemTemplate>

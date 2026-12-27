@@ -33,6 +33,7 @@ public static class Program
         var engine = new NexusPdf.Pdf.MuPdf.Engine.MuPdfRenderEngine();
         try
         {
+            if (args[0] == "--workspace") return await WorkspaceRunner.StartAsync(engine);
             return await RunAsync(engine, args[0].ToLowerInvariant(), args.Skip(1).ToArray());
         }
         catch (UsageException ex)
@@ -100,10 +101,10 @@ public static class Program
         ["merge"] = ["force"],
         ["from-images"] = ["force"],
         ["optimize"] = ["force"],
-        ["compress"] = ["preset", "dpi", "quality", "keep-fonts", "force"],
+        ["compress"] = ["target-mb", "preset", "dpi", "quality", "keep-fonts", "force"],
         ["protect"] = ["password", "owner-password", "force"],
         ["ocr"] = ["editable", "engine", "lang", "password", "force"],
-        ["compare"] = ["text", "password-a", "password-b"],
+        ["compare"] = ["text", "align", "password-a", "password-b"],
     };
 
     /// <summary>Ключ, на который похож ошибочный: подсказка вместо голого отказа.</summary>
@@ -412,6 +413,19 @@ public static class Program
             {
                 if (positional.Count != 2)
                     throw new UsageException("compress: нужны <вход.pdf> и <выход.pdf>.");
+                if (options.ContainsKey("target-mb"))
+                {
+                    var mb = ParseDouble(options, "target-mb", 0);
+                    if (!double.IsFinite(mb) || mb < 0.01 || mb > 102400 || options.Count != 1)
+                        throw new UsageException("--target-mb 0.01–102400, без других параметров.");
+                    RequireNotExists(positional[1], options);
+                    if ((await NexusPdf.Signing.PdfSignatureInspector.InspectAsync(positional[0], ct)).Count > 0)
+                        throw new InvalidOperationException("PDF с цифровой подписью нельзя сжимать до заданного размера.");
+                    var fit = await WorkspaceRunner.FitAsync(engine, positional[0], positional[1],
+                        (long)(mb * 1_000_000), null, ct);
+                    Console.WriteLine($"{fit.Bytes} B, {fit.Attempts} " + (fit.Reached ? "OK" : "выше лимита"));
+                    return fit.Reached ? 0 : 5;
+                }
                 var preset = Get(options, "preset", "smart").ToLowerInvariant();
                 var presetKind = preset switch
                 {
@@ -508,7 +522,7 @@ public static class Program
                 await using (session)
                 {
                     var showText = options.ContainsKey("text");
-                    var summary = await session.AnalyzeAsync(null, ct);
+                    var summary = await session.AnalyzeAsync(null, ct, options.ContainsKey("align"));
                     foreach (var page in summary.Pages)
                     {
                         var status = page switch
@@ -519,7 +533,9 @@ public static class Program
                             { IsDifferent: true } => $"отличия {page.DiffPercent:0.##}%",
                             _ => "одинаковые",
                         };
-                        Console.WriteLine($"Страница {page.PageIndex + 1}: {status}");
+                        var label = options.ContainsKey("align") ? page.PairLabel : (page.PageIndex + 1).ToString();
+                        if (page.Moved) status = "перемещена, " + status;
+                        Console.WriteLine($"Страница {label}: {status}");
                         if (showText && page.IsDifferent)
                         {
                             var fragments = await session.GetPageTextDiffAsync(page.PageIndex, ct);
@@ -581,7 +597,7 @@ public static class Program
     /// что и в приложении; молчаливой подмены на Tesseract нет: если пакет не
     /// установлен, команда честно падает с причиной, а не читает другим языком.
     /// </summary>
-    private static NexusPdf.Ocr.ITextRecognizer CreateRecognizer(string engineId, string languagePack)
+    internal static NexusPdf.Ocr.ITextRecognizer CreateRecognizer(string engineId, string languagePack)
     {
         if (string.Equals(engineId, "tesseract", StringComparison.OrdinalIgnoreCase))
             return new TesseractOcrEngine();
@@ -630,7 +646,7 @@ public static class Program
             {
                 var name = args[i][2..];
                 // Флаги без значения; значение — следующий аргумент.
-                if (name is "force" or "text" or "ocr" or "no-guess-tables" or "dot-decimal" or "editable")
+                if (name is "force" or "text" or "align" or "ocr" or "no-guess-tables" or "dot-decimal" or "editable")
                     options[name] = "1";
                 else if (i + 1 < args.Length)
                     options[name] = args[++i];
@@ -784,7 +800,7 @@ NexusPdfCli — консольные операции NexusPDF (локально
       По умолчанию PaddleOCR, пакет cyrillic (кириллица+латиница+греческий);
       список пакетов покажет неверный --lang. --engine tesseract — rus+eng.
       Формы AcroForm в копии становятся статикой (выводится предупреждение).
-  compare       <первый.pdf> <второй.pdf> [--text] [--password-a X] [--password-b Y]
+  compare       <первый.pdf> <второй.pdf> [--text] [--align] [--password-a X] [--password-b Y]
       Визуальное постраничное сравнение. Код возврата 0 — идентичны,
       3 — есть отличия (постраничный отчёт в stdout). --text добавляет
       пословные текстовые отличия изменённых страниц (- удалено, + добавлено).
@@ -795,6 +811,8 @@ NexusPdfCli — консольные операции NexusPDF (локально
 и аннотации (merge — и поля форм), но не закладки и вложения исходников.
 Коды возврата: 0 — успех, 1 — ошибка аргументов, 2 — ошибка операции,
 3 — compare нашёл отличия.
+5 — compress --target-mb сохранил лучший результат выше лимита.
+    Например, compress source.pdf copy.pdf --target-mb 5
 """);
     }
 }

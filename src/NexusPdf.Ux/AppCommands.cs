@@ -448,6 +448,13 @@ public static class AppCommands
         };
         yield return new CommandDescriptor
         {
+            Id = CommandIds.Workspace, TitleKey = "WsTitle", Glyph = Icons.FolderOpen,
+            DescriptionKey = "WsDescription", Category = CommandCategory.Convert, Group = MenuGroup.Special,
+            Danger = CommandDanger.Safe, OpensDialog = true,
+            Keywords = new[] { "архив", "поиск по папке", "профили", "версии", "размер", "search", "versions", "target size" },
+        };
+        yield return new CommandDescriptor
+        {
             Id = CommandIds.BatchProcess, TitleKey = "BatchMenu", Glyph = Icons.Batch,
             DescriptionKey = "BatchDesc",
             Category = CommandCategory.Convert, Group = MenuGroup.Special,

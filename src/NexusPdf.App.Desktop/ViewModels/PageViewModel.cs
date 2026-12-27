@@ -381,6 +381,7 @@ public sealed partial class PageViewModel : ObservableObject
         if (_attachedViewCount == 0 || --_attachedViewCount > 0) return;
         _shown = false;
         ReleaseImage();
+        TrimThumbnail();
     }
 
     /// <summary>
@@ -411,6 +412,8 @@ public sealed partial class PageViewModel : ObservableObject
 
         var pixelWidth = Math.Max(16, (int)Math.Round(WidthDiu * dpiScale));
         var pixelHeight = Math.Max(16, (int)Math.Round(HeightDiu * dpiScale));
+        if (ScreenRenderer != null)
+            (pixelWidth, pixelHeight) = NexusPdf.Ux.ViewportLayout.PreviewSize(pixelWidth, pixelHeight);
         var formVersion = _owner.FormRenderVersion;
         // Отпечаток правок входит и в условие пропуска, и в ключ кэша: без него
         // после добавления правки вернулась бы прежняя картинка без неё.
@@ -515,6 +518,31 @@ public sealed partial class PageViewModel : ObservableObject
     }
 
     /// <summary>Ширина растра, в которой миниатюра нарисована (или рисуется).</summary>
+    private int _thumbnailViews;
+    internal void AttachThumbnail()
+    {
+        _thumbnailViews++;
+        EnsureThumbnail();
+    }
+    internal void DetachThumbnail()
+    {
+        if (_thumbnailViews > 0) _thumbnailViews--;
+        TrimThumbnail();
+    }
+    private void TrimThumbnail()
+    {
+        if (_thumbnailViews > 0 || _shown) return;
+        _thumbCts?.Cancel();
+        ThumbImage = null;
+    }
+
+    // Content edits require baking or overlay compositing. Keep that exact path
+    // for edited pages instead of covering an edit with an original tile.
+    internal IScreenRegionRenderer? ScreenRenderer =>
+        PageRef.OverlayList.Count == 0 && PageRef.RemovedAnnotationList.Count == 0 &&
+        _owner.Document.Handles.TryGetValue(PageRef.SourceId, out var handle)
+            ? handle as IScreenRegionRenderer : null;
+
     private int _thumbRenderedWidth;
     private int _thumbFormVersion = -1;
     private string? _thumbPendingKey;
@@ -624,7 +652,7 @@ public sealed partial class PageViewModel : ObservableObject
         _thumbCts?.Cancel();
         _thumbCts = null;
         ThumbImage = null;
-        EnsureThumbnail();
+        if (_thumbnailViews > 0 || _shown) EnsureThumbnail();
     }
 
     /// <summary>Страница ушла из видимой области — полноразмерный растр отпускаем (кэш решает, хранить ли его).</summary>

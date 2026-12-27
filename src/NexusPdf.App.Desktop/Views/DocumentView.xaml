@@ -227,6 +227,7 @@
                      пока не придёт новый. -->
                 <Image Source="{Binding Image}" Stretch="Fill"
                        RenderOptions.BitmapScalingMode="{Binding ScalingMode}"/>
+                <views:VisiblePageLayer IsHitTestVisible="False" ClipToBounds="True"/>
                 <!-- Выделенный мышью текст -->
                 <ItemsControl ItemsSource="{Binding SelectionRects}" IsHitTestVisible="False">
                   <ItemsControl.ItemsPanel>
@@ -1144,7 +1145,8 @@
         </WrapPanel>
       </Border>
 
-      <ListBox x:Name="OrganizeList" Grid.Row="1" ItemsSource="{Binding Pages}"
+      <ListBox ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True"
+               x:Name="OrganizeList" Grid.Row="1" ItemsSource="{Binding Pages}"
                Background="{DynamicResource ViewerBg}" BorderThickness="0"
                SelectionMode="Extended"
                ItemContainerStyle="{StaticResource OrganizeItem}"
@@ -1161,7 +1163,7 @@
                KeyDown="OnOrganizeKeyDown">
         <ListBox.ItemsPanel>
           <ItemsPanelTemplate>
-            <WrapPanel/>
+            <views:PageGridPanel CardWidth="{Binding OrganizeThumbWidth}" CardHeight="{Binding OrganizeThumbHeight}"/>
           </ItemsPanelTemplate>
         </ListBox.ItemsPanel>
         <ListBox.ItemTemplate>
