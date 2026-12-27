@@ -31,11 +31,16 @@ internal static partial class Program
         try
         {
             guide.Show();
+            await Ready(0);
             var range = ControlOf<TextBox>("RangeBox");
             range.Text = "1,1,2,3";
             Click("Review");
             await Ready(0);
             Require(ControlOf<ListBox>("Pages").Items.Count == 3, "Repeated page numbers never duplicate a signature");
+            range.Text = "1-3";
+            Require(ControlOf<Image>("Preview").Source == null, "Editing the range clears the previous preview");
+            Click("Review");
+            await Ready(0);
             guide.MoveMarkTo(180, 145);
             Require(ControlOf<TextBlock>("Alert").Text.Length > 0, "Ink detector warns before covering fixture content");
             guide.MoveMarkTo(160, 480);

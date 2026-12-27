@@ -103,6 +103,9 @@ public partial class SignatureGuideDialog : Window
         _entries = pages.Distinct().Select(i => previous.TryGetValue(i, out var row) ? row : new Entry(i)).ToArray();
         _changed = false;
         Pages.IsEnabled = true;
+        // An edited range cancels its preview, but can reuse the same first entry.
+        // Clear selection before rebinding so that FocusPage always restarts loading.
+        Pages.SelectedIndex = -1;
         Pages.ItemsSource = _entries;
         FocusPage(_entries.FirstOrDefault(p => p.Accepted == null) ?? _entries[0]);
         UpdateProgress();
