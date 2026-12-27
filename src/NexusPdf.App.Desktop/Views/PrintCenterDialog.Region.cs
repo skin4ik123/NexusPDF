@@ -19,6 +19,7 @@ public partial class PrintCenterDialog
         // booklet, page filter, prepress marks or copy count.
         var profileName = actualSize ? "ActualSize" : "FitToSheet";
         var model = dialog._model;
+        model.IsRegionPrint = true;
         // User profiles can shadow a built-in name. Never apply the shadow
         // silently or claim that the custom profile is selected.
         var preset = BuiltInPrintProfiles.All.Single(p => p.Name == profileName);
