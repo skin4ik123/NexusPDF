@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using NexusPdf.App.Desktop.Views;
+using ZoomFit = NexusPdf.App.Desktop.ViewModels.DocumentViewModel.ZoomFit;
 
 internal static partial class Program
 {
@@ -85,12 +86,23 @@ internal static partial class Program
         _main.ViewModel.ZoomActualActiveCommand.Execute(null);
         await Settle();
         Require(_document.Zoom == 1 && box.Text == "100%", "Actual size command synchronizes the zoom editor");
+        // FitMode alone only records the policy. Exercise the same commands as the toolbar.
+        var page = _document.Pages[initialPage - 1];
+        var wholePage = fitMode == ZoomFit.Page || (fitMode == ZoomFit.Auto &&
+            NexusPdf.Ux.ZoomFitting.PrefersWholePage(page.SizePt.WidthPoints, page.SizePt.HeightPoints));
+        if (fitMode == ZoomFit.Manual)
+            _document.SetZoom(initialZoom);
+        else if (wholePage)
+            _document.FitPageCommand.Execute(null);
+        else
+            _document.FitWidthCommand.Execute(null);
         _document.FitMode = fitMode;
         await Settle();
         _document.GoToPage(initialPage);
         await Settle();
         Require(_document.IsDirty == initialDirty && _document.CanUndo == initialUndo &&
                 Math.Abs(_document.Zoom - initialZoom) < 1e-5 && box.Text == _document.ZoomPercentText,
-            "Returning to fit restores zoom without any document or undo changes");
+            $"Returning to fit restores zoom without any document or undo changes " +
+            $"({fitMode}, {initialZoom} -> {_document.Zoom}, {box.Text})");
     }
 }
